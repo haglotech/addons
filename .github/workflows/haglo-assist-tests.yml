@@ -1,0 +1,26 @@
+name: Haglo Assist Tests
+
+on:
+  pull_request:
+    paths: ["haglo-assist/**", ".github/workflows/haglo-assist-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["haglo-assist/**"]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Abhängigkeiten
+        run: pip install pytest aiohttp
+      - name: Python-Tests (inkl. Vertragstest mit dem Haglo-Server)
+        run: python -m pytest -q haglo-assist/tests
+      - name: Karten-Tests
+        run: node --test haglo-assist/tests/cards.test.mjs
