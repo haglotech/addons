@@ -28,6 +28,7 @@ from aiohttp import web
 warnings.filterwarnings("ignore", message="Changing state of started or joined application is deprecated")
 
 import fachwissen as fw
+import backend_vertrag as vertrag
 import local_ai
 import voice
 
@@ -47,7 +48,7 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.1.1"
+ADDON_VERSION = "1.1.2"
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -138,6 +139,11 @@ async def ensure_registered(session) -> dict:
 
 async def backend(session, method: str, path: str, body: dict | None = None, timeout: int = 30) -> dict:
     """Authentifizierter Aufruf des Haglo-Backends."""
+    problems = vertrag.pruefen(path, body)
+    if problems:
+        # darf nie vorkommen (Tests prüfen das) – falls doch: laut melden und passend machen, statt dass der Kunde scheitert
+        print(f"[Vertrag] Anfrage an {path} verletzt die Server-Grenzen: {'; '.join(problems)} – wird angepasst", flush=True)
+        body = vertrag.einhalten(path, body)
     hub = await ensure_registered(session)
     headers = {"X-Hub-Id": hub["hub_id"], "X-Hub-Secret": hub["secret"]}
     try:

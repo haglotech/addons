@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.1.2
+
+- Mehr Sicherheit: Jede Anfrage an den Haglo-Server wird vor dem Senden gegen dessen Grenzen geprüft und notfalls angepasst. Ein Fehler wie in 1.1.0 („Ungültige Anfrage“ bei jeder Cloud-Anfrage) kann so nicht mehr bei dir ankommen
+
 ## 1.1.1
 
 - Behoben: Seit 1.1.0 kam bei jeder Anfrage an die Cloud „Das hat nicht geklappt: Ungültige Anfrage.“ Haglo Assist schickte mehr Hinweise mit, als der Haglo-Server annimmt. Jetzt werden sie passend zusammengefasst – Cloud-Anfragen klappen wieder
