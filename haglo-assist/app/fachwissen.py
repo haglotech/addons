@@ -1,0 +1,450 @@
+"""Fachwissen von Haglo Assist, das ohne KI auskommt.
+
+Manche Aufgaben kommen bei Kunden immer wieder und brauchen feste Fakten statt einer Vermutung der KI:
+- HACS gibt es ab Home Assistant 2026.11 nicht mehr, dafür den eingebauten Marketplace.
+- Ein FENECON-/OpenEMS-Speicher lässt sich ohne HACS über seine REST-Schnittstelle anbinden
+  (FEMS-App „REST/JSON-Lesezugriff“, laut FENECON im Lieferumfang; Port 80, Benutzer beliebig, z. B. „x“,
+  Passwort des Gast-Zugangs „user“): http://<IP>/rest/channel/_sum/<Kanal>.
+- Das Energie-Dashboard wird über energy/save_prefs eingetragen – mit Rückfrage, welcher Zähler was misst.
+
+Hier steht nur Logik ohne Netzwerk (gut testbar). Die Abläufe mit Home Assistant stehen in server.py.
+"""
+
+import re
+
+# ---------------------------------------------------------------- Erkennen, worum es geht
+FENECON = re.compile(r"fenecon|openems|\bfems\b", re.I)
+HACS = re.compile(r"\bhacs\b|market\s?place|marktplatz", re.I)
+ENERGIE = re.compile(r"energie[\s-]*(dashboard|übersicht|uebersicht|verteilung|einstellung)|netzbezug|einspeis|"
+                     r"stromquellen|energy[\s-]*dashboard", re.I)
+ENERGIE_TUN = re.compile(r"einricht|richte|trag|mach|bau|konfigur|eintrag|hinzufüg|hinzufueg|anleg|einstell|zuordn|richtig|falsch|setz|"
+                         r"verbind|ändern|aendern|fehlt|leer|geht nicht|funktioniert nicht|zeigt nichts|aufnehm|übernehm", re.I)
+FRAGE_WERT = re.compile(r"^\s*(wie\s?viel|wieviel|was\s+(zeigt|sagt|ist)|wie\s+hoch|wie\s+voll|zeig\s+mir\s+den)", re.I)
+ALS_START = re.compile(r"als\s+(meine\s+|die\s+)?startseite|zur\s+startseite\s+machen|startseite\s+(festlegen|setzen|machen)", re.I)
+START_ZURUECK = re.compile(r"(alte|bisherige|vorherige|ursprüngliche|urspruengliche)\s+startseite|startseite\s+zurück|"
+                           r"räume[\w\s-]*(weg|verschwunden|fehl|zurück|wieder)|raeume[\w\s-]*(weg|verschwunden|zurueck)", re.I)
+IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+NUR_ADRESSE = re.compile(r"^\s*(?:https?://)?(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?::\d+)?(?:/\S*)?\s*$", re.I)
+
+
+def welches(wish: str, dialog: list | None = None, wartet: str | None = None) -> str | None:
+    """Welches Fachmodul zuständig ist: "fenecon", "energie", "hacs", "startseite", "startseite_zurueck" oder None."""
+    text = " ".join([wish] + [str(d.get("antwort", "")) for d in dialog or [] if isinstance(d, dict)])
+    fragen = [str(d.get("frage", "")) for d in dialog or [] if isinstance(d, dict)]
+    if any(f in FRAGEN_FENECON for f in fragen):
+        return "fenecon"
+    if any(f in FRAGEN_ENERGIE.values() for f in fragen):
+        return "energie"
+    if dialog:
+        return None                 # Rückfragen der KI gehören der KI
+    if ALS_START.search(wish):
+        return "startseite"
+    if START_ZURUECK.search(wish):
+        return "startseite_zurueck"
+    if FENECON.search(text) and not FRAGE_WERT.search(wish):
+        return "fenecon"
+    if wartet == "fenecon" and NUR_ADRESSE.match(wish):
+        return "fenecon"            # Antwort auf „Wie lautet die IP-Adresse deines FENECON-Systems?“
+    if ENERGIE.search(wish) and ENERGIE_TUN.search(wish) and not FRAGE_WERT.search(wish):
+        return "energie"
+    if HACS.search(wish):
+        return "hacs"
+    return None
+
+
+def adresse(wish: str, dialog: list | None = None) -> str | None:
+    for text in [wish] + [str(d.get("antwort", "")) for d in dialog or [] if isinstance(d, dict)]:
+        m = IP.search(text)
+        if m:
+            return m.group(0)
+    return None
+
+
+# ---------------------------------------------------------------- Home-Assistant-Version
+def version_tuple(v: str | None) -> tuple[int, int]:
+    m = re.match(r"(\d{4})\.(\d{1,2})", str(v or ""))
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def hat_marketplace(v: str | None) -> bool:
+    """Ab Home Assistant 2026.11 ist HACS als „Marketplace“ eingebaut; HACS selbst lässt sich nicht mehr installieren."""
+    return version_tuple(v) >= (2026, 11)
+
+
+MARKETPLACE_WEG = ("Öffne in Home Assistant **Einstellungen → Marketplace**. Der Punkt ist nur für Administratoren sichtbar "
+                   "und steht nicht in der Seitenleiste. Beim ersten Öffnen erscheint ein Hinweis – dort „Ich bin mir der "
+                   "Risiken bewusst und stimme zu“ bestätigen, sonst lässt sich nichts installieren. Danach oben suchen und "
+                   "„Installieren“ wählen. Ein Terminal brauchst du dafür nicht.")
+
+
+def hacs_text(version: str | None, wish: str, admin: bool | None) -> str:
+    """Ehrliche Antwort auf „HACS installieren / über HACS herunterladen“ – ohne erfundene Menüpunkte."""
+    v = version or "unbekannt"
+    if hat_marketplace(version):
+        text = (f"HACS gibt es seit Home Assistant 2026.11 nicht mehr – es ist jetzt fest eingebaut und heißt **Marketplace**. "
+                f"Dein Home Assistant hat Version {v}, du brauchst HACS also nicht zu installieren (der alte Befehl im Terminal "
+                f"bricht genau deshalb mit einer Fehlermeldung ab).\n\n{MARKETPLACE_WEG}")
+        if admin is False:
+            text += ("\n\nDu bist gerade nicht als Administrator angemeldet – deshalb siehst du den Marketplace nicht. "
+                     "Melde dich mit dem Konto an, das du beim Einrichten angelegt hast.")
+    else:
+        text = (f"Dein Home Assistant hat Version {v}. Ab Version 2026.11 ist HACS fest eingebaut (Einstellungen → Marketplace), "
+                f"dann brauchst du kein Terminal und keinen Code mehr. Am einfachsten ist deshalb, Home Assistant zu aktualisieren.")
+    if FENECON.search(wish):
+        text += ("\n\nFür dein FENECON-System brauchst du übrigens gar nichts herunterzuladen: Ich verbinde es direkt über "
+                 "seine eingebaute Schnittstelle. Schreib einfach: **FENECON verbinden** und die IP-Adresse, z. B. "
+                 "„FENECON verbinden 192.168.178.48“.")
+    return text
+
+
+# ---------------------------------------------------------------- FENECON / OpenEMS über REST
+FENECON_USER = "x"
+FENECON_PASSWORT = "user"           # Gast-Zugang des FEMS, nur lesen (FENECON-Doku „REST/JSON-Lesezugriff“)
+FENECON_DATEI = "packages/haglo_fenecon.yaml"
+FRAGE_FENECON_PASSWORT = "Welches Passwort hat der lokale Zugang deines FENECON-Systems?"
+FRAGEN_FENECON = {FRAGE_FENECON_PASSWORT}
+
+# Kanal → (Name in Home Assistant, unique_id, Art, Energie-Rolle)
+FENECON_KANAELE = [
+    ("GridBuyActiveEnergy", "FENECON Netzbezug", "haglo_fenecon_netzbezug", "energie", "netzbezug"),
+    ("GridSellActiveEnergy", "FENECON Einspeisung", "haglo_fenecon_einspeisung", "energie", "einspeisung"),
+    ("ProductionActiveEnergy", "FENECON PV-Erzeugung", "haglo_fenecon_pv_erzeugung", "energie", "solar"),
+    ("EssDcChargeEnergy", "FENECON Batterie geladen", "haglo_fenecon_batterie_geladen", "energie", "batterie_laden"),
+    ("EssDcDischargeEnergy", "FENECON Batterie entladen", "haglo_fenecon_batterie_entladen", "energie", "batterie_entladen"),
+    ("ConsumptionActiveEnergy", "FENECON Hausverbrauch", "haglo_fenecon_hausverbrauch", "energie", None),
+    ("EssSoc", "FENECON Batterie Ladestand", "haglo_fenecon_batterie_ladestand", "prozent", None),
+    ("GridActivePower", "FENECON Netz Leistung", "haglo_fenecon_netz_leistung", "leistung", None),
+    ("ProductionActivePower", "FENECON PV Leistung", "haglo_fenecon_pv_leistung", "leistung", None),
+    ("ConsumptionActivePower", "FENECON Hausverbrauch Leistung", "haglo_fenecon_haus_leistung", "leistung", None),
+    ("EssDischargePower", "FENECON Batterie Leistung", "haglo_fenecon_batterie_leistung", "leistung", None),
+]
+
+ART = {
+    "energie": ("Wh", "energy", "total_increasing", 120),
+    "leistung": ("W", "power", "measurement", 15),
+    "prozent": ("%", "battery", "measurement", 60),
+}
+
+
+def fenecon_url(host: str, kanal: str) -> str:
+    return f"http://{host}/rest/channel/_sum/{kanal}"
+
+
+def fenecon_wert(data) -> float | None:
+    """Antwort der FEMS-REST-Schnittstelle: {"address": "_sum/EssSoc", "unit": "%", "value": 99}."""
+    if not isinstance(data, dict) or "value" not in data:
+        return None
+    v = data.get("value")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def fenecon_paket(host: str, kanaele: list[str], passwort: str = FENECON_PASSWORT) -> str:
+    """packages/haglo_fenecon.yaml: je Kanal ein REST-Sensor (eingebaute Integration „RESTful“, kein HACS nötig)."""
+    pw = passwort.replace("\\", "\\\\").replace('"', '\\"')
+    lines = ["# Angelegt von Haglo Assist: FENECON/OpenEMS über die REST-Schnittstelle des FEMS (nur lesen).",
+             "# Entfernen: Datei löschen und Home Assistant neu starten – oder in Haglo Assist „Rückgängig“.",
+             "rest:"]
+    for kanal, name, uid, art, _ in FENECON_KANAELE:
+        if kanal not in kanaele:
+            continue
+        unit, dc, sc, scan = ART[art]
+        lines += [f"  - resource: {fenecon_url(host, kanal)}",
+                  "    authentication: basic",
+                  f"    username: {FENECON_USER}",
+                  f'    password: "{pw}"',
+                  f"    scan_interval: {scan}",
+                  "    timeout: 10",
+                  "    sensor:",
+                  f'      - name: "{name}"',
+                  f"        unique_id: {uid}",
+                  '        value_template: "{{ value_json.value }}"',
+                  f'        unit_of_measurement: "{unit}"',
+                  f"        device_class: {dc}",
+                  f"        state_class: {sc}"]
+    return "\n".join(lines) + "\n"
+
+
+def fenecon_rollen(kanaele: list[str]) -> dict[str, str]:
+    """Energie-Rollen für das Energie-Dashboard, als Verweis auf die unique_id („uid:…“) – die Entität entsteht erst nach dem Neustart."""
+    out = {rolle: f"uid:{uid}" for kanal, _, uid, _, rolle in FENECON_KANAELE if rolle and kanal in kanaele}
+    if not ("batterie_laden" in out and "batterie_entladen" in out):
+        out.pop("batterie_laden", None)
+        out.pop("batterie_entladen", None)
+    return out
+
+
+def fenecon_frage_ip() -> str:
+    return ("Ich verbinde dein FENECON-System direkt über seine eingebaute Schnittstelle – ohne HACS, ohne Terminal. "
+            "Dafür brauche ich nur seine IP-Adresse im Heimnetz. Du findest sie in der Fritzbox unter **Heimnetz → Netzwerk** "
+            "(das Gerät heißt meist „fems…“). Schreib sie mir einfach hierher, z. B. **192.168.178.48**.")
+
+
+def fenecon_ohne_rest(host: str, status: int | None) -> str:
+    if status is None:
+        return (f"Unter {host} antwortet gerade nichts. Ist das FENECON-System eingeschaltet und im selben Netz wie dein "
+                f"Home Assistant? Prüfe die Adresse in der Fritzbox unter Heimnetz → Netzwerk und schreib sie mir noch einmal.")
+    return (f"Unter {host} antwortet zwar ein Gerät, aber nicht die Daten-Schnittstelle des FENECON-Systems "
+            f"(Antwort {status}). Dafür braucht das FEMS die App „REST/JSON-Lesezugriff“ – laut FENECON gehört sie zum "
+            f"Lieferumfang, muss aber eingeschaltet sein. Bitte deinen Installateur oder den FENECON-Service, sie zu "
+            f"aktivieren. Danach schreib mir einfach noch einmal „FENECON verbinden {host}“.")
+
+
+# ---------------------------------------------------------------- Energie-Dashboard
+ROLLEN = ["netzbezug", "einspeisung", "solar", "batterie_laden", "batterie_entladen"]
+ROLLEN_NAME = {"netzbezug": "Netzbezug", "einspeisung": "Einspeisung", "solar": "Solar-Erzeugung",
+               "batterie_laden": "Batterie geladen", "batterie_entladen": "Batterie entladen"}
+FRAGEN_ENERGIE = {
+    "netzbezug": "Welcher Zähler misst den Strom, den du aus dem Netz beziehst (Netzbezug)?",
+    "einspeisung": "Welcher Zähler misst den Strom, den du ins Netz einspeist?",
+    "solar": "Welcher Zähler misst, was deine Solaranlage erzeugt?",
+    "batterie_laden": "Welcher Zähler misst, was in deine Batterie geladen wird?",
+    "batterie_entladen": "Welcher Zähler misst, was aus deiner Batterie entladen wird?",
+}
+KEINER = "Keiner davon"
+
+_WORTE = {
+    "netzbezug": r"bezug|import|from[_ ]?grid|grid[_ ]?(buy|import|consum)|consumed|purchase|netz[_ ]?verbrauch|"
+                 r"total[_ ]?active[_ ]?energy$|energy[_ ]?consumption|zaehlerstand[_ ]?bezug|1[._]8[._]0",
+    "einspeisung": r"einspeis|export|returned|return[_ ]?to|to[_ ]?grid|grid[_ ]?(sell|export|feed)|feed[_ ]?in|"
+                   r"rücklief|ruecklief|2[._]8[._]0",
+    "solar": r"solar|\bpv\b|pv[_ ]|photovolt|production|produktion|erzeug|yield|ertrag|inverter|wechselrichter",
+    "batterie_laden": r"(batter|akku|speicher|\bess|ess\d|storage).*(charge|lade|geladen)|(charge|lade|geladen).*(batter|akku|speicher|storage)",
+    "batterie_entladen": r"(batter|akku|speicher|\bess|ess\d|storage).*(discharge|entlad)|(discharge|entlad).*(batter|akku|speicher|storage)",
+}
+_GEGEN = {
+    "netzbezug": r"einspeis|export|returned|to[_ ]?grid|sell|feed|solar|\bpv\b|production|batter|akku|charge|lade",
+    "einspeisung": r"bezug|import|from[_ ]?grid|purchase|batter|akku|charge",
+    "solar": r"batter|akku|charge|grid|netz|export|import|bezug|einspeis",
+    "batterie_laden": r"discharge|entlad",
+    "batterie_entladen": r"(?<!dis)charge(?!.*discharge)|geladen",
+}
+
+
+def ist_energiezaehler(st: dict) -> bool:
+    a = st.get("attributes") or {}
+    return (str(st.get("entity_id", "")).startswith("sensor.") and a.get("device_class") == "energy"
+            and a.get("state_class") in ("total", "total_increasing")
+            and str(a.get("unit_of_measurement", "")) in ("Wh", "kWh", "MWh", "GJ", "MJ"))
+
+
+def kandidaten(states: list[dict], rolle: str) -> list[dict]:
+    """Energiezähler, die zu der Rolle passen – nach Namen und Kennung, bester zuerst."""
+    out = []
+    for st in states:
+        if not ist_energiezaehler(st):
+            continue
+        name = str((st.get("attributes") or {}).get("friendly_name") or "")
+        text = (st["entity_id"] + " " + name).lower()
+        if re.search(_WORTE[rolle], text) and not re.search(_GEGEN[rolle], text):
+            out.append(st)
+    return out
+
+
+def zaehler_text(st: dict) -> str:
+    """Eine Auswahl in der Rückfrage: Name, aktueller Wert und Kennung – so lassen sich gleich benannte Zähler
+    (z. B. drei Phasen eines Shelly) auseinanderhalten."""
+    a = st.get("attributes") or {}
+    name = str(a.get("friendly_name") or st.get("entity_id"))
+    wert = st.get("state")
+    try:
+        wert = f"{float(wert):,.1f}".replace(",", " ").replace(".", ",")
+    except (TypeError, ValueError):
+        pass
+    return f"{name} ({wert} {a.get('unit_of_measurement', '')}) · {st.get('entity_id')}"
+
+
+GRID_ROLLEN = ("netzbezug", "einspeisung")
+
+
+def gewaehlt(dialog: list | None, rolle: str, states: list[dict]) -> list[str] | None:
+    """Antwort auf die Rückfrage zu einer Rolle: Liste der entity_ids ([] für „keiner“), None für „noch nicht gefragt“."""
+    for d in dialog or []:
+        if isinstance(d, dict) and d.get("frage") == FRAGEN_ENERGIE[rolle]:
+            antwort = str(d.get("antwort", ""))
+            if KEINER.lower() in antwort.lower() or "entscheide du" in antwort.lower():
+                return []
+            ids = [st["entity_id"] for st in states if ist_energiezaehler(st)
+                   and re.search(rf"(?<![\w.]){re.escape(st['entity_id'])}(?![\w])", antwort)]
+            if not ids:             # nur der Name, ohne Kennung
+                ids = [st["entity_id"] for st in states if ist_energiezaehler(st)
+                       and str((st.get("attributes") or {}).get("friendly_name") or "").lower() in antwort.lower()
+                       and (st.get("attributes") or {}).get("friendly_name")][:1]
+            return ids if rolle in GRID_ROLLEN else ids[:1]
+    return None
+
+
+def gewuenschte_rollen(wish: str) -> list[str]:
+    """Nennt der Wunsch einzelne Rollen („Einspeisung fehlt“), nur diese – sonst alle."""
+    w = wish.lower()
+    rollen = [r for r, pat in (("netzbezug", r"netzbezug|bezug|aus dem netz"), ("einspeisung", r"einspeis"),
+                               ("solar", r"solar|\bpv\b|photovolt|erzeugung"),
+                               ("batterie_laden", r"batterie|akku|speicher"), ("batterie_entladen", r"batterie|akku|speicher"))
+              if re.search(pat, w)]
+    return rollen or list(ROLLEN)
+
+
+def einheitlich(prefs: dict | None, version: str | None) -> bool:
+    """Welches Format das Energie-Dashboard hat. Neuere Home-Assistant-Versionen speichern jede Netz-Verbindung
+    flach (stat_energy_from / stat_energy_to, mehrere Netz-Quellen erlaubt), ältere als eine Netz-Quelle mit
+    flow_from/flow_to-Listen. Entscheidend ist, was schon gespeichert ist; ohne Netz-Quelle die Version."""
+    for src in (prefs or {}).get("energy_sources") or []:
+        if src.get("type") == "grid":
+            if "flow_from" in src or "flow_to" in src:
+                return False
+            return True
+    return version_tuple(version) >= (2025, 12) or version_tuple(version) == (0, 0)
+
+
+def belegte_rollen(prefs: dict | None) -> dict[str, list[str] | str]:
+    """Was im Energie-Dashboard schon eingetragen ist. Netzbezug/Einspeisung als Liste, sonst der erste Zähler."""
+    out: dict = {}
+    for src in (prefs or {}).get("energy_sources") or []:
+        t = src.get("type")
+        if t == "grid":
+            for f in src.get("flow_from") or []:
+                out.setdefault("netzbezug", []).append(f.get("stat_energy_from"))
+            for f in src.get("flow_to") or []:
+                out.setdefault("einspeisung", []).append(f.get("stat_energy_to"))
+            if src.get("stat_energy_from"):
+                out.setdefault("netzbezug", []).append(src["stat_energy_from"])
+            if src.get("stat_energy_to"):
+                out.setdefault("einspeisung", []).append(src["stat_energy_to"])
+        elif t == "solar":
+            out.setdefault("solar", src.get("stat_energy_from"))
+        elif t == "battery":
+            out.setdefault("batterie_entladen", src.get("stat_energy_from"))
+            out.setdefault("batterie_laden", src.get("stat_energy_to"))
+    return {k: ([x for x in v if x] if isinstance(v, list) else v) for k, v in out.items() if v and (not isinstance(v, list) or any(v))}
+
+
+def liste(wert) -> list[str]:
+    if not wert:
+        return []
+    return [str(x) for x in wert if x] if isinstance(wert, (list, tuple)) else [str(wert)]
+
+
+def erster(wert) -> str | None:
+    l = liste(wert)
+    return l[0] if l else None
+
+
+def _netz_neu(von: str | None = None, nach: str | None = None) -> dict:
+    return {"type": "grid", "stat_energy_from": von, "stat_energy_to": nach, "stat_cost": None, "entity_energy_price": None,
+            "number_energy_price": None, "stat_compensation": None, "entity_energy_price_export": None,
+            "number_energy_price_export": None, "cost_adjustment_day": 0.0}
+
+
+def _netz_leer(src: dict) -> bool:
+    return not (src.get("stat_energy_from") or src.get("stat_energy_to") or src.get("stat_rate") or src.get("power_config"))
+
+
+def _netz_eintragen(sources: list[dict], feld: str, ids: list[str]) -> None:
+    """Flaches Format: jeden Zähler in eine Netz-Verbindung – zuerst in freie Plätze bestehender Verbindungen
+    (z. B. Einspeisung zur Verbindung, die nur Netzbezug hat), sonst in eine neue. Jeder Zähler nur einmal."""
+    benutzt = {x.get(f) for x in sources if x.get("type") == "grid" for f in ("stat_energy_from", "stat_energy_to")}
+    for eid in ids:
+        if eid in benutzt:
+            continue
+        frei = next((x for x in sources if x.get("type") == "grid" and not x.get(feld)), None)
+        if frei is not None:
+            frei[feld] = eid
+        else:
+            pos = max([i for i, x in enumerate(sources) if x.get("type") == "grid"], default=-1) + 1
+            sources.insert(pos, _netz_neu(**({"von": eid} if feld == "stat_energy_from" else {"nach": eid})))
+        benutzt.add(eid)
+
+
+def neue_prefs(alt: dict | None, rollen: dict, flach: bool = True) -> dict:
+    """Trägt die Zähler ins Energie-Dashboard ein, ohne Bestehendes zu verlieren: Unbekannte Felder und andere
+    Quellen bleiben, nichts wird doppelt eingetragen, Solar und Batterie nur, wenn noch nicht da."""
+    sources = [dict(s) for s in (alt or {}).get("energy_sources") or [] if isinstance(s, dict)]
+    if flach:
+        _netz_eintragen(sources, "stat_energy_from", liste(rollen.get("netzbezug")))
+        _netz_eintragen(sources, "stat_energy_to", liste(rollen.get("einspeisung")))
+    elif rollen.get("netzbezug") or rollen.get("einspeisung"):
+        grid = next((s for s in sources if s.get("type") == "grid"), None)
+        if grid is None:
+            grid = {"type": "grid", "flow_from": [], "flow_to": [], "cost_adjustment_day": 0.0}
+            sources.insert(0, grid)
+        grid["flow_from"] = [dict(f) for f in grid.get("flow_from") or []]
+        grid["flow_to"] = [dict(f) for f in grid.get("flow_to") or []]
+        grid.setdefault("cost_adjustment_day", 0.0)
+        for eid in liste(rollen.get("netzbezug")):
+            if not any(f.get("stat_energy_from") == eid for f in grid["flow_from"]):
+                grid["flow_from"].append({"stat_energy_from": eid, "stat_cost": None,
+                                          "entity_energy_price": None, "number_energy_price": None})
+        for eid in liste(rollen.get("einspeisung")):
+            if not any(f.get("stat_energy_to") == eid for f in grid["flow_to"]):
+                grid["flow_to"].append({"stat_energy_to": eid, "stat_compensation": None,
+                                        "entity_energy_price": None, "number_energy_price": None})
+    solar, laden, entladen = erster(rollen.get("solar")), erster(rollen.get("batterie_laden")), erster(rollen.get("batterie_entladen"))
+    if solar and not any(s.get("type") == "solar" and s.get("stat_energy_from") == solar for s in sources):
+        sources.append({"type": "solar", "stat_energy_from": solar, "config_entry_solar_forecast": None})
+    if laden and entladen and not any(s.get("type") == "battery" and s.get("stat_energy_from") == entladen for s in sources):
+        sources.append({"type": "battery", "stat_energy_from": entladen, "stat_energy_to": laden})
+    return {"energy_sources": sources}
+
+
+def ersetze_rolle(alt: dict | None, rolle: str, neu, flach: bool = True) -> dict:
+    """Ersetzt bei einer falsch eingetragenen Rolle die bisherigen Zähler (z. B. „Einspeisung ist falsch“).
+    Preise und Kosten-Einstellungen bleiben erhalten."""
+    prefs = {"energy_sources": [dict(s) for s in (alt or {}).get("energy_sources") or [] if isinstance(s, dict)]}
+    ids = liste(neu)
+    if not ids:
+        return prefs
+    src = prefs["energy_sources"]
+    if rolle in GRID_ROLLEN and flach and not any("flow_from" in s or "flow_to" in s for s in src if s.get("type") == "grid"):
+        feld = "stat_energy_from" if rolle == "netzbezug" else "stat_energy_to"
+        for s in src:
+            if s.get("type") == "grid":
+                s[feld] = None
+        _netz_eintragen(src, feld, ids)
+        prefs["energy_sources"] = [s for s in src if s.get("type") != "grid" or not _netz_leer(s)]
+        return prefs
+    for s in src:
+        if s.get("type") == "grid" and rolle == "netzbezug" and s.get("flow_from"):
+            vorlage = dict(s["flow_from"][0])
+            s["flow_from"] = [{**vorlage, "stat_energy_from": eid, **({"stat_cost": None} if i else {})} for i, eid in enumerate(ids)]
+            return prefs
+        if s.get("type") == "grid" and rolle == "einspeisung" and s.get("flow_to"):
+            vorlage = dict(s["flow_to"][0])
+            s["flow_to"] = [{**vorlage, "stat_energy_to": eid, **({"stat_compensation": None} if i else {})} for i, eid in enumerate(ids)]
+            return prefs
+        if s.get("type") == "solar" and rolle == "solar":
+            s["stat_energy_from"] = ids[0]
+            return prefs
+        if s.get("type") == "battery" and rolle in ("batterie_laden", "batterie_entladen"):
+            s["stat_energy_to" if rolle == "batterie_laden" else "stat_energy_from"] = ids[0]
+            return prefs
+    return neue_prefs(prefs, {rolle: ids}, flach)
+
+
+KORRIGIEREN = re.compile(r"falsch|vertauscht|verwechselt|ändern|aendern|korrigier|stimmt nicht|neu zuordnen|anders", re.I)
+
+
+# ---------------------------------------------------------------- Regeln für die KI (gehen als Hinweise mit)
+def regeln(version: str | None, haglo: bool, wish: str) -> list[str]:
+    """Feste Regeln und Fakten, die jede Anfrage an die KI mitbekommt – gegen erfundene Menüpunkte und englische Anleitungen."""
+    out = ["Antworte ausschließlich auf Deutsch. Verlinke keine englischsprachigen Anleitungen (z. B. hacs.xyz) – "
+           "erkläre jeden Schritt selbst auf Deutsch, mit den deutschen Bezeichnungen aus Home Assistant. "
+           "Nenne nur Menüpunkte, Knöpfe und Adressen, die es in dieser Version sicher gibt; weißt du etwas nicht sicher, "
+           "sag das ehrlich, statt zu raten. Verlange vom Nutzer keine Befehle im Terminal."]
+    if hat_marketplace(version):
+        out.append(f"Home Assistant {version}: HACS gibt es nicht mehr und lässt sich nicht installieren. Ersatz ist der "
+                   f"eingebaute Marketplace unter Einstellungen → Marketplace (nur für Administratoren, nicht in der "
+                   f"Seitenleiste; beim ersten Öffnen „Ich bin mir der Risiken bewusst und stimme zu“ bestätigen).")
+    elif version:
+        out.append(f"Home Assistant {version}: Der eingebaute Marketplace kommt erst mit 2026.11. Statt HACS per Terminal "
+                   f"zu installieren, empfiehl das Update von Home Assistant (das kannst du als Reparaturschritt anbieten).")
+    if FENECON.search(wish) or ENERGIE.search(wish) or re.search(r"\bpv\b|solar|speicher|batterie|wallbox|wärmepumpe", wish, re.I):
+        out.append("Haglo Assist kann selbst: FENECON/OpenEMS ohne HACS über die REST-Schnittstelle des FEMS anbinden "
+                   "(der Nutzer schreibt „FENECON verbinden <IP-Adresse>“) und das Energie-Dashboard eintragen (der Nutzer "
+                   "schreibt „Energie-Dashboard einrichten“, Haglo Assist fragt dann nach, welcher Zähler was misst). "
+                   "Schlage diese Sätze vor, statt Anleitungen zu schreiben. Verwechsle keine Zähler: Ordne einen Sensor "
+                   "nur zu, wenn Name und Gerät eindeutig passen, sonst frage nach.")
+    if haglo:
+        out.append("Dieses Gerät ist ein Haglo-Hub: Im Heimnetz ist Home Assistant unter http://homeassistant.local "
+                   "erreichbar – ohne Port, niemals :8123 nennen.")
+    out.append("Die Startseite (auch die automatische mit den Räumen) ersetzt Haglo Assist nicht ungefragt: Gebaut wird in "
+               "„Mein Zuhause“, Startseite wird es erst, wenn der Nutzer „als Startseite festlegen“ schreibt.")
+    return out

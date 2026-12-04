@@ -27,6 +27,7 @@ from aiohttp import web
 # aiohttp warnt bei jedem Zwischenspeichern im laufenden Server – harmlos, füllt aber das Protokoll
 warnings.filterwarnings("ignore", message="Changing state of started or joined application is deprecated")
 
+import fachwissen as fw
 import local_ai
 import voice
 
@@ -46,7 +47,7 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.0.0"
+ADDON_VERSION = "1.1.0"
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -2156,6 +2157,9 @@ async def repair_plan(session, steps: list[dict]) -> list[dict]:
         if art == "home_assistant_neu_starten":
             out.append({"art": art, "title": "Home Assistant neu starten", "sub": "Die Konfiguration wird vorher geprüft. Dauert 1–3 Minuten."})
             continue
+        if art == "energie_einstellen":
+            out.append(await energie_plan(session, st))
+            continue
         if art in ("reparatur_ignorieren", "reparatur_beheben"):
             issue = await repair_issue(session, str(st.get("domain")), str(st.get("issue_id")))
             if not issue:
@@ -2225,8 +2229,23 @@ async def repair_plan(session, steps: list[dict]) -> list[dict]:
 
 async def repair_apply(session, steps: list[dict]) -> list[dict]:
     """Führt die bestätigten Schritte aus. Gibt je Schritt eine Zeile für den Verlauf zurück."""
-    done, updates = [], []
+    done, updates, restarted = [], [], False
     for st in await repair_plan(session, steps):
+        if st["art"] == "energie_einstellen":
+            if restarted or any(str(x).startswith("uid:") for v in st["rollen"].values() for x in fw.liste(v)):
+                # Die Sensoren entstehen erst mit dem Neustart: eintragen, sobald Home Assistant wieder läuft
+                asyncio.create_task(energie_nach_neustart(session, st))
+                ok, sub = True, "wird eingetragen, sobald Home Assistant wieder läuft (1–3 Minuten)"
+            else:
+                try:
+                    ok, sub = True, await energie_speichern(session, st)
+                except Exception as e:
+                    ok, sub = False, f"nicht eingetragen: {str(e)[:200]}"
+            done.append({"icon": "action", "title": st["title"], "sub": sub, "url": "/config/energy",
+                         **({"failed": True} if not ok else {})})
+            if not ok:
+                break
+            continue
         if st["art"] == "integration_neu_laden":
             status, res = await core(session, "POST", f"/config/config_entries/entry/{st['eintrag']}/reload")
             ok = status == 200
@@ -2307,6 +2326,7 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
                 break
             status, _ = await core(session, "POST", "/services/homeassistant/restart", {})
             ok, sub = status in (200, 201, 502, 504), "Neustart läuft – in 1–3 Minuten ist alles wieder da"
+            restarted = ok
         url = "/config/repairs" if st["art"].startswith("reparatur_") else "/config/logs" if st["art"] in ("yaml_aendern", "yaml_datei") \
             else "/config/updates" if st["art"] == "update_installieren" \
             else f"/config/integrations/integration/{st['domain']}" if st.get("domain") else None
@@ -2863,6 +2883,11 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
         if not entities:
             raise RuntimeError("Keine Geräte gefunden.")
         before = await current_config(ha, path)
+        if dashboard == "" and path is None and is_auto(before):
+            # Die automatische Übersicht von Home Assistant (mit den Räumen) bleibt, wie sie ist. Gebaut wird in
+            # „Mein Zuhause“ – Startseite wird das erst, wenn der Kunde „als Startseite festlegen“ sagt.
+            path = START_PATH
+            before = await current_config(ha, path) if await dashboard_exists(ha, path) else None
         auto = is_auto(before)
         # Neu bauen, wenn es nichts Eigenes gibt (automatisch erzeugt) oder der Nutzer es ausdrücklich will.
         # Sonst: gezielt ändern. Dashboards, die der Kunde selbst gebaut hat, werden dabei besonders geschont.
@@ -2880,11 +2905,12 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
             by_id = {x["entity_id"]: x for x in raw}
             extra = {"kinds": KINDS, "can_control": True, "can_add_device": True, "can_rename": True, "can_diagnose": True, "can_history": True, "can_integrations": True, "can_logs": True, "can_yaml": HA_CONFIG.exists(),
                      "can_probe": True, "can_yaml_file": HA_CONFIG.exists(),
-                     "context": recent_context(), "hints": ([cards_hint(cards)] + (await address_hints(session, wish))[:2] + ([] if HA_CONFIG.exists() else [
+                     "context": recent_context(), "hints": (fw.regeln(await ha_version(app), looks_like_haglo(), wish)
+                         + ([cards_hint(cards)] + (await address_hints(session, wish))[:2] + ([] if HA_CONFIG.exists() else [
                          "Die App hat noch keinen Zugriff auf die Konfigurationsdateien (configuration.yaml) – sie wurde vor dem Update "
                          "installiert, das diesen Zugriff mitbringt. Muss eine YAML-Datei geändert werden, schreib nicht, du dürftest sie "
                          "nicht lesen, sondern: Einmal Haglo Assist aktualisieren (Einstellungen → Apps → Haglo Assist → Aktualisieren), "
-                         "danach erledige ich das selbst."]))[:3],
+                         "danach erledige ich das selbst."]))[:3]),
                      "automations": await own_objects(session, raw)}
         payload = {
             "wish": wish, "entities": entities, "mode": app.get("effective_mode") or ("praezise" if is_complex(wish) else "schnell"),
@@ -3048,15 +3074,16 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
             except Exception:
                 pass
         backup = write_backup(before, f"vor: {wish}", dashboard)
-        start_switched = False
-        if dashboard == "":
+        start_switched = False      # die Startseite stellt Haglo Assist nie mehr ungefragt um
+        if dashboard == "" and path == START_PATH:
+            await ensure_start_dashboard(ha)
+        elif dashboard == "":
             path = await start_path(ha, create=True)
         await ha.call("lovelace/config/save", url_path=path, config=config)
-        if dashboard == "":
-            try:
-                start_switched = await show_start_page(session, ha, path)
-            except Exception as e:
-                print(f"Startseite umstellen fehlgeschlagen: {e}")
+        if dashboard == "" and path == START_PATH and not await is_start_page(ha, path):
+            result["erklaerung"] = (str(result.get("erklaerung") or "") + f" Deine bisherige Startseite bleibt unverändert – "
+                                    f"das Ergebnis findest du links in der Seitenleiste unter „{START_TITLE}“. Soll es deine "
+                                    f"Startseite werden, schreib „{START_TITLE} als Startseite festlegen“.").strip()
         if not own and rebuild:
             # Von Haglo Assist gebaut: darf künftig ohne Rückfrage weiterbearbeitet werden
             prefs = load_prefs()
@@ -3071,6 +3098,428 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
     return {"erklaerung": result.get("erklaerung", ""), "config": config, "removed": sorted(set(removed)),
             "backup": backup, "usage": result.get("usage", {}), "status": result["status"],
             "dashboard_url": f"/{path or 'lovelace'}", "start_switched": start_switched}
+
+
+# ---------------------------------------------------------------- Fachwissen ohne KI
+# FENECON/OpenEMS anbinden, Energie-Dashboard eintragen, HACS/Marketplace erklären, Startseite festlegen.
+# Läuft komplett auf dem Hub: Es verlässt nichts das Gerät, und es kostet kein Kontingent.
+VERSION_CACHE: dict = {}
+
+
+async def ha_version(app_or_session) -> str | None:
+    session = app_or_session["session"] if isinstance(app_or_session, web.Application) else app_or_session
+    if VERSION_CACHE.get("t", 0) > time.time() - 600:
+        return VERSION_CACHE.get("v")
+    try:
+        status, cfg = await core(session, "GET", "/config", timeout=10)
+        v = cfg.get("version") if status == 200 and isinstance(cfg, dict) else None
+    except Exception:
+        v = None
+    VERSION_CACHE.update(v=v, t=time.time() if v else 0)
+    return v
+
+
+async def dashboard_exists(ha: "HAClient", path: str) -> bool:
+    return any(d.get("url_path") == path for d in await ha.call("lovelace/dashboards/list"))
+
+
+async def ensure_start_dashboard(ha: "HAClient") -> None:
+    if not await dashboard_exists(ha, START_PATH):
+        await ha.call("lovelace/dashboards/create", url_path=START_PATH, title=START_TITLE, icon="mdi:home-heart",
+                      mode="storage", require_admin=False, show_in_sidebar=True)
+
+
+async def is_start_page(ha: "HAClient", path: str) -> bool:
+    core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+    return core_data.get("default_panel") == path
+
+
+async def is_admin(request) -> bool | None:
+    """Ist der angemeldete Nutzer Administrator? Der Marketplace ist nur für Administratoren sichtbar."""
+    uid = request.headers.get("X-Remote-User-Id")
+    if not uid:
+        return None
+    try:
+        async with HAClient(request.app["session"]) as ha:
+            users = await ha.call("config/auth/list")
+    except Exception:
+        return None
+    user = next((u for u in users or [] if u.get("id") == uid), None)
+    return None if user is None else "system-admin" in (user.get("group_ids") or []) or bool(user.get("is_owner"))
+
+
+def fach_merken(was: str | None) -> None:
+    prefs = load_prefs()
+    if was:
+        prefs["fach_wartet"] = {"was": was, "bis": int(time.time()) + 1800}
+    else:
+        prefs.pop("fach_wartet", None)
+    write_prefs(prefs)
+
+
+def fach_wartet() -> str | None:
+    w = load_prefs().get("fach_wartet") or {}
+    return w.get("was") if w.get("bis", 0) > time.time() else None
+
+
+def fach_confirm(plan: list[dict], erklaerung: str) -> dict:
+    keys = ("art", "eintrag", "domain", "issue_id", "option", "datei", "alt", "neu", "entity_id", "inhalt", "rollen", "ersetzen")
+    return {"confirm_repair": {"steps": [{k: p[k] for k in keys if k in p} for p in plan if p["art"] != "hinweis"],
+                               "show": [{"title": p["title"], "sub": p["sub"], **({"code": p["code"]} if p.get("code") else {})} for p in plan]},
+            "erklaerung": erklaerung}
+
+
+async def fach_antwort(request, wish: str, dialog: list) -> dict | None:
+    """Antwort aus festem Fachwissen – oder None, dann geht der Wunsch wie bisher an Schnellweg bzw. KI."""
+    was = fw.welches(wish, dialog, fach_wartet())
+    if not was:
+        return None
+    app = request.app
+    print(f"[Fachwissen] {was} | {wish!r}", flush=True)
+    if was == "fenecon":
+        out = await fach_fenecon(app, wish, dialog)
+    elif was == "energie":
+        out = await fach_energie(app, wish, dialog)
+    elif was == "hacs":
+        out = await fach_hacs(request, wish)
+    elif was == "startseite":
+        out = await fach_startseite(app)
+    else:
+        out = await fach_startseite_zurueck(app)
+    if out and "answer" in out:
+        add_history("answer", wish, out["answer"], local=1)
+    return out
+
+
+async def fach_hacs(request, wish: str) -> dict:
+    session = request.app["session"]
+    version = await ha_version(request.app)
+    text = fw.hacs_text(version, wish, await is_admin(request))
+    if not fw.hat_marketplace(version) and version:
+        status, ent = await core(session, "GET", "/states/update.home_assistant_core_update")
+        if status == 200 and isinstance(ent, dict) and ent.get("state") == "on":
+            plan = await repair_plan(session, [{"art": "update_installieren", "entity_id": "update.home_assistant_core_update"}])
+            return fach_confirm(plan, text + " Ich kann das Update jetzt für dich installieren:")
+    return {"answer": text}
+
+
+async def fenecon_get(session, host: str, kanal: str, passwort: str) -> tuple[int | None, dict | None]:
+    try:
+        async with session.get(fw.fenecon_url(host, kanal), auth=aiohttp.BasicAuth(fw.FENECON_USER, passwort),
+                               timeout=aiohttp.ClientTimeout(total=8), allow_redirects=False) as r:
+            if r.status != 200:
+                return r.status, None
+            try:
+                return 200, json.loads((await r.content.read(4000)).decode("utf-8", "replace"))
+            except ValueError:
+                return 200, None
+    except Exception:
+        return None, None
+
+
+async def fach_fenecon(app, wish: str, dialog: list) -> dict:
+    session = app["session"]
+    prefs = load_prefs()
+    host = fw.adresse(wish, dialog) or prefs.get("fenecon_host")
+    if not host:
+        fach_merken("fenecon")
+        return {"answer": fw.fenecon_frage_ip()}
+    try:
+        host = device_host(host)
+    except RuntimeError as e:
+        fach_merken("fenecon")
+        return {"answer": str(e)}
+    passwort = fw.FENECON_PASSWORT
+    for d in dialog:
+        if d.get("frage") == fw.FRAGE_FENECON_PASSWORT:
+            passwort = str(d.get("antwort") or "").strip()
+            if not passwort or re.search(r"weiß|weiss|keine ahnung|nicht|entscheide", passwort, re.I):
+                fach_merken(None)
+                return {"answer": "Dann frag bitte deinen Installateur oder den FENECON-Service nach dem Passwort für den "
+                                  "lokalen Zugang (Benutzer „x“). Sobald du es hast, schreib mir „FENECON verbinden " + host + "“."}
+    paket = HA_CONFIG / fw.FENECON_DATEI
+    if paket.exists() and host in paket.read_text(errors="replace"):
+        fach_merken(None)
+        return await fenecon_energie(app, host, schon_da=True)
+    status, data = await fenecon_get(session, host, "State", passwort)
+    if status == 401:
+        if passwort != fw.FENECON_PASSWORT:
+            return {"answer": f"Das Passwort passt leider nicht – das FENECON-System unter {host} hat den Zugang abgelehnt. "
+                              f"Frag deinen Installateur nach dem Passwort für den lokalen Zugang und schreib dann noch einmal "
+                              f"„FENECON verbinden {host}“."}
+        return {"question": {"frage": fw.FRAGE_FENECON_PASSWORT, "optionen": ["owner", "Weiß ich nicht"], "mehrfach": False}}
+    if status != 200 or fw.fenecon_wert(data) is None and not (isinstance(data, dict) and "address" in data):
+        fach_merken("fenecon")
+        return {"answer": fw.fenecon_ohne_rest(host, status)}
+    kanaele = [k for k, *_ in fw.FENECON_KANAELE]
+    werte = await asyncio.gather(*(fenecon_get(session, host, k, passwort) for k in kanaele))
+    da = {k: fw.fenecon_wert(d) for k, (st, d) in zip(kanaele, werte) if st == 200 and fw.fenecon_wert(d) is not None}
+    if not da:
+        return {"answer": fw.fenecon_ohne_rest(host, status)}
+    there = await already_there(session, host, {fw.FENECON_DATEI})
+    if there:
+        fach_merken(None)
+        return {"answer": there + " Ich lege es deshalb nicht noch einmal an. Soll ich das Energie-Dashboard eintragen, "
+                                  "schreib „Energie-Dashboard einrichten“."}
+    steps = [{"art": "yaml_datei", "datei": fw.FENECON_DATEI, "inhalt": fw.fenecon_paket(host, list(da), passwort)},
+             {"art": "home_assistant_neu_starten"}]
+    rollen, belegt_text = await fenecon_rollen_frei(session, list(da))
+    if rollen:
+        steps.append({"art": "energie_einstellen", "rollen": rollen})
+    try:
+        plan = await repair_plan(session, steps)
+    except RuntimeError as e:
+        return {"answer": str(e)}
+    prefs = load_prefs()
+    prefs["fenecon_host"] = host
+    write_prefs(prefs)
+    fach_merken(None)
+    teile = []
+    if "EssSoc" in da:
+        teile.append(f"Batterie {da['EssSoc']:.0f} %")
+    if "ProductionActivePower" in da:
+        teile.append(f"PV {da['ProductionActivePower']:.0f} W")
+    if "GridActivePower" in da:
+        teile.append(f"Netz {da['GridActivePower']:.0f} W")
+    erkl = (f"Ich habe dein FENECON-System unter {host} gefunden" + (f" ({', '.join(teile)})" if teile else "") + ". "
+            f"Ich binde es ohne HACS über seine eingebaute Schnittstelle ein: {len(da)} Werte, nur lesen – am Speicher wird nichts verändert. "
+            f"Danach starte ich Home Assistant neu" + (" und trage die Zähler ins Energie-Dashboard ein." if rollen else ".")
+            + (f" {belegt_text}" if belegt_text else ""))
+    return fach_confirm(plan, erkl)
+
+
+async def energie_prefs(ha: "HAClient") -> dict | None:
+    try:
+        return await ha.call("energy/get_prefs")
+    except HAError as e:
+        if e.code == "not_found":
+            return None
+        raise
+
+
+async def fenecon_rollen_frei(session, kanaele: list[str]) -> tuple[dict, str]:
+    """Nur Rollen, die im Energie-Dashboard noch frei sind – sonst würde Strom doppelt gezählt."""
+    rollen = fw.fenecon_rollen(kanaele)
+    async with HAClient(session) as ha:
+        belegt = fw.belegte_rollen(await energie_prefs(ha))
+    schon = [fw.ROLLEN_NAME[r] for r in list(rollen) if r in belegt]
+    for r in list(rollen):
+        if r in belegt:
+            rollen.pop(r)
+    if "batterie_laden" not in rollen or "batterie_entladen" not in rollen:
+        rollen.pop("batterie_laden", None)
+        rollen.pop("batterie_entladen", None)
+    text = (f"{' und '.join(dict.fromkeys(schon))} {'ist' if len(set(schon)) == 1 else 'sind'} im Energie-Dashboard schon "
+            f"eingetragen und bleiben so. Soll stattdessen FENECON zählen, schreib danach z. B. „Energie-Dashboard: Netzbezug ist falsch“.") if schon else ""
+    return rollen, text
+
+
+async def fenecon_energie(app, host: str, schon_da: bool) -> dict:
+    session = app["session"]
+    kanaele = [k for k, *_ in fw.FENECON_KANAELE]
+    rollen, belegt_text = await fenecon_rollen_frei(session, kanaele)
+    if not rollen:
+        return {"answer": f"Dein FENECON-System unter {host} ist schon eingebunden. " + (belegt_text or
+                          "Das Energie-Dashboard ist auch schon eingetragen.")}
+    try:
+        plan = await repair_plan(session, [{"art": "energie_einstellen", "rollen": rollen}])
+    except RuntimeError as e:
+        return {"answer": f"Dein FENECON-System unter {host} ist schon eingebunden. {e}"}
+    return fach_confirm(plan, f"Dein FENECON-System unter {host} ist schon eingebunden. Soll ich es ins Energie-Dashboard eintragen?"
+                        + (f" {belegt_text}" if belegt_text else ""))
+
+
+async def fach_energie(app, wish: str, dialog: list) -> dict:
+    session = app["session"]
+    states = await all_states(session)
+    by_id = {s["entity_id"]: s for s in states}
+    async with HAClient(session) as ha:
+        prefs = await energie_prefs(ha)
+    belegt = fw.belegte_rollen(prefs)
+    korrigieren = bool(fw.KORRIGIEREN.search(wish))
+    gewaehlt: dict = {}
+    vergeben: set[str] = set()
+    for rolle in fw.gewuenschte_rollen(wish):
+        if rolle in belegt and not korrigieren:
+            continue
+        antwort = fw.gewaehlt(dialog, rolle, states)
+        if antwort is not None:
+            if antwort:
+                gewaehlt[rolle] = antwort if rolle in fw.GRID_ROLLEN else antwort[0]
+                vergeben |= set(antwort)
+            continue
+        passend = [c for c in fw.kandidaten(states, rolle) if c["entity_id"] not in vergeben]
+        alle = [c for c in states if fw.ist_energiezaehler(c) and c["entity_id"] not in vergeben]
+        if korrigieren:
+            optionen = passend or alle
+            optionen = [c for c in optionen if c["entity_id"] not in fw.liste(belegt.get(rolle))] or optionen
+        elif len(passend) == 1:
+            gewaehlt[rolle] = [passend[0]["entity_id"]] if rolle in fw.GRID_ROLLEN else passend[0]["entity_id"]
+            vergeben.add(passend[0]["entity_id"])
+            continue
+        elif passend:
+            optionen = passend
+        elif rolle == "netzbezug" and alle:
+            optionen = alle         # nichts eindeutig benannt: lieber fragen als raten
+        else:
+            continue
+        return {"question": {"frage": fw.FRAGEN_ENERGIE[rolle],
+                             "optionen": [fw.zaehler_text(c) for c in optionen[:6]] + [fw.KEINER],
+                             "mehrfach": rolle in fw.GRID_ROLLEN}}
+    if ("batterie_laden" in gewaehlt) != ("batterie_entladen" in gewaehlt) and not korrigieren:
+        gewaehlt.pop("batterie_laden", None)
+        gewaehlt.pop("batterie_entladen", None)
+    if not gewaehlt:
+        if belegt and not korrigieren:
+            namen = "; ".join(f"{fw.ROLLEN_NAME[r]}: " + ", ".join((by_id.get(e) or {}).get("attributes", {}).get("friendly_name", e)
+                                                                for e in fw.liste(v)) for r, v in belegt.items())
+            return {"answer": f"Im Energie-Dashboard ist schon eingetragen – {namen}. Stimmt etwas davon nicht, schreib z. B. "
+                              f"„Energie-Dashboard: Einspeisung ist falsch“, dann frage ich nach dem richtigen Zähler."}
+        if not any(fw.ist_energiezaehler(s) for s in states):
+            return {"answer": "Ich finde in deinem Home Assistant noch keinen Stromzähler, der Energie in kWh misst (z. B. einen "
+                              "Shelly 3EM, einen Lesekopf am Stromzähler oder einen Speicher wie FENECON). Ist das Gerät schon "
+                              "eingebunden? Wenn nicht, sag mir, welches Gerät du hast – oder bei FENECON: „FENECON verbinden“ und die IP-Adresse."}
+        return {"answer": "Es wurde nichts geändert."}
+    plan = await repair_plan(session, [{"art": "energie_einstellen", "rollen": gewaehlt, **({"ersetzen": True} if korrigieren else {})}])
+    return fach_confirm(plan, "So trage ich es ins Energie-Dashboard ein. Prüf bitte kurz, ob die Zähler stimmen – "
+                              "der Wert in Klammern ist der aktuelle Zählerstand.")
+
+
+async def energie_aufloesen(ha: "HAClient", rollen: dict) -> dict:
+    """„uid:…“ (Sensor aus dem FENECON-Paket) → entity_id über das Entitäten-Register."""
+    reg = None
+    out = {}
+    for rolle, wert in rollen.items():
+        ids = []
+        for x in fw.liste(wert):
+            if x.startswith("uid:"):
+                if reg is None:
+                    reg = await ha.call("config/entity_registry/list") or []
+                ent = next((e for e in reg if e.get("platform") == "rest" and e.get("unique_id") == x[4:]), None)
+                if not ent:
+                    raise RuntimeError(f"Der Sensor „{x[4:]}“ ist (noch) nicht da")
+                ids.append(ent["entity_id"])
+            else:
+                ids.append(x)
+        out[rolle] = ids if rolle in fw.GRID_ROLLEN else ids[0]
+    return out
+
+
+async def energie_plan(session, st: dict) -> dict:
+    rollen = st.get("rollen") if isinstance(st.get("rollen"), dict) else {}
+    rollen = {r: v for r, v in rollen.items() if r in fw.ROLLEN and fw.liste(v)}
+    if not rollen:
+        raise RuntimeError("Es gab nichts für das Energie-Dashboard einzutragen. Es wurde nichts geändert.")
+    by_id = {s["entity_id"]: s for s in await all_states(session)}
+    namen = {uid: name for _, name, uid, _, _ in fw.FENECON_KANAELE}
+    teile = []
+    for rolle in fw.ROLLEN:
+        if rolle not in rollen:
+            continue
+        zeigen = []
+        for x in fw.liste(rollen[rolle]):
+            if x.startswith("uid:"):
+                zeigen.append(namen.get(x[4:], x[4:]))
+                continue
+            ent = by_id.get(x)
+            if not ent or not fw.ist_energiezaehler(ent):
+                raise RuntimeError(f"„{x}“ ist kein Energiezähler (kWh) in deinem Home Assistant. Es wurde nichts geändert.")
+            zeigen.append(fw.zaehler_text(ent).split(" · ")[0])
+        teile.append(f"{fw.ROLLEN_NAME[rolle]}: {', '.join(zeigen)}")
+    return {"art": "energie_einstellen", "rollen": rollen, "ersetzen": bool(st.get("ersetzen")),
+            "title": "Energie-Dashboard " + ("korrigieren" if st.get("ersetzen") else "eintragen"),
+            "sub": " · ".join(teile) + (" · bisherige Zuordnung wird ersetzt" if st.get("ersetzen") else " · Bestehendes bleibt")}
+
+
+async def energie_speichern(session, st: dict) -> str:
+    async with HAClient(session) as ha:
+        rollen = await energie_aufloesen(ha, st["rollen"])
+        alt = await energie_prefs(ha)
+        flach = fw.einheitlich(alt, await ha_version(session))
+        if st.get("ersetzen"):
+            neu = alt
+            for rolle, wert in rollen.items():
+                neu = fw.ersetze_rolle(neu, rolle, wert, flach)
+        else:
+            neu = fw.neue_prefs(alt, rollen, flach)
+        await ha.call("energy/save_prefs", energy_sources=neu["energy_sources"])
+        hinweise = 0
+        try:
+            check = await ha.call("energy/validate")
+            hinweise = sum(len(x) for x in (check or {}).get("energy_sources") or [])
+        except Exception:
+            pass
+    return "eingetragen" + (f" – Home Assistant meldet noch {hinweise} Hinweis(e) unter Einstellungen → Energie; neue Zähler "
+                            f"zeigen erst nach etwa einer Stunde Werte" if hinweise else "")
+
+
+async def energie_nach_neustart(session, st: dict) -> None:
+    """Wartet, bis Home Assistant nach dem Neustart wieder läuft und die neuen Sensoren da sind, und trägt dann ein."""
+    await asyncio.sleep(20)
+    letzter = ""
+    for _ in range(40):            # bis zu etwa 7 Minuten
+        try:
+            text = await energie_speichern(session, st)
+            print(f"[Fachwissen] Energie-Dashboard nach Neustart: {text}", flush=True)
+            await notify(session, "Energie-Dashboard eingerichtet",
+                         "Haglo Assist hat die Zähler ins Energie-Dashboard eingetragen. Neue Zähler zeigen erst nach etwa einer "
+                         "Stunde Werte. [Energie öffnen](/energy)")
+            return
+        except Exception as e:
+            letzter = str(e)[:200]
+            await asyncio.sleep(10)
+    print(f"[Fachwissen] Energie-Dashboard nach Neustart nicht eingetragen: {letzter}", flush=True)
+    await notify(session, "Energie-Dashboard noch nicht eingetragen",
+                 "Haglo Assist konnte die Zähler nach dem Neustart nicht eintragen. Schreib in Haglo Assist einfach "
+                 "„Energie-Dashboard einrichten“.")
+
+
+async def notify(session, title: str, message: str) -> None:
+    try:
+        await core(session, "POST", "/services/persistent_notification/create",
+                   {"notification_id": "haglo_assist_energie", "title": title, "message": message})
+    except Exception:
+        pass
+
+
+async def fach_startseite(app) -> dict:
+    async with HAClient(app["session"]) as ha:
+        if not await dashboard_exists(ha, START_PATH):
+            return {"answer": f"Es gibt noch kein „{START_TITLE}“. Sag mir zuerst, wie deine Startseite aussehen soll – "
+                              f"ich baue sie in „{START_TITLE}“, und danach kannst du sie als Startseite festlegen."}
+        if await is_start_page(ha, START_PATH):
+            return {"answer": f"„{START_TITLE}“ ist schon deine Startseite."}
+        prefs = load_prefs()
+        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+        if "default_panel_before" in prefs:
+            prefs["start_before"] = prefs.pop("default_panel_before") or ""      # Willkommens-Phase beenden
+            prefs.pop("default_panel_since", None)
+        else:
+            prefs["start_before"] = core_data.get("default_panel") or ""
+        write_prefs(prefs)
+        await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": START_PATH})
+    return {"answer": f"Erledigt: „{START_TITLE}“ ist jetzt deine Startseite. Zurück geht es jederzeit mit „alte Startseite zurück“."}
+
+
+async def fach_startseite_zurueck(app) -> dict:
+    prefs = load_prefs()
+    async with HAClient(app["session"]) as ha:
+        if "start_before" in prefs:
+            await reset_start_page(ha)
+            return {"answer": "Erledigt: Deine bisherige Startseite ist wieder da. „" + START_TITLE + "“ bleibt in der Seitenleiste."}
+        # Ältere Versionen von Haglo Assist haben die automatische Übersicht (mit den Räumen) ersetzt: diesen Stand zurückholen
+        overwritten = await start_path(ha) is None and not is_auto(await current_config(ha, None))
+    for f in reversed(version_files()) if overwritten else []:
+        try:
+            v = read_backup(f)
+        except Exception:
+            continue
+        if v.get("dashboard") == "" and v.get("auto"):
+            await restore_version(app, f, keep=True)
+            return {"answer": "Erledigt: Die automatische Übersicht von Home Assistant mit deinen Räumen ist wieder da. "
+                              "Der bisherige Stand ist gesichert – unter „Versionen“ kannst du ihn zurückholen."}
+    return {"answer": "Deine Startseite hat Haglo Assist nicht umgestellt, und eine frühere automatische Startseite habe ich in den "
+                      "gesicherten Versionen nicht gefunden. Unter „Versionen“ siehst du alle gesicherten Stände und kannst jeden zurückholen."}
 
 
 # ---------------------------------------------------------------- HTTP-Routen
@@ -3157,6 +3606,13 @@ async def generate(request):
     if load_prefs().get("terms_update"):
         # neue Nutzungsbedingungen/Datenschutzerklärung: erst zustimmen – auch für lokale Antworten
         return web.json_response({"ok": False, "error": "consent_required", "terms_update": True}, status=403)
+    try:
+        fach = await fach_antwort(request, wish, dialog)
+    except Exception as e:
+        print(f"[Fachwissen] übersprungen: {type(e).__name__}: {e}", flush=True)
+        fach = None
+    if fach:
+        return web.json_response({"ok": True, **fach})
     mode = user_mode()
     complex_wish = is_complex(wish)
     if not dialog and not refine:

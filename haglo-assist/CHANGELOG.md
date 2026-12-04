@@ -6,6 +6,15 @@
 - Verlauf in der Energiefluss-Karte mit Skala und Werten: Antippen zeigt Uhrzeit und Wert, der Speicher zeigt seinen Ladestand, Netz und Speicher nennen Bezug/Einspeisung bzw. Laden/Entladen. Linie und Tageswerte reichen immer bis jetzt, auch wenn der gespeicherte Verlauf hinterherhinkt
 - Energiefluss-Karte genauer: Speist der Speicher ins Netz ein, ist das jetzt zu sehen. Liefern Sonne und Speicher gemeinsam, nennt der Satz beide. Ein nachlaufender Haus-Sensor zeigt keinen Netzbezug mehr, während eingespeist wird. Die Flussanimation springt bei neuen Messwerten nicht mehr
 
+## 1.1.0
+
+- Neu: FENECON- und OpenEMS-Speicher ohne HACS einbinden. Schreib „FENECON verbinden“ und die IP-Adresse – Haglo Assist prüft die eingebaute Schnittstelle des Speichers (REST/JSON-Lesezugriff), zeigt Ladestand, PV und Netz zur Kontrolle, legt nach deiner Bestätigung eine eigene Datei an (packages/haglo_fenecon.yaml), startet Home Assistant neu und trägt danach das Energie-Dashboard ein. Am Speicher wird nichts verändert
+- Neu: „Energie-Dashboard einrichten“ trägt Netzbezug, Einspeisung, Solar und Batterie selbst ein. Sind mehrere Zähler möglich (z. B. die Phasen eines Shelly), fragt Haglo Assist nach und zeigt den aktuellen Zählerstand – damit nichts verwechselt wird. Bereits Eingetragenes bleibt; „… ist falsch“ ersetzt gezielt einen Zähler
+- HACS: Seit Home Assistant 2026.11 ist HACS als Marketplace eingebaut. Haglo Assist sagt dir genau, wo er ist (Einstellungen → Marketplace, nur für Administratoren), statt eine englische Anleitung oder Terminal-Befehle zu schicken. Auf älteren Versionen bietet es das Update von Home Assistant an
+- Deine Startseite bleibt deine: Die automatische Übersicht mit den Räumen wird nicht mehr ersetzt, und Haglo Assist stellt die Startseite nicht mehr ungefragt um. Gebaut wird in „Mein Zuhause“ – „Mein Zuhause als Startseite festlegen“ macht es zur Startseite, „alte Startseite zurück“ holt die vorherige wieder
+- Antworten nur auf Deutsch, ohne erfundene Menüpunkte; auf Haglo-Geräten immer die Adresse http://homeassistant.local (ohne Port)
+- Diese Aufgaben laufen komplett auf deinem Gerät: Es werden keine Daten an den Haglo-Server geschickt, und es kostet kein Kontingent
+
 ## 1.0.0
 
 - Haglo Assist ist fertig: Version 1.0 – keine Beta mehr
