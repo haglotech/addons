@@ -47,7 +47,7 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.1.0"
+ADDON_VERSION = "1.1.1"
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -1177,6 +1177,7 @@ async def create_sidebar_dashboard(ha: "HAClient", wish: str, result: dict) -> d
     except Exception:
         await ha.call("lovelace/dashboards/delete", dashboard_id=item["id"])   # nichts Halbes stehen lassen
         raise
+    save_latest(url_path, url_path, config, f"nach: {wish}")
     # von Haglo Assist gebaut: darf künftig ohne Rückfrage weiterbearbeitet werden
     prefs = load_prefs()
     prefs["built"] = sorted(set(prefs.get("built", [])) | {url_path})
@@ -1290,14 +1291,15 @@ def count_all_cards(node) -> int:
 
 
 # ---------------------------------------------------------------- Versionen (nur lokal)
-def write_backup(config, label: str = "", dashboard: str = DASHBOARD_PATH) -> str | None:
+def write_backup(config, label: str = "", dashboard: str = DASHBOARD_PATH, path: str | None | bool = False) -> str | None:
     """Sichert den bisherigen Stand des Dashboards lokal auf dem Gerät, bevor er überschrieben wird.
-    config=None heißt: Das Dashboard wurde bisher von Home Assistant automatisch erzeugt."""
+    config=None heißt: Das Dashboard wurde bisher von Home Assistant automatisch erzeugt. path (url_path, None =
+    klassische Übersicht) wird mitgespeichert, wenn angegeben – sonst ermittelt die Wiederherstellung ihn selbst."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     name = time.strftime("%Y%m%d-%H%M%S") + ".json"
     (BACKUP_DIR / name).write_text(json.dumps(
         {"haglo_version": 1, "saved_at": int(time.time()), "label": label[:200], "dashboard": dashboard,
-         "config": config or {}, "auto": config is None},
+         "config": config or {}, "auto": config is None, **({} if path is False else {"path": path})},
         ensure_ascii=False, indent=2))
     for old in sorted(BACKUP_DIR.glob("*.json"))[:-MAX_VERSIONS]:
         old.unlink(missing_ok=True)
@@ -1315,6 +1317,46 @@ def read_backup(path: Path) -> dict:
 
 def version_files() -> list[Path]:
     return sorted(BACKUP_DIR.glob("*.json")) if BACKUP_DIR.exists() else []
+
+
+# Der Stand NACH der letzten Änderung durch Haglo Assist, je Dashboard. Die Versionen oben sichern immer den Stand
+# davor – löscht der Kunde ein Dashboard, fände „wieder hinzufügen“ sonst nur den vorletzten Stand.
+LATEST_DIR = Path("/data/latest")
+
+
+def latest_file(dashboard: str) -> Path:
+    return LATEST_DIR / ((re.sub(r"[^a-z0-9-]+", "_", (dashboard or "").lower()) or "_start") + ".json")
+
+
+def save_latest(dashboard: str, path: str | None, config: dict, label: str = "") -> None:
+    try:
+        LATEST_DIR.mkdir(parents=True, exist_ok=True)
+        latest_file(dashboard).write_text(json.dumps(
+            {"haglo_version": 1, "saved_at": int(time.time()), "label": label[:200], "dashboard": dashboard,
+             "path": path, "config": config}, ensure_ascii=False))
+    except Exception as e:
+        print(f"[Versionen] neuester Stand nicht gemerkt: {type(e).__name__}: {e}", flush=True)
+
+
+def newest_state(dashboard: str) -> dict | None:
+    """Neuester gesicherter, selbst gestalteter Stand eines Dashboards: der gemerkte Stand nach der letzten Änderung
+    oder die neueste Version davor – je nachdem, was jünger ist. "after" sagt, ob es der Stand nach der Änderung ist."""
+    found = []
+    try:
+        v = json.loads(latest_file(dashboard).read_text())
+        if v.get("dashboard") == dashboard and isinstance(v.get("config"), dict) and v["config"].get("views"):
+            found.append({**v, "after": True})
+    except Exception:
+        pass
+    for f in reversed(version_files()):
+        try:
+            v = read_backup(f)
+        except Exception:
+            continue
+        if v.get("dashboard") == dashboard and not v.get("auto") and v["config"].get("views"):
+            found.append({**v, "after": False, "file": f.name})
+            break
+    return max(found, key=lambda x: (x.get("saved_at") or 0, x["after"])) if found else None
 
 
 def count_cards(config: dict) -> int:
@@ -2905,12 +2947,13 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
             by_id = {x["entity_id"]: x for x in raw}
             extra = {"kinds": KINDS, "can_control": True, "can_add_device": True, "can_rename": True, "can_diagnose": True, "can_history": True, "can_integrations": True, "can_logs": True, "can_yaml": HA_CONFIG.exists(),
                      "can_probe": True, "can_yaml_file": HA_CONFIG.exists(),
-                     "context": recent_context(), "hints": (fw.regeln(await ha_version(app), looks_like_haglo(), wish)
-                         + ([cards_hint(cards)] + (await address_hints(session, wish))[:2] + ([] if HA_CONFIG.exists() else [
+                     "context": recent_context(), "hints": fw.hinweise_packen(
+                         [cards_hint(cards)] + (await address_hints(session, wish))[:2] + ([] if HA_CONFIG.exists() else [
                          "Die App hat noch keinen Zugriff auf die Konfigurationsdateien (configuration.yaml) – sie wurde vor dem Update "
                          "installiert, das diesen Zugriff mitbringt. Muss eine YAML-Datei geändert werden, schreib nicht, du dürftest sie "
                          "nicht lesen, sondern: Einmal Haglo Assist aktualisieren (Einstellungen → Apps → Haglo Assist → Aktualisieren), "
-                         "danach erledige ich das selbst."]))[:3]),
+                         "danach erledige ich das selbst."])
+                         + fw.regeln(await ha_version(app), looks_like_haglo(), wish)),
                      "automations": await own_objects(session, raw)}
         payload = {
             "wish": wish, "entities": entities, "mode": app.get("effective_mode") or ("praezise" if is_complex(wish) else "schnell"),
@@ -3080,6 +3123,7 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
         elif dashboard == "":
             path = await start_path(ha, create=True)
         await ha.call("lovelace/config/save", url_path=path, config=config)
+        save_latest(dashboard, path, config, f"nach: {wish}")
         if dashboard == "" and path == START_PATH and not await is_start_page(ha, path):
             result["erklaerung"] = (str(result.get("erklaerung") or "") + f" Deine bisherige Startseite bleibt unverändert – "
                                     f"das Ergebnis findest du links in der Seitenleiste unter „{START_TITLE}“. Soll es deine "
@@ -3184,6 +3228,8 @@ async def fach_antwort(request, wish: str, dialog: list) -> dict | None:
         out = await fach_hacs(request, wish)
     elif was == "startseite":
         out = await fach_startseite(app)
+    elif was == "wiederherstellen":
+        out = await fach_wiederherstellen(app, wish)
     else:
         out = await fach_startseite_zurueck(app)
     if out and "answer" in out:
@@ -3520,6 +3566,105 @@ async def fach_startseite_zurueck(app) -> dict:
                               "Der bisherige Stand ist gesichert – unter „Versionen“ kannst du ihn zurückholen."}
     return {"answer": "Deine Startseite hat Haglo Assist nicht umgestellt, und eine frühere automatische Startseite habe ich in den "
                       "gesicherten Versionen nicht gefunden. Unter „Versionen“ siehst du alle gesicherten Stände und kannst jeden zurückholen."}
+
+
+def view_key(view: dict) -> str:
+    return str(view.get("path") or view.get("title") or "").strip().lower()
+
+
+async def restore_target(ha: "HAClient", wish: str) -> tuple[str, str]:
+    """Welches Dashboard wiederhergestellt werden soll: eines, das der Wunsch beim Namen nennt
+    (auch ein gelöschtes, das Haglo Assist gesichert hat) – sonst die Startseite („Übersicht“)."""
+    text = " ".join(wish.lower().split())
+    names: dict[str, list[str]] = {DASHBOARD_PATH: [DASHBOARD_TITLE]}
+    for d in await ha.call("lovelace/dashboards/list"):
+        if d.get("url_path") and d.get("title"):
+            names.setdefault(d["url_path"], []).insert(0, d["title"])
+    for f in version_files():
+        try:
+            v = read_backup(f)
+        except Exception:
+            continue
+        if v.get("dashboard"):
+            names.setdefault(v["dashboard"], []).append(str(v["config"].get("title") or ""))
+    best = None
+    for url_path, titles in names.items():
+        if url_path in (START_PATH, "lovelace"):
+            continue
+        for t in titles + [url_path, re.sub(r"^haglo-", "", url_path).replace("-", " ")]:
+            t = " ".join(str(t or "").lower().split())
+            if len(t) > 3 and t in text and (best is None or len(t) > best[2]):
+                best = (url_path, next((x for x in titles if x), url_path), len(t))
+    return (best[0], f"„{best[1]}“") if best else ("", "deine Übersicht")
+
+
+async def fach_wiederherstellen(app, wish: str) -> dict | None:
+    """„Ich habe die Übersicht gelöscht, bitte wieder hinzufügen“: den neuesten gesicherten Stand zurückholen – das
+    ganze Dashboard, oder nur die fehlenden Reiter, wenn das Dashboard noch da ist. Nichts zu holen → None, dann
+    geht der Wunsch wie gewohnt an die KI."""
+    async with HAClient(app["session"]) as ha:
+        target, label = await restore_target(ha, wish)
+        state = newest_state(target)
+        if not state:
+            print(f"[Wiederherstellen] kein gesicherter Stand für {target or 'Startseite'!r}", flush=True)
+            return None
+        exists = target == "" or await dashboard_exists(ha, target)
+        if target:
+            path = target
+        elif "path" in state:
+            path = state["path"]
+        else:
+            # Ältere Sicherungen kennen den Ort nicht. Ab Home Assistant 2026.2 zeigt eine gelöschte klassische Übersicht
+            # nur noch das eingebaute „Home“ – dann kommt sie nach „Mein Zuhause“ und wird wieder Startseite.
+            path = await start_path(ha, create=True)
+        if path == START_PATH:
+            await ensure_start_dashboard(ha)
+        current = await current_config(ha, path) if exists or path == START_PATH else None
+        created = None
+        views = [v for v in state["config"].get("views", []) if isinstance(v, dict)]
+        if current and not is_auto(current):
+            # Das Dashboard ist noch da: nur Reiter zurückholen, die der Wunsch beim Namen nennt – sonst kämen
+            # womöglich Reiter zurück, die der Kunde absichtlich entfernt hat.
+            have = {view_key(v) for v in current.get("views", [])}
+            text_l = wish.lower()
+            missing = [(i, v) for i, v in enumerate(views) if view_key(v) and view_key(v) not in have
+                       and str(v.get("title") or v.get("path") or "").strip().lower() in text_l]
+            if not missing:
+                print(f"[Wiederherstellen] {label} ist vollständig da – weiter an die KI", flush=True)
+                return None
+            new_views = list(current.get("views", []))
+            for i, v in missing:
+                new_views.insert(min(i, len(new_views)), v)
+            config = {**current, "views": new_views}
+            names = ", ".join(f"„{v.get('title') or v.get('path')}“" for _, v in missing)
+            text = (f"Erledigt: In {label} sind die fehlenden Reiter {names} wieder da." if len(missing) > 1
+                    else f"Erledigt: In {label} ist der Reiter {names} wieder da.")
+        else:
+            config = state["config"]
+            if not exists:
+                created = await ha.call("lovelace/dashboards/create", url_path=target, title=label.strip("„“"),
+                                        icon="mdi:view-dashboard", mode="storage", require_admin=False, show_in_sidebar=True)
+            titles = [str(v.get("title") or "") for v in views if v.get("title")]
+            text = (f"Erledigt: Ich habe {label} wiederhergestellt – {len(views)} Reiter"
+                    + (f" ({', '.join(titles[:8])}{' …' if len(titles) > 8 else ''})" if titles else "")
+                    + f" mit {count_cards(config)} Karten.")
+        when = time.strftime("%d.%m. %H:%M", time.localtime(state.get("saved_at") or time.time()))
+        if not state["after"]:
+            last = re.sub(r"^vor:\s*", "", str(state.get("label") or "")).strip()
+            text += (f" Es ist der gesicherte Stand vom {when}, vor deiner Änderung „{last[:80]}“. Diese Änderung "
+                     f"ist darin noch nicht enthalten – sag sie mir einfach noch einmal." if last else
+                     f" Es ist der gesicherte Stand vom {when}.")
+        backup = write_backup(current if current and not is_auto(current) else None, f"vor: {wish}", target, path)
+        await ha.call("lovelace/config/save", url_path=path, config=config)
+        save_latest(target, path, config, "wiederhergestellt")
+        if target == "" and path and await show_start_page(app["session"], ha, path):
+            text += f" Sie liegt jetzt in „{START_TITLE}“ und ist wieder deine Startseite."
+    print(f"[Wiederherstellen] {label} → /{path or 'lovelace'} (Stand {when}, nach Änderung: {state['after']})", flush=True)
+    # Rückgängig: ein neu angelegtes Dashboard verschwindet wieder, sonst kommt der Stand davor zurück
+    undo = ({"type": "new_dashboard", "id": created["id"], "url_path": target} if created and created.get("id")
+            else {"type": "version", "id": backup} if backup else None)
+    add_history("dashboard", wish, text, url=f"/{path or 'lovelace'}", target=label.strip("„“"), undo=undo, local=1)
+    return {"done": text}
 
 
 # ---------------------------------------------------------------- HTTP-Routen
@@ -4199,9 +4344,9 @@ async def restore_version(app, path: Path, keep: bool, log: bool = True) -> None
     version = read_backup(path)
     dashboard = version["dashboard"]
     async with HAClient(app["session"]) as ha:
-        path = dashboard or await start_path(ha, create=not version.get("auto"))
+        path = version["path"] if "path" in version else (dashboard or await start_path(ha, create=not version.get("auto")))
         if keep:
-            write_backup(await current_config(ha, path), "vor Wiederherstellung", dashboard)
+            write_backup(await current_config(ha, path), "vor Wiederherstellung", dashboard, path)
         if dashboard == DASHBOARD_PATH:
             await ensure_dashboard(ha)
         if version.get("auto"):
@@ -4215,6 +4360,7 @@ async def restore_version(app, path: Path, keep: bool, log: bool = True) -> None
                 await reset_start_page(ha)
         else:
             await ha.call("lovelace/config/save", url_path=path, config=version["config"])
+            save_latest(dashboard, path, version["config"], "wiederhergestellt")
             if dashboard == "":
                 await show_start_page(app["session"], ha, path)
     if log:

@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.1.1
+
+- Behoben: Seit 1.1.0 kam bei jeder Anfrage an die Cloud „Das hat nicht geklappt: Ungültige Anfrage.“ Haglo Assist schickte mehr Hinweise mit, als der Haglo-Server annimmt. Jetzt werden sie passend zusammengefasst – Cloud-Anfragen klappen wieder
+- Neu: „Ich habe die Übersicht gelöscht, bitte wieder hinzufügen“ holt den zuletzt gesicherten Stand selbst zurück – das ganze Dashboard, oder nur die fehlenden Reiter, wenn das Dashboard noch da ist. Das läuft auf deinem Gerät, kostet kein Kontingent und lässt sich rückgängig machen
+- Haglo Assist merkt sich jetzt auch den Stand nach jeder Änderung, damit beim Wiederherstellen nichts von deiner letzten Änderung fehlt
+
 ## 1.1.0
 
 - Neu: FENECON- und OpenEMS-Speicher ohne HACS einbinden. Schreib „FENECON verbinden“ und die IP-Adresse – Haglo Assist prüft die eingebaute Schnittstelle des Speichers (REST/JSON-Lesezugriff), zeigt Ladestand, PV und Netz zur Kontrolle, legt nach deiner Bestätigung eine eigene Datei an (packages/haglo_fenecon.yaml), startet Home Assistant neu und trägt danach das Energie-Dashboard ein. Am Speicher wird nichts verändert
