@@ -196,3 +196,92 @@ def test_hacs_antwort(ha, monkeypatch):
     monkeypatch.setattr(server, "is_admin", admin)
     r = run(server.fach_antwort(Req(ha["app"]), "das steht nirgends marketplace", []))
     assert "Einstellungen → Marketplace" in r["answer"] and "2026.11.3" in r["answer"]
+
+
+# ---------------------------------------------------------------- Gelöschtes Dashboard wieder hinzufügen
+class DashHA:
+    configs: dict = {}
+    dashboards: list = []
+
+    def __init__(self, session):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        pass
+
+    async def call(self, t, **kw):
+        if t == "lovelace/dashboards/list":
+            return DashHA.dashboards
+        if t == "lovelace/config":
+            if kw.get("url_path") not in DashHA.configs:
+                raise server.HAError("config_not_found", "No config found.")
+            return DashHA.configs[kw.get("url_path")]
+        if t == "lovelace/config/save":
+            DashHA.configs[kw.get("url_path")] = kw["config"]
+            return None
+        if t == "lovelace/config/delete":
+            DashHA.configs.pop(kw.get("url_path"), None)
+            return None
+        if t == "lovelace/dashboards/create":
+            DashHA.dashboards.append({"url_path": kw["url_path"], "title": kw["title"]})
+            return {"id": kw["url_path"]}
+        if t == "get_panels":
+            return {"lovelace": {"config": None}}
+        raise AssertionError(t)
+
+
+UEBERSICHT = {"views": [{"title": "Zuhause & Räume", "path": "home", "sections": [{"cards": [{"type": "custom:mangfall-home-card"}]}]},
+                        {"title": "Zisterne", "path": "zisterne", "cards": [{"type": "custom:mangfall-level-card"}]}]}
+
+
+@pytest.fixture
+def dash(monkeypatch, tmp_path):
+    DashHA.configs, DashHA.dashboards = {}, []
+    monkeypatch.setattr(server, "HAClient", DashHA)
+    monkeypatch.setattr(server, "BACKUP_DIR", tmp_path / "backups")
+    monkeypatch.setattr(server, "LATEST_DIR", tmp_path / "latest")
+    hist = []
+    monkeypatch.setattr(server, "add_history", lambda *a, **k: hist.append((a, k)) or "")
+    return {"app": {"session": None}, "hist": hist}
+
+
+WISH = "ich habe die übersicht aus haglo assist mit den mangfall karten geööscjht wbiett ewieder hinzufügen"
+
+
+def test_geloeschte_uebersicht_kommt_mit_neuestem_stand_zurueck(dash):
+    # alte Sicherung (Stand davor) und der gemerkte Stand danach: der neuere gewinnt
+    server.write_backup({"views": [{"title": "Alt", "cards": [{"type": "entities"}]}]}, "vor: nur echte Geräte", "")
+    server.save_latest("", None, UEBERSICHT, "nach: nur echte Geräte")
+    r = run(server.fach_wiederherstellen(dash["app"], WISH))
+    assert "wiederhergestellt" in r["done"] and "Zisterne" in r["done"] and "noch nicht enthalten" not in r["done"]
+    assert DashHA.configs[None] == UEBERSICHT                 # klassische Übersicht, nicht „Mein Zuhause“
+    assert not DashHA.dashboards
+    # Rückgängig: zurück zur automatischen Übersicht
+    undo = dash["hist"][-1][1]["undo"]
+    run(server.restore_version(dash["app"], server.BACKUP_DIR / undo["id"], keep=False, log=False))
+    assert None not in DashHA.configs
+
+
+def test_nur_alte_sicherung_sagt_ehrlich_welcher_stand(dash):
+    server.write_backup(UEBERSICHT, "vor: ja nur echte geräte überall", "")
+    r = run(server.fach_wiederherstellen(dash["app"], WISH))
+    assert DashHA.configs[None] == UEBERSICHT
+    assert "nur echte geräte" in r["done"] and "noch nicht enthalten" in r["done"]
+
+
+def test_fehlender_reiter_wird_eingefuegt(dash):
+    server.save_latest("", None, UEBERSICHT)
+    DashHA.configs[None] = {"views": [UEBERSICHT["views"][0], {"title": "Neu", "cards": []}]}
+    r = run(server.fach_wiederherstellen(dash["app"], "Der Reiter Zisterne ist weg, bitte wieder hinzufügen"))
+    assert [v["title"] for v in DashHA.configs[None]["views"]] == ["Zuhause & Räume", "Zisterne", "Neu"]
+    assert "Reiter „Zisterne“" in r["done"]
+
+
+def test_nichts_zu_holen_geht_an_die_ki(dash):
+    assert run(server.fach_wiederherstellen(dash["app"], WISH)) is None
+    server.save_latest("", None, UEBERSICHT)
+    DashHA.configs[None] = UEBERSICHT
+    assert run(server.fach_wiederherstellen(dash["app"], WISH)) is None

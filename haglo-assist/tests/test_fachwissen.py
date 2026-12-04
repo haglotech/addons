@@ -217,3 +217,33 @@ def test_regeln_deutsch_marketplace_kein_8123():
     assert "FENECON verbinden" in r and "Startseite" in r
     kurz = " ".join(fw.regeln("2026.10.0", False, "Licht an"))
     assert "homeassistant.local" not in kurz and "FENECON" not in kurz and "erst mit 2026.11" in kurz
+
+
+# ---------------------------------------------------------------- Hinweise: der Server nimmt höchstens 3 mit je 400 Zeichen
+def test_hinweise_passen_immer_zum_server():
+    karten = ("Zusatzkarten: installiert sind mangfall-cards, power-flow-card-plus, mini-graph-card, apexcharts-card, "
+              "bubble-card, mushroom, button-card. HACS: ja. Energie-Dashboard eingerichtet: ja.")
+    yaml = "Die App hat noch keinen Zugriff auf die Konfigurationsdateien. " * 6
+    for version, haglo, wish in [("2026.11.3", True, "FENECON verbinden 192.168.178.48 und Energie-Dashboard"),
+                                 ("2026.10.0", False, "Licht an"), (None, True, "pv speicher")]:
+        alle = [karten, "Unter 192.168.178.48 ist noch kein Gerät eingerichtet.", yaml] + fw.regeln(version, haglo, wish)
+        h = fw.hinweise_packen(alle)
+        assert 1 <= len(h) <= fw.MAX_HINWEISE and all(len(x) <= fw.MAX_HINWEIS_LAENGE for x in h)
+        assert h[0].startswith("Zusatzkarten")                      # Wichtigstes zuerst
+        assert "ausschließlich auf Deutsch" in " ".join(h)
+
+
+def test_regeln_passen_ohne_ausnahmefaelle_vollstaendig():
+    karten = "Zusatzkarten: installiert sind mangfall-cards. HACS: nein. Energie-Dashboard eingerichtet: nein."
+    regeln = fw.regeln("2026.11.3", True, "Zeig mir den Speicher im Dashboard")
+    h = " ".join(fw.hinweise_packen([karten] + regeln))
+    assert all(" ".join(r.split()) in h for r in regeln)
+
+
+def test_dashboard_wiederherstellen_erkennen():
+    for w in ["ich habe die übersicht aus haglo assist mit den mangfall karten geööscjht wbiett ewieder hinzufügen",
+              "Ich habe mein Dashboard gelöscht, bitte wiederherstellen", "Der Reiter Zisterne fehlt, bitte wieder einfügen"]:
+        assert fw.welches(w) == "wiederherstellen", w
+    for w in ["Licht wieder an", "Füge im Dashboard einen Lichtschalter hinzu", "lösche den Reiter Zisterne"]:
+        assert fw.welches(w) != "wiederherstellen", w
+    assert fw.welches("Meine Räume sind weg, bitte die alte Startseite zurück") == "startseite_zurueck"
