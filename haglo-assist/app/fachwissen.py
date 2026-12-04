@@ -23,12 +23,18 @@ FRAGE_WERT = re.compile(r"^\s*(wie\s?viel|wieviel|was\s+(zeigt|sagt|ist)|wie\s+h
 ALS_START = re.compile(r"als\s+(meine\s+|die\s+)?startseite|zur\s+startseite\s+machen|startseite\s+(festlegen|setzen|machen)", re.I)
 START_ZURUECK = re.compile(r"(alte|bisherige|vorherige|ursprüngliche|urspruengliche)\s+startseite|startseite\s+zurück|"
                            r"räume[\w\s-]*(weg|verschwunden|fehl|zurück|wieder)|raeume[\w\s-]*(weg|verschwunden|zurueck)", re.I)
+# „Ich habe die Übersicht gelöscht, bitte wieder hinzufügen“ – auch mit Tippfehlern („geööscjht“, „ewieder“)
+WIEDER = re.compile(r"wieder|zurück|zurueck|herstell|restore", re.I)
+DASH_WORT = re.compile(r"übersicht|uebersicht|dashboard|startseite|hauptseite|karten|reiter|unterseite|ansicht", re.I)
+WEG = re.compile(r"l[öo]e?sch|gel[öo]|ge[öo]{1,2}s|\bweg\b|verschwunden|entfernt|verloren|kaputt|wieder\s*her|"
+                 r"zurück\s*hol|zurueck\s*hol|zurückbring|fehl", re.I)
 IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 NUR_ADRESSE = re.compile(r"^\s*(?:https?://)?(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?::\d+)?(?:/\S*)?\s*$", re.I)
 
 
 def welches(wish: str, dialog: list | None = None, wartet: str | None = None) -> str | None:
-    """Welches Fachmodul zuständig ist: "fenecon", "energie", "hacs", "startseite", "startseite_zurueck" oder None."""
+    """Welches Fachmodul zuständig ist: "fenecon", "energie", "hacs", "startseite", "startseite_zurueck",
+    "wiederherstellen" oder None."""
     text = " ".join([wish] + [str(d.get("antwort", "")) for d in dialog or [] if isinstance(d, dict)])
     fragen = [str(d.get("frage", "")) for d in dialog or [] if isinstance(d, dict)]
     if any(f in FRAGEN_FENECON for f in fragen):
@@ -41,6 +47,8 @@ def welches(wish: str, dialog: list | None = None, wartet: str | None = None) ->
         return "startseite"
     if START_ZURUECK.search(wish):
         return "startseite_zurueck"
+    if WIEDER.search(wish) and DASH_WORT.search(wish) and WEG.search(wish):
+        return "wiederherstellen"
     if FENECON.search(text) and not FRAGE_WERT.search(wish):
         return "fenecon"
     if wartet == "fenecon" and NUR_ADRESSE.match(wish):
@@ -423,28 +431,50 @@ KORRIGIEREN = re.compile(r"falsch|vertauscht|verwechselt|ändern|aendern|korrigi
 
 
 # ---------------------------------------------------------------- Regeln für die KI (gehen als Hinweise mit)
+# Der Haglo-Server nimmt höchstens 3 Hinweise je Anfrage an und kürzt jeden auf 400 Zeichen. Mehr Hinweise
+# lehnt er mit „Ungültige Anfrage“ ab (so in 1.1.0 passiert: jede Cloud-Anfrage scheiterte).
+MAX_HINWEISE, MAX_HINWEIS_LAENGE = 3, 400
+
+
 def regeln(version: str | None, haglo: bool, wish: str) -> list[str]:
-    """Feste Regeln und Fakten, die jede Anfrage an die KI mitbekommt – gegen erfundene Menüpunkte und englische Anleitungen."""
-    out = ["Antworte ausschließlich auf Deutsch. Verlinke keine englischsprachigen Anleitungen (z. B. hacs.xyz) – "
-           "erkläre jeden Schritt selbst auf Deutsch, mit den deutschen Bezeichnungen aus Home Assistant. "
-           "Nenne nur Menüpunkte, Knöpfe und Adressen, die es in dieser Version sicher gibt; weißt du etwas nicht sicher, "
-           "sag das ehrlich, statt zu raten. Verlange vom Nutzer keine Befehle im Terminal."]
-    if hat_marketplace(version):
-        out.append(f"Home Assistant {version}: HACS gibt es nicht mehr und lässt sich nicht installieren. Ersatz ist der "
-                   f"eingebaute Marketplace unter Einstellungen → Marketplace (nur für Administratoren, nicht in der "
-                   f"Seitenleiste; beim ersten Öffnen „Ich bin mir der Risiken bewusst und stimme zu“ bestätigen).")
-    elif version:
-        out.append(f"Home Assistant {version}: Der eingebaute Marketplace kommt erst mit 2026.11. Statt HACS per Terminal "
-                   f"zu installieren, empfiehl das Update von Home Assistant (das kannst du als Reparaturschritt anbieten).")
+    """Feste Regeln und Fakten, die jede Anfrage an die KI mitbekommt – gegen erfundene Menüpunkte und englische Anleitungen.
+    Wichtigstes zuerst: Was nicht mehr in die Hinweise passt, fällt hinten weg (siehe hinweise_packen)."""
+    out = ["Antworte ausschließlich auf Deutsch, ohne englische Anleitungen (z. B. hacs.xyz), mit den deutschen Bezeichnungen "
+           "aus Home Assistant. Nenne nur Menüpunkte, die es sicher gibt, sonst sag ehrlich, dass du unsicher bist. "
+           "Verlange keine Terminal-Befehle."]
     if FENECON.search(wish) or ENERGIE.search(wish) or re.search(r"\bpv\b|solar|speicher|batterie|wallbox|wärmepumpe", wish, re.I):
-        out.append("Haglo Assist kann selbst: FENECON/OpenEMS ohne HACS über die REST-Schnittstelle des FEMS anbinden "
-                   "(der Nutzer schreibt „FENECON verbinden <IP-Adresse>“) und das Energie-Dashboard eintragen (der Nutzer "
-                   "schreibt „Energie-Dashboard einrichten“, Haglo Assist fragt dann nach, welcher Zähler was misst). "
-                   "Schlage diese Sätze vor, statt Anleitungen zu schreiben. Verwechsle keine Zähler: Ordne einen Sensor "
-                   "nur zu, wenn Name und Gerät eindeutig passen, sonst frage nach.")
+        out.append("Haglo Assist kann FENECON/OpenEMS ohne HACS anbinden (Nutzer schreibt „FENECON verbinden <IP-Adresse>“) und "
+                   "das Energie-Dashboard eintragen („Energie-Dashboard einrichten“). Schlage diese Sätze vor statt Anleitungen. "
+                   "Zähler nur bei eindeutigem Namen zuordnen, sonst nachfragen.")
+    out.append("Die Startseite (auch die automatische mit Räumen) nie ungefragt ersetzen: Gebaut wird in „Mein Zuhause“, "
+               "Startseite erst nach „als Startseite festlegen“.")
+    if hat_marketplace(version):
+        out.append(f"Home Assistant {version}: HACS gibt es nicht mehr. Ersatz: Einstellungen → Marketplace (nur Admins, nicht "
+                   f"in der Seitenleiste; beim ersten Öffnen „Ich bin mir der Risiken bewusst und stimme zu“ bestätigen).")
+    elif version:
+        out.append(f"Home Assistant {version}: Der Marketplace kommt erst mit 2026.11. Statt HACS per Terminal das Update "
+                   f"von Home Assistant empfehlen (als Reparaturschritt).")
     if haglo:
-        out.append("Dieses Gerät ist ein Haglo-Hub: Im Heimnetz ist Home Assistant unter http://homeassistant.local "
-                   "erreichbar – ohne Port, niemals :8123 nennen.")
-    out.append("Die Startseite (auch die automatische mit den Räumen) ersetzt Haglo Assist nicht ungefragt: Gebaut wird in "
-               "„Mein Zuhause“, Startseite wird es erst, wenn der Nutzer „als Startseite festlegen“ schreibt.")
+        out.append("Haglo-Hub: Home Assistant ist im Heimnetz unter http://homeassistant.local erreichbar, ohne Port – "
+                   "niemals :8123 nennen.")
     return out
+
+
+def hinweise_packen(texte: list[str], anzahl: int = MAX_HINWEISE, laenge: int = MAX_HINWEIS_LAENGE) -> list[str]:
+    """Fasst Hinweise so zusammen, dass der Server sie annimmt: höchstens `anzahl` Einträge mit je höchstens `laenge`
+    Zeichen. Reihenfolge = Wichtigkeit; ein Hinweis wird nie zerschnitten, was keinen Platz mehr hat, fällt weg."""
+    faecher: list[str] = []
+    for t in texte:
+        t = " ".join(str(t or "").split())
+        if not t:
+            continue
+        if len(t) > laenge:
+            t = t[:laenge - 1].rstrip() + "…"
+        for i, f in enumerate(faecher):
+            if len(f) + 1 + len(t) <= laenge:
+                faecher[i] = f + " " + t
+                break
+        else:
+            if len(faecher) < anzahl:
+                faecher.append(t)
+    return faecher
