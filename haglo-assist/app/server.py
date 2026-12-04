@@ -3590,7 +3590,8 @@ async def restore_target(ha: "HAClient", wish: str) -> tuple[str, str]:
     for url_path, title in sorted(named.items(), key=lambda x: -len(x[1])):
         if url_path in (START_PATH, "lovelace"):
             continue
-        if len(title) > 3 and title.lower() in text or url_path in text:
+        plain = re.sub(r"^haglo-", "", url_path).replace("-", " ")
+        if len(title) > 3 and title.lower() in text or url_path in text or (len(plain) > 3 and plain in text):
             return url_path, f"„{title}“"
     return "", "deine Übersicht"
 
@@ -3610,15 +3611,21 @@ async def fach_wiederherstellen(app, wish: str) -> dict | None:
             path = target
         elif "path" in state:
             path = state["path"]
-        else:   # ältere Sicherungen kennen den Ort nicht: „Mein Zuhause“, falls es das gibt, sonst die klassische Übersicht
-            path = START_PATH if await dashboard_exists(ha, START_PATH) else None
+        else:
+            # Ältere Sicherungen kennen den Ort nicht. Ab Home Assistant 2026.2 zeigt eine gelöschte klassische Übersicht
+            # nur noch das eingebaute „Home“ – dann kommt sie nach „Mein Zuhause“ und wird wieder Startseite.
+            path = await start_path(ha, create=True)
         if path == START_PATH:
             await ensure_start_dashboard(ha)
         current = await current_config(ha, path) if exists or path == START_PATH else None
         views = [v for v in state["config"].get("views", []) if isinstance(v, dict)]
         if current and not is_auto(current):
+            # Das Dashboard ist noch da: nur Reiter zurückholen, die der Wunsch beim Namen nennt – sonst kämen
+            # womöglich Reiter zurück, die der Kunde absichtlich entfernt hat.
             have = {view_key(v) for v in current.get("views", [])}
-            missing = [(i, v) for i, v in enumerate(views) if view_key(v) and view_key(v) not in have]
+            text_l = wish.lower()
+            missing = [(i, v) for i, v in enumerate(views) if view_key(v) and view_key(v) not in have
+                       and str(v.get("title") or v.get("path") or "").strip().lower() in text_l]
             if not missing:
                 print(f"[Wiederherstellen] {label} ist vollständig da – weiter an die KI", flush=True)
                 return None
@@ -3647,6 +3654,8 @@ async def fach_wiederherstellen(app, wish: str) -> dict | None:
         backup = write_backup(current if current and not is_auto(current) else None, f"vor: {wish}", target, path)
         await ha.call("lovelace/config/save", url_path=path, config=config)
         save_latest(target, path, config, "wiederhergestellt")
+        if target == "" and path and await show_start_page(app["session"], ha, path):
+            text += f" Sie liegt jetzt in „{START_TITLE}“ und ist wieder deine Startseite."
     print(f"[Wiederherstellen] {label} → /{path or 'lovelace'} (Stand {when}, nach Änderung: {state['after']})", flush=True)
     add_history("dashboard", wish, text, url=f"/{path or 'lovelace'}", target=label.strip("„“"),
                 undo={"type": "version", "id": backup} if backup else None, local=1)
