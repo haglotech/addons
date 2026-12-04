@@ -3586,7 +3586,8 @@ async def restore_target(ha: "HAClient", wish: str) -> tuple[str, str]:
         except Exception:
             continue
         if v.get("dashboard") and v["dashboard"] not in named:
-            named[v["dashboard"]] = v["config"].get("title") or v["dashboard"]
+            named[v["dashboard"]] = (v["config"].get("title") or (DASHBOARD_TITLE if v["dashboard"] == DASHBOARD_PATH else "")
+                                     or v["dashboard"])
     for url_path, title in sorted(named.items(), key=lambda x: -len(x[1])):
         if url_path in (START_PATH, "lovelace"):
             continue
@@ -3618,6 +3619,7 @@ async def fach_wiederherstellen(app, wish: str) -> dict | None:
         if path == START_PATH:
             await ensure_start_dashboard(ha)
         current = await current_config(ha, path) if exists or path == START_PATH else None
+        created = None
         views = [v for v in state["config"].get("views", []) if isinstance(v, dict)]
         if current and not is_auto(current):
             # Das Dashboard ist noch da: nur Reiter zurückholen, die der Wunsch beim Namen nennt – sonst kämen
@@ -3639,8 +3641,8 @@ async def fach_wiederherstellen(app, wish: str) -> dict | None:
         else:
             config = state["config"]
             if not exists:
-                await ha.call("lovelace/dashboards/create", url_path=target, title=str(config.get("title") or target),
-                              icon="mdi:view-dashboard", mode="storage", require_admin=False, show_in_sidebar=True)
+                created = await ha.call("lovelace/dashboards/create", url_path=target, title=label.strip("„“"),
+                                        icon="mdi:view-dashboard", mode="storage", require_admin=False, show_in_sidebar=True)
             titles = [str(v.get("title") or "") for v in views if v.get("title")]
             text = (f"Erledigt: Ich habe {label} wiederhergestellt – {len(views)} Reiter"
                     + (f" ({', '.join(titles[:8])}{' …' if len(titles) > 8 else ''})" if titles else "")
@@ -3657,8 +3659,10 @@ async def fach_wiederherstellen(app, wish: str) -> dict | None:
         if target == "" and path and await show_start_page(app["session"], ha, path):
             text += f" Sie liegt jetzt in „{START_TITLE}“ und ist wieder deine Startseite."
     print(f"[Wiederherstellen] {label} → /{path or 'lovelace'} (Stand {when}, nach Änderung: {state['after']})", flush=True)
-    add_history("dashboard", wish, text, url=f"/{path or 'lovelace'}", target=label.strip("„“"),
-                undo={"type": "version", "id": backup} if backup else None, local=1)
+    # Rückgängig: ein neu angelegtes Dashboard verschwindet wieder, sonst kommt der Stand davor zurück
+    undo = ({"type": "new_dashboard", "id": created["id"], "url_path": target} if created and created.get("id")
+            else {"type": "version", "id": backup} if backup else None)
+    add_history("dashboard", wish, text, url=f"/{path or 'lovelace'}", target=label.strip("„“"), undo=undo, local=1)
     return {"done": text}
 
 

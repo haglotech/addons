@@ -309,3 +309,12 @@ def test_vorhandenes_dashboard_bekommt_keine_ungefragten_reiter(dash):
     DashHA.configs[None] = {"views": [UEBERSICHT["views"][0]]}
     assert run(server.fach_wiederherstellen(dash["app"], WISH)) is None       # nennt keinen Reiter → an die KI
     assert len(DashHA.configs[None]["views"]) == 1
+
+
+def test_geloeschtes_haglo_dashboard_kommt_zurueck(dash):
+    server.write_backup({"views": [{"title": "Energie", "cards": [{"type": "custom:mangfall-energy-card"}]}]},
+                        "vor: Energie", server.DASHBOARD_PATH)
+    r = run(server.fach_wiederherstellen(dash["app"], "ich habe das haglo dashboard geööscjht bitte ewieder hinzufügen"))
+    assert "„Haglo Dashboard“ wiederhergestellt" in r["done"]
+    assert DashHA.dashboards == [{"url_path": server.DASHBOARD_PATH, "title": "Haglo Dashboard"}]
+    assert DashHA.configs[server.DASHBOARD_PATH]["views"][0]["title"] == "Energie"
