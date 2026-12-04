@@ -1,7 +1,7 @@
 # Haglo Assist
 
 ![Version](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhaglotech%2Faddons%2Fmain%2Fhaglo-assist%2Fconfig.yaml&query=%24.version&label=version&color=2e7d32)
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![Maintained](https://img.shields.io/maintenance/yes/2026)
 ![Letzte Änderung](https://img.shields.io/github/last-commit/haglotech/addons?label=letzte%20%C3%84nderung)
 ![Supports aarch64](https://img.shields.io/badge/aarch64-yes-green)
@@ -16,6 +16,9 @@ deine Geräte. Auf Deutsch, ohne YAML.
   in einem Design – Haglo Assist richtet sie selbst ein, ohne HACS.
 - **Automationen, Skripte, Szenen:** „Wenn sich im Flur etwas bewegt, mach das Licht an.“ Du siehst
   erst einen Vorschlag und bestätigst ihn.
+- **Energie:** „FENECON verbinden 192.168.178.48“ bindet FENECON- und OpenEMS-Speicher ohne HACS ein,
+  „Energie-Dashboard einrichten“ trägt Netzbezug, Einspeisung, Solar und Batterie ein – mit Rückfrage, wenn
+  mehrere Zähler in Frage kommen. Läuft komplett auf deinem Gerät.
 - **Schalten und fragen:** „Mach im Wohnzimmer das Licht aus“ oder „Wie warm ist es im Bad?“
 - Free für alle. Bei Geräten von Haglo ist Lite mindestens 12 Monate inklusive.
 
