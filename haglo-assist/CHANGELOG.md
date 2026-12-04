@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.1.3
+
+- „Plan & Abo“ ist leichter zu finden: Oben neben deinem Plan steht jetzt „Mehr mit Pro“ (bzw. „Pro … Tage gratis“, wenn ein Test angeboten wird). Mit eigenem Abo oder ab Pro erscheint der Knopf nicht
+- Die Pläne zeigen jetzt, was drin ist, statt nur „N× mehr Nutzung“; Pro ist als Empfehlung markiert
+- Nach einem neuen Dashboard oder einer neuen Automation über die Cloud steht ein kurzer Hinweis, was mit Pro geht – nur ohne eigenes Abo, nie bei lokalen Antworten
+- Hast du Haglo Assist auf deinem Haglo-Gerät nach zehn Tagen noch nicht aktiviert, erinnert dich Home Assistant einmal daran – damit von deinem inklusiven Lite keine Zeit verloren geht
+- Für die Verbesserung der App zählt Haglo Assist nach deiner Zustimmung, wie oft die Planübersicht geöffnet, ein Hinweis gezeigt oder die Kasse aufgerufen wird. Übertragen werden nur diese Ereignisse, nie deine Wünsche oder Gerätedaten
+
 ## 1.1.2
 
 - Mehr Sicherheit: Jede Anfrage an den Haglo-Server wird vor dem Senden gegen dessen Grenzen geprüft und notfalls angepasst. Ein Fehler wie in 1.1.0 („Ungültige Anfrage“ bei jeder Cloud-Anfrage) kann so nicht mehr bei dir ankommen
