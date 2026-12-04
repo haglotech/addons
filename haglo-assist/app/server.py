@@ -3575,26 +3575,27 @@ def view_key(view: dict) -> str:
 async def restore_target(ha: "HAClient", wish: str) -> tuple[str, str]:
     """Welches Dashboard wiederhergestellt werden soll: eines, das der Wunsch beim Namen nennt
     (auch ein gelöschtes, das Haglo Assist gesichert hat) – sonst die Startseite („Übersicht“)."""
-    text = wish.lower()
-    named: dict[str, str] = {}
+    text = " ".join(wish.lower().split())
+    names: dict[str, list[str]] = {DASHBOARD_PATH: [DASHBOARD_TITLE]}
     for d in await ha.call("lovelace/dashboards/list"):
         if d.get("url_path") and d.get("title"):
-            named[d["url_path"]] = d["title"]
+            names.setdefault(d["url_path"], []).insert(0, d["title"])
     for f in version_files():
         try:
             v = read_backup(f)
         except Exception:
             continue
-        if v.get("dashboard") and v["dashboard"] not in named:
-            named[v["dashboard"]] = (v["config"].get("title") or (DASHBOARD_TITLE if v["dashboard"] == DASHBOARD_PATH else "")
-                                     or v["dashboard"])
-    for url_path, title in sorted(named.items(), key=lambda x: -len(x[1])):
+        if v.get("dashboard"):
+            names.setdefault(v["dashboard"], []).append(str(v["config"].get("title") or ""))
+    best = None
+    for url_path, titles in names.items():
         if url_path in (START_PATH, "lovelace"):
             continue
-        plain = re.sub(r"^haglo-", "", url_path).replace("-", " ")
-        if len(title) > 3 and title.lower() in text or url_path in text or (len(plain) > 3 and plain in text):
-            return url_path, f"„{title}“"
-    return "", "deine Übersicht"
+        for t in titles + [url_path, re.sub(r"^haglo-", "", url_path).replace("-", " ")]:
+            t = " ".join(str(t or "").lower().split())
+            if len(t) > 3 and t in text and (best is None or len(t) > best[2]):
+                best = (url_path, next((x for x in titles if x), url_path), len(t))
+    return (best[0], f"„{best[1]}“") if best else ("", "deine Übersicht")
 
 
 async def fach_wiederherstellen(app, wish: str) -> dict | None:
