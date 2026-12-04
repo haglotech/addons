@@ -3371,8 +3371,8 @@ async def fach_energie(app, wish: str, dialog: list) -> dict:
         gewaehlt.pop("batterie_entladen", None)
     if not gewaehlt:
         if belegt and not korrigieren:
-            namen = "; ".join(f"{fw.ROLLEN_NAME[r]}: {(by_id.get(e) or {}).get('attributes', {}).get('friendly_name', e)}"
-                              for r, e in belegt.items())
+            namen = "; ".join(f"{fw.ROLLEN_NAME[r]}: " + ", ".join((by_id.get(e) or {}).get("attributes", {}).get("friendly_name", e)
+                                                                for e in fw.liste(v)) for r, v in belegt.items())
             return {"answer": f"Im Energie-Dashboard ist schon eingetragen – {namen}. Stimmt etwas davon nicht, schreib z. B. "
                               f"„Energie-Dashboard: Einspeisung ist falsch“, dann frage ich nach dem richtigen Zähler."}
         if not any(fw.ist_energiezaehler(s) for s in states):
@@ -3435,12 +3435,13 @@ async def energie_speichern(session, st: dict) -> str:
     async with HAClient(session) as ha:
         rollen = await energie_aufloesen(ha, st["rollen"])
         alt = await energie_prefs(ha)
+        flach = fw.einheitlich(alt, await ha_version(session))
         if st.get("ersetzen"):
             neu = alt
             for rolle, wert in rollen.items():
-                neu = fw.ersetze_rolle(neu, rolle, wert)
+                neu = fw.ersetze_rolle(neu, rolle, wert, flach)
         else:
-            neu = fw.neue_prefs(alt, rollen)
+            neu = fw.neue_prefs(alt, rollen, flach)
         await ha.call("energy/save_prefs", energy_sources=neu["energy_sources"])
         hinweise = 0
         try:

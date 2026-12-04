@@ -131,7 +131,7 @@ def test_neue_prefs_behalten_bestehendes():
         {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.alt", "stat_cost": None, "number_energy_price": 0.32}],
          "flow_to": [], "cost_adjustment_day": 0.5, "unbekannt": 1},
         {"type": "gas", "stat_energy_from": "sensor.gas"}], "device_consumption": [{"stat_consumption": "sensor.wm"}]}
-    neu = fw.neue_prefs(alt, {"einspeisung": ["sensor.e"], "solar": "sensor.pv", "batterie_laden": "sensor.bl"})
+    neu = fw.neue_prefs(alt, {"einspeisung": ["sensor.e"], "solar": "sensor.pv", "batterie_laden": "sensor.bl"}, flach=False)
     grid = neu["energy_sources"][0]
     assert grid["flow_from"][0]["number_energy_price"] == 0.32 and grid["cost_adjustment_day"] == 0.5 and grid["unbekannt"] == 1
     assert grid["flow_to"] == [{"stat_energy_to": "sensor.e", "stat_compensation": None,
@@ -143,10 +143,10 @@ def test_neue_prefs_behalten_bestehendes():
     assert alt["energy_sources"][0]["flow_to"] == []                           # Original unverändert
 
 
-def test_neue_prefs_ohne_netz_legt_eine_netzquelle_an_und_nichts_doppelt():
-    neu = fw.neue_prefs(None, {"netzbezug": ["sensor.a", "sensor.b"]})
+def test_neue_prefs_altes_format_ohne_netz_legt_eine_netzquelle_an_und_nichts_doppelt():
+    neu = fw.neue_prefs(None, {"netzbezug": ["sensor.a", "sensor.b"]}, flach=False)
     assert neu["energy_sources"][0]["type"] == "grid" and len(neu["energy_sources"][0]["flow_from"]) == 2
-    nochmal = fw.neue_prefs(neu, {"netzbezug": ["sensor.a"]})
+    nochmal = fw.neue_prefs(neu, {"netzbezug": ["sensor.a"]}, flach=False)
     assert len(nochmal["energy_sources"]) == 1 and len(nochmal["energy_sources"][0]["flow_from"]) == 2
 
 
@@ -154,7 +154,7 @@ def test_ersetzen_einer_falschen_rolle_behaelt_preis():
     alt = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.falsch", "stat_cost": None,
                                                               "number_energy_price": 0.3, "entity_energy_price": None}],
                                "flow_to": [], "cost_adjustment_day": 0}]}
-    neu = fw.ersetze_rolle(alt, "netzbezug", ["sensor.richtig"])
+    neu = fw.ersetze_rolle(alt, "netzbezug", ["sensor.richtig"], flach=False)
     assert neu["energy_sources"][0]["flow_from"] == [{"stat_energy_from": "sensor.richtig", "stat_cost": None,
                                                      "number_energy_price": 0.3, "entity_energy_price": None}]
 
@@ -162,7 +162,51 @@ def test_ersetzen_einer_falschen_rolle_behaelt_preis():
 def test_belegte_rollen():
     prefs = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.a"}], "flow_to": []},
                                 {"type": "battery", "stat_energy_from": "sensor.ent", "stat_energy_to": "sensor.lad"}]}
-    assert fw.belegte_rollen(prefs) == {"netzbezug": "sensor.a", "batterie_entladen": "sensor.ent", "batterie_laden": "sensor.lad"}
+    assert fw.belegte_rollen(prefs) == {"netzbezug": ["sensor.a"], "batterie_entladen": "sensor.ent", "batterie_laden": "sensor.lad"}
+
+
+# So speichert Home Assistant 2026.11 das Energie-Dashboard (flach, je Netz-Verbindung ein Eintrag) – Aufbau wie auf
+# Jonas' Hub am 04.12.2026, Namen geändert
+FLACH = {"energy_sources": [
+    {"type": "grid", "stat_energy_from": "sensor.netz_bezug", "stat_energy_to": "sensor.netz_einspeisung", "cost_adjustment_day": 0,
+     "number_energy_price": None, "stat_compensation": None, "stat_cost": None, "entity_energy_price": None,
+     "entity_energy_price_export": None, "number_energy_price_export": None},
+    {"type": "solar", "stat_energy_from": "sensor.pv", "config_entry_solar_forecast": None},
+    {"type": "battery", "stat_energy_from": "sensor.ent", "stat_energy_to": "sensor.lad",
+     "power_config": {"stat_rate": "sensor.akku_w"}, "stat_soc": "sensor.akku_soc", "capacity": 2.56, "stat_rate": "sensor.akku_w"}],
+    "device_consumption": [{"stat_consumption": "sensor.kaffee"}]}
+
+
+def test_flaches_format_wird_erkannt_und_gelesen():
+    assert fw.einheitlich(FLACH, "2026.11.3")
+    assert not fw.einheitlich({"energy_sources": [{"type": "grid", "flow_from": [], "flow_to": []}]}, "2026.11.3")
+    assert fw.einheitlich(None, "2026.11.3") and not fw.einheitlich(None, "2025.6.1")
+    assert fw.belegte_rollen(FLACH) == {"netzbezug": ["sensor.netz_bezug"], "einspeisung": ["sensor.netz_einspeisung"],
+                                        "solar": "sensor.pv", "batterie_entladen": "sensor.ent", "batterie_laden": "sensor.lad"}
+
+
+def test_flaches_format_neue_verbindung_je_zaehler_und_bestehendes_bleibt():
+    neu = fw.neue_prefs(FLACH, {"netzbezug": ["sensor.phase_a", "sensor.netz_bezug"]})
+    grids = [s for s in neu["energy_sources"] if s["type"] == "grid"]
+    assert len(grids) == 2 and grids[0] == FLACH["energy_sources"][0]
+    assert grids[1]["stat_energy_from"] == "sensor.phase_a" and grids[1]["stat_energy_to"] is None
+    assert "flow_from" not in grids[1] and grids[1]["cost_adjustment_day"] == 0.0
+    assert neu["energy_sources"][3]["power_config"] == {"stat_rate": "sensor.akku_w"}       # Batterie unverändert
+    assert neu["energy_sources"][2] == FLACH["energy_sources"][1]
+
+
+def test_flaches_format_fuellt_freien_platz():
+    nur_bezug = {"energy_sources": [dict(FLACH["energy_sources"][0], stat_energy_to=None)]}
+    neu = fw.neue_prefs(nur_bezug, {"einspeisung": ["sensor.e"]})
+    assert len(neu["energy_sources"]) == 1 and neu["energy_sources"][0]["stat_energy_to"] == "sensor.e"
+
+
+def test_flaches_format_ersetzen_drei_phasen_durch_gesamtzaehler():
+    drei = {"energy_sources": [dict(FLACH["energy_sources"][0], stat_energy_from=f"sensor.p{i}", stat_energy_to=None,
+                                    number_energy_price=0.3 if i == 0 else None) for i in range(3)]}
+    neu = fw.ersetze_rolle(drei, "netzbezug", ["sensor.gesamt"])
+    assert len(neu["energy_sources"]) == 1
+    assert neu["energy_sources"][0]["stat_energy_from"] == "sensor.gesamt" and neu["energy_sources"][0]["number_energy_price"] == 0.3
 
 
 # ---------------------------------------------------------------- Regeln für die KI

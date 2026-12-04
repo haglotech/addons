@@ -92,7 +92,8 @@ def test_energie_fragt_bei_zwei_pv_zaehlern_und_traegt_dann_ein(ha):
     done = run(server.repair_apply(None, r["confirm_repair"]["steps"]))
     assert not done[0].get("failed"), done
     src = FakeHA.prefs["energy_sources"]
-    assert src[0]["flow_from"][0]["stat_energy_from"] == "sensor.zaehler_bezug"
+    assert src[0]["stat_energy_from"] == "sensor.zaehler_bezug" and src[0]["stat_energy_to"] == "sensor.zaehler_einspeisung"
+    assert "flow_from" not in src[0]
     assert {"type": "solar", "stat_energy_from": "sensor.pv_ertrag_b", "config_entry_solar_forecast": None} in src
     # nochmal: alles schon eingetragen, nichts doppelt
     r = run(server.fach_energie(app, "Energie-Dashboard einrichten", []))
@@ -100,15 +101,16 @@ def test_energie_fragt_bei_zwei_pv_zaehlern_und_traegt_dann_ein(ha):
 
 
 def test_energie_korrigieren_fragt_nach_dem_richtigen_zaehler(ha):
-    FakeHA.prefs = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.zaehler_einspeisung"}],
-                                        "flow_to": [], "cost_adjustment_day": 0}]}
+    FakeHA.prefs = {"energy_sources": [{"type": "grid", "stat_energy_from": "sensor.zaehler_einspeisung", "stat_energy_to": None,
+                                        "number_energy_price": 0.3, "cost_adjustment_day": 0}]}
     r = run(server.fach_energie(ha["app"], "Netzbezug im Energie-Dashboard ist falsch", []))
     assert r["question"]["frage"] == fw.FRAGEN_ENERGIE["netzbezug"]
     assert not any("sensor.zaehler_einspeisung" in o for o in r["question"]["optionen"])
     dialog = [{"frage": r["question"]["frage"], "antwort": next(o for o in r["question"]["optionen"] if "zaehler_bezug" in o)}]
     r = run(server.fach_energie(ha["app"], "Netzbezug im Energie-Dashboard ist falsch", dialog))
     run(server.repair_apply(None, r["confirm_repair"]["steps"]))
-    assert FakeHA.prefs["energy_sources"][0]["flow_from"] == [{"stat_energy_from": "sensor.zaehler_bezug"}]
+    assert FakeHA.prefs["energy_sources"] == [{"type": "grid", "stat_energy_from": "sensor.zaehler_bezug", "stat_energy_to": None,
+                                               "number_energy_price": 0.3, "cost_adjustment_day": 0}]
 
 
 def test_energie_lehnt_fremde_entitaet_ab(ha):
@@ -153,14 +155,14 @@ def test_fenecon_ohne_hacs(ha, monkeypatch, tmp_path):
     text = run(server.energie_speichern(None, plan["steps"][2]))
     assert text == "eingetragen"
     src = FakeHA.prefs["energy_sources"]
-    assert src[0]["flow_from"][0]["stat_energy_from"] == "sensor.fenecon_netzbezug"
+    assert src[0]["stat_energy_from"] == "sensor.fenecon_netzbezug" and src[0]["stat_energy_to"] == "sensor.fenecon_einspeisung"
     assert {"type": "battery", "stat_energy_from": "sensor.fenecon_batterie_entladen",
             "stat_energy_to": "sensor.fenecon_batterie_geladen"} in src
 
 
 def test_fenecon_nimmt_belegten_netzbezug_nicht_doppelt(ha, monkeypatch):
-    FakeHA.prefs = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.zaehler_bezug"}],
-                                        "flow_to": [], "cost_adjustment_day": 0}]}
+    FakeHA.prefs = {"energy_sources": [{"type": "grid", "stat_energy_from": "sensor.zaehler_bezug", "stat_energy_to": None,
+                                        "cost_adjustment_day": 0}]}
     rollen, text = run(server.fenecon_rollen_frei(None, ["GridBuyActiveEnergy", "GridSellActiveEnergy"]))
     assert rollen == {"einspeisung": "uid:haglo_fenecon_einspeisung"} and "Netzbezug" in text
 

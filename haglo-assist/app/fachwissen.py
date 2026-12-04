@@ -283,22 +283,38 @@ def gewuenschte_rollen(wish: str) -> list[str]:
     return rollen or list(ROLLEN)
 
 
-def belegte_rollen(prefs: dict | None) -> dict[str, str]:
-    """Was im Energie-Dashboard schon eingetragen ist (je Rolle der erste Zähler)."""
-    out: dict[str, str] = {}
+def einheitlich(prefs: dict | None, version: str | None) -> bool:
+    """Welches Format das Energie-Dashboard hat. Neuere Home-Assistant-Versionen speichern jede Netz-Verbindung
+    flach (stat_energy_from / stat_energy_to, mehrere Netz-Quellen erlaubt), ältere als eine Netz-Quelle mit
+    flow_from/flow_to-Listen. Entscheidend ist, was schon gespeichert ist; ohne Netz-Quelle die Version."""
+    for src in (prefs or {}).get("energy_sources") or []:
+        if src.get("type") == "grid":
+            if "flow_from" in src or "flow_to" in src:
+                return False
+            return True
+    return version_tuple(version) >= (2025, 12) or version_tuple(version) == (0, 0)
+
+
+def belegte_rollen(prefs: dict | None) -> dict[str, list[str] | str]:
+    """Was im Energie-Dashboard schon eingetragen ist. Netzbezug/Einspeisung als Liste, sonst der erste Zähler."""
+    out: dict = {}
     for src in (prefs or {}).get("energy_sources") or []:
         t = src.get("type")
         if t == "grid":
             for f in src.get("flow_from") or []:
-                out.setdefault("netzbezug", f.get("stat_energy_from"))
+                out.setdefault("netzbezug", []).append(f.get("stat_energy_from"))
             for f in src.get("flow_to") or []:
-                out.setdefault("einspeisung", f.get("stat_energy_to"))
+                out.setdefault("einspeisung", []).append(f.get("stat_energy_to"))
+            if src.get("stat_energy_from"):
+                out.setdefault("netzbezug", []).append(src["stat_energy_from"])
+            if src.get("stat_energy_to"):
+                out.setdefault("einspeisung", []).append(src["stat_energy_to"])
         elif t == "solar":
             out.setdefault("solar", src.get("stat_energy_from"))
         elif t == "battery":
             out.setdefault("batterie_entladen", src.get("stat_energy_from"))
             out.setdefault("batterie_laden", src.get("stat_energy_to"))
-    return {k: v for k, v in out.items() if v}
+    return {k: ([x for x in v if x] if isinstance(v, list) else v) for k, v in out.items() if v and (not isinstance(v, list) or any(v))}
 
 
 def liste(wert) -> list[str]:
@@ -312,11 +328,40 @@ def erster(wert) -> str | None:
     return l[0] if l else None
 
 
-def neue_prefs(alt: dict | None, rollen: dict) -> dict:
+def _netz_neu(von: str | None = None, nach: str | None = None) -> dict:
+    return {"type": "grid", "stat_energy_from": von, "stat_energy_to": nach, "stat_cost": None, "entity_energy_price": None,
+            "number_energy_price": None, "stat_compensation": None, "entity_energy_price_export": None,
+            "number_energy_price_export": None, "cost_adjustment_day": 0.0}
+
+
+def _netz_leer(src: dict) -> bool:
+    return not (src.get("stat_energy_from") or src.get("stat_energy_to") or src.get("stat_rate") or src.get("power_config"))
+
+
+def _netz_eintragen(sources: list[dict], feld: str, ids: list[str]) -> None:
+    """Flaches Format: jeden Zähler in eine Netz-Verbindung – zuerst in freie Plätze bestehender Verbindungen
+    (z. B. Einspeisung zur Verbindung, die nur Netzbezug hat), sonst in eine neue. Jeder Zähler nur einmal."""
+    benutzt = {x.get(f) for x in sources if x.get("type") == "grid" for f in ("stat_energy_from", "stat_energy_to")}
+    for eid in ids:
+        if eid in benutzt:
+            continue
+        frei = next((x for x in sources if x.get("type") == "grid" and not x.get(feld)), None)
+        if frei is not None:
+            frei[feld] = eid
+        else:
+            pos = max([i for i, x in enumerate(sources) if x.get("type") == "grid"], default=-1) + 1
+            sources.insert(pos, _netz_neu(**({"von": eid} if feld == "stat_energy_from" else {"nach": eid})))
+        benutzt.add(eid)
+
+
+def neue_prefs(alt: dict | None, rollen: dict, flach: bool = True) -> dict:
     """Trägt die Zähler ins Energie-Dashboard ein, ohne Bestehendes zu verlieren: Unbekannte Felder und andere
-    Quellen bleiben, Netzbezug/Einspeisung kommen in die eine Netz-Quelle, Solar und Batterie nur, wenn noch nicht da."""
+    Quellen bleiben, nichts wird doppelt eingetragen, Solar und Batterie nur, wenn noch nicht da."""
     sources = [dict(s) for s in (alt or {}).get("energy_sources") or [] if isinstance(s, dict)]
-    if rollen.get("netzbezug") or rollen.get("einspeisung"):
+    if flach:
+        _netz_eintragen(sources, "stat_energy_from", liste(rollen.get("netzbezug")))
+        _netz_eintragen(sources, "stat_energy_to", liste(rollen.get("einspeisung")))
+    elif rollen.get("netzbezug") or rollen.get("einspeisung"):
         grid = next((s for s in sources if s.get("type") == "grid"), None)
         if grid is None:
             grid = {"type": "grid", "flow_from": [], "flow_to": [], "cost_adjustment_day": 0.0}
@@ -340,14 +385,23 @@ def neue_prefs(alt: dict | None, rollen: dict) -> dict:
     return {"energy_sources": sources}
 
 
-def ersetze_rolle(alt: dict | None, rolle: str, neu) -> dict:
+def ersetze_rolle(alt: dict | None, rolle: str, neu, flach: bool = True) -> dict:
     """Ersetzt bei einer falsch eingetragenen Rolle die bisherigen Zähler (z. B. „Einspeisung ist falsch“).
-    Preise und Kosten-Einstellungen des ersten bisherigen Eintrags bleiben erhalten."""
+    Preise und Kosten-Einstellungen bleiben erhalten."""
     prefs = {"energy_sources": [dict(s) for s in (alt or {}).get("energy_sources") or [] if isinstance(s, dict)]}
     ids = liste(neu)
     if not ids:
         return prefs
-    for s in prefs["energy_sources"]:
+    src = prefs["energy_sources"]
+    if rolle in GRID_ROLLEN and flach and not any("flow_from" in s or "flow_to" in s for s in src if s.get("type") == "grid"):
+        feld = "stat_energy_from" if rolle == "netzbezug" else "stat_energy_to"
+        for s in src:
+            if s.get("type") == "grid":
+                s[feld] = None
+        _netz_eintragen(src, feld, ids)
+        prefs["energy_sources"] = [s for s in src if s.get("type") != "grid" or not _netz_leer(s)]
+        return prefs
+    for s in src:
         if s.get("type") == "grid" and rolle == "netzbezug" and s.get("flow_from"):
             vorlage = dict(s["flow_from"][0])
             s["flow_from"] = [{**vorlage, "stat_energy_from": eid, **({"stat_cost": None} if i else {})} for i, eid in enumerate(ids)]
@@ -362,7 +416,7 @@ def ersetze_rolle(alt: dict | None, rolle: str, neu) -> dict:
         if s.get("type") == "battery" and rolle in ("batterie_laden", "batterie_entladen"):
             s["stat_energy_to" if rolle == "batterie_laden" else "stat_energy_from"] = ids[0]
             return prefs
-    return neue_prefs(prefs, {rolle: neu})
+    return neue_prefs(prefs, {rolle: ids}, flach)
 
 
 KORRIGIEREN = re.compile(r"falsch|vertauscht|verwechselt|ändern|aendern|korrigier|stimmt nicht|neu zuordnen|anders", re.I)
