@@ -433,7 +433,7 @@ KORRIGIEREN = re.compile(r"falsch|vertauscht|verwechselt|ändern|aendern|korrigi
 # ---------------------------------------------------------------- Regeln für die KI (gehen als Hinweise mit)
 # Der Haglo-Server nimmt höchstens 3 Hinweise je Anfrage an und kürzt jeden auf 400 Zeichen. Mehr Hinweise
 # lehnt er mit „Ungültige Anfrage“ ab (so in 1.1.0 passiert: jede Cloud-Anfrage scheiterte).
-MAX_HINWEISE, MAX_HINWEIS_LAENGE = 3, 400
+from backend_vertrag import MAX_HINTS as MAX_HINWEISE, MAX_HINT_LEN as MAX_HINWEIS_LAENGE  # noqa: E402
 
 
 def regeln(version: str | None, haglo: bool, wish: str) -> list[str]:

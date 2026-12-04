@@ -6,6 +6,10 @@
 - Verlauf in der Energiefluss-Karte mit Skala und Werten: Antippen zeigt Uhrzeit und Wert, der Speicher zeigt seinen Ladestand, Netz und Speicher nennen Bezug/Einspeisung bzw. Laden/Entladen. Linie und Tageswerte reichen immer bis jetzt, auch wenn der gespeicherte Verlauf hinterherhinkt
 - Energiefluss-Karte genauer: Speist der Speicher ins Netz ein, ist das jetzt zu sehen. Liefern Sonne und Speicher gemeinsam, nennt der Satz beide. Ein nachlaufender Haus-Sensor zeigt keinen Netzbezug mehr, während eingespeist wird. Die Flussanimation springt bei neuen Messwerten nicht mehr
 
+## 1.1.2
+
+- Mehr Sicherheit: Jede Anfrage an den Haglo-Server wird vor dem Senden gegen dessen Grenzen geprüft und notfalls angepasst. Ein Fehler wie in 1.1.0 („Ungültige Anfrage“ bei jeder Cloud-Anfrage) kann so nicht mehr bei dir ankommen
+
 ## 1.1.1
 
 - Behoben: Seit 1.1.0 kam bei jeder Anfrage an die Cloud „Das hat nicht geklappt: Ungültige Anfrage.“ Haglo Assist schickte mehr Hinweise mit, als der Haglo-Server annimmt. Jetzt werden sie passend zusammengefasst – Cloud-Anfragen klappen wieder
