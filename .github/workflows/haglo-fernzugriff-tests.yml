@@ -1,0 +1,25 @@
+name: Haglo Fernzugriff Tests
+
+on:
+  pull_request:
+    paths: ["haglo-fernzugriff/**", ".github/workflows/haglo-fernzugriff-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["haglo-fernzugriff/**"]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: python -m pytest -q haglo-fernzugriff/tests
+      - name: nginx-Konfiguration prüfen
+        run: |
+          sudo apt-get install -y -qq nginx-light
+          mkdir -p /tmp/ngt
+          python -c "import sys; sys.path.insert(0,'haglo-fernzugriff/app'); import fern; from pathlib import Path; open('/tmp/ngt/n.conf','w').write(fern.nginx_config(fern.local_target({}), tmp=Path('/tmp/ngt')).replace('homeassistant','127.0.0.1'))"
+          sudo nginx -t -c /tmp/ngt/n.conf

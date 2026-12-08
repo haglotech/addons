@@ -1,0 +1,23 @@
+# Haglo Fernzugriff
+
+Erreiche dein Home Assistant von unterwegs unter einer festen Adresse wie
+`https://ab3cd4ef5g.fern.haglotech.com` – ohne Portfreigabe am Router, ohne VPN.
+Die Server stehen in Deutschland. Angemeldet wirst du wie zu Hause mit deinem Home-Assistant-Benutzer.
+
+## Einschalten
+
+1. Unter **Konfiguration** „einverstanden“ einschalten (Zustimmung zu den
+   [Nutzungsbedingungen](https://haglotech.com/pages/haglo-assist-bedingungen) und der
+   [Datenschutzerklärung](https://haglotech.com/pages/haglo-assist-datenschutz)).
+2. App starten. Die Adresse erscheint als Hinweis in Home Assistant und im Protokoll.
+3. In der Home-Assistant-App am Handy die Adresse als „Externe URL“ eintragen.
+
+Enthalten in Haglo Assist Pro. Auf Haglo-Geräten zählt das Abo von Haglo Assist auf demselben Gerät.
+
+## Was übertragen wird
+
+Seriennummer und MAC-Adresse des Geräts (um es als Haglo-Gerät zu erkennen) und eine zufällige Kennung.
+Der Verkehr zwischen Handy und Home Assistant läuft verschlüsselt über den Haglo-Server; er wird dort
+weder gespeichert noch ausgewertet.
+
+**Tipp:** Schalte in deinem Home-Assistant-Profil die Zwei-Faktor-Anmeldung ein.
