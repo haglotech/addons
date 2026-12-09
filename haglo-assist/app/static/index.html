@@ -2086,7 +2086,9 @@ function ovModel(d) {
   mods.push({ id: "voice", icon: "voice", title: "Sprachsteuerung", sub: vs, dot: v.enabled ? (v.paired ? "" : "w") : "o" });
   if (v.enabled && v.paired) pills.push(["", (apps[0] || "Sprachsteuerung") + " verbunden"]);
   // Updates
-  mods.push({ id: "update", icon: "update", title: "Updates", sub: u ? `Haglo Assist ${u.version} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: u ? "w" : "" });
+  const ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id)), nUp = ups.length + (u ? 1 : 0);
+  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : "" });
+  if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Ich spiele sie ein und prüfe danach jede Version.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Einspielen" });
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
   pills.push(u ? ["w", "Update verfügbar"] : ["", "Alles aktuell"]);
   // Reparaturen
@@ -2202,10 +2204,13 @@ function modDetail(id, d) {
     return card("backup", "backup", "Backups", bp.available && !bp.allowed ? proBadge : "", bb, ba);
   }
   if (id === "update") {
-    const u = d.update;
+    const u = d.update, ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id));
     return card("update", "update", "Updates", u ? '<span class="badge warn">Neu</span>' : "",
-      `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`,
-      (u ? '<button class="primary" data-act="update">Neuerungen ansehen</button>' : "") + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>');
+      `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`
+      + (ups.length ? '<ul class="blist">' + ups.map((x) => `<li><span class="n"><b>${esc(x.name)}</b></span><span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? " · wird installiert" : ""}</span></li>`).join("") + "</ul>" : ""),
+      (u ? '<button class="primary" data-act="update">Neuerungen ansehen</button>' : "")
+      + (ups.length ? '<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Einspielen</button>' : "")
+      + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>');
   }
   if (id === "repair") {
     const n = (d.repairs || {}).open;

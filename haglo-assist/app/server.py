@@ -4568,6 +4568,14 @@ async def modules(request):
             issues = (await ha.call("repairs/list_issues") or {}).get("issues", [])
             out["repairs"] = {"open": len([i for i in issues if not i.get("ignored")])}
             core = await ha.call("get_config") or {}
+            # alle offenen Updates von Home Assistant (Apps, Marketplace, Geräte, HA selbst) – nicht nur Haglo Assist
+            out["updates"] = [{"entity_id": x["entity_id"], "name": (x.get("attributes") or {}).get("title")
+                               or (x.get("attributes") or {}).get("friendly_name") or x["entity_id"],
+                               "installed": (x.get("attributes") or {}).get("installed_version"),
+                               "latest": (x.get("attributes") or {}).get("latest_version"),
+                               "busy": bool((x.get("attributes") or {}).get("in_progress"))}
+                              for x in await ha.call("get_states") or []
+                              if str(x.get("entity_id", "")).startswith("update.") and x.get("state") == "on"]
             out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
     except Exception as e:
         out.setdefault("backup", {"error": str(e)})
