@@ -4509,7 +4509,7 @@ async def backups_info(ha) -> dict:
 async def modules(request):
     """Alles für die Übersicht (eine Karte je Modul)."""
     app, session = request.app, request.app["session"]
-    out = {"ok": True}
+    out = {"ok": True, "user": request.headers.get("X-Remote-User-Display-Name", "")[:60]}
     try:
         st = (await backend(session, "GET", "/v1/status"))["status"]
         out["plan"] = trial_info(st)
