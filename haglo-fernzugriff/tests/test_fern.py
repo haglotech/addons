@@ -48,3 +48,46 @@ def test_hub_identity_is_stable(tmp_path, monkeypatch):
     monkeypatch.setattr(fern, "HUB_FILE", tmp_path / "hub.json")
     a = fern.load_hub()
     assert fern.load_hub() == a and len(a["hub_id"]) == 32
+
+
+SRC = Path(__file__).resolve().parents[1] / "app" / "ha_integration" / "haglo_cloud"
+
+
+def test_install_integration_copies_and_writes_connection(tmp_path):
+    hub = {"hub_id": "h" * 32, "secret": "s3cr3t"}
+    assert fern.install_integration("https://api.haglotech.com", hub, SRC, tmp_path) is True
+    dest = tmp_path / "custom_components" / "haglo_cloud"
+    assert (dest / "manifest.json").read_bytes() == (SRC / "manifest.json").read_bytes()
+    con = __import__("json").loads((dest / "connection.json").read_text())
+    assert con == {"api": "https://api.haglotech.com", "hub_id": "h" * 32, "secret": "s3cr3t"}
+    assert (dest / "connection.json").stat().st_mode & 0o077 == 0
+    # zweiter Lauf: nichts geändert → kein Neustart nötig
+    assert fern.install_integration("https://api.haglotech.com", hub, SRC, tmp_path) is False
+
+
+def test_setup_backup_only_when_allowed(tmp_path, monkeypatch):
+    monkeypatch.setattr(fern, "HA_CONFIG", tmp_path)
+    monkeypatch.setattr(fern, "supervisor", lambda *a, **k: {"type": "create_entry"})
+
+    class Be:
+        base = "https://api.haglotech.com"
+        hub = {"hub_id": "h" * 32, "secret": "x"}
+        allowed = False
+
+        def call(self, method, path, body=None):
+            return {"backup": {"available": True, "allowed": self.allowed}}
+
+    be = Be()
+    fern.setup_backup(be)
+    assert not (tmp_path / "custom_components").exists()     # ohne Assist PRO wird nichts angelegt
+    be.allowed = True
+    fern.setup_backup(be)
+    assert (tmp_path / "custom_components" / "haglo_cloud" / "backup.py").exists()
+
+
+def test_integration_is_valid_python():
+    import ast
+    for f in SRC.glob("*.py"):
+        ast.parse(f.read_text())
+    m = __import__("json").loads((SRC / "manifest.json").read_text())
+    assert m["domain"] == "haglo_cloud" and "backup" in m["dependencies"] and m["version"]

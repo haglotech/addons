@@ -13,12 +13,13 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DATA = Path(os.environ.get("FERN_DATA", "/data"))
 OPTIONS_FILE = DATA / "options.json"
 HUB_FILE = DATA / "hub.json"
@@ -27,6 +28,8 @@ NGINX_DIR = Path("/tmp/fern-nginx")
 LOCAL_PORT = 8099          # nginx im Add-on: entfernt Weiterleitungs-Header, dann weiter zu Home Assistant
 SUPERVISOR = "http://supervisor"
 NOTIFY_ID = "haglo_fernzugriff"
+INTEGRATION_SRC = Path(__file__).resolve().parent / "ha_integration" / "haglo_cloud"
+HA_CONFIG = Path(os.environ.get("FERN_HA_CONFIG", "/homeassistant"))
 
 
 class BackendError(Exception):
@@ -257,6 +260,86 @@ def log(msg: str):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
+# ------------------------------------------------------------------ Backup in der Haglo Cloud
+def files_of(folder: Path) -> dict:
+    return {f.relative_to(folder).as_posix(): f.read_bytes()
+            for f in sorted(folder.rglob("*")) if f.is_file() and "__pycache__" not in f.parts}
+
+
+def install_integration(api: str, hub: dict, src: Path = None, ha_config: Path = None) -> bool:
+    """Legt die Integration haglo_cloud in custom_components ab. True = neu/geändert (HA-Neustart nötig)."""
+    src = src or INTEGRATION_SRC
+    dest = (ha_config or HA_CONFIG) / "custom_components" / "haglo_cloud"
+    wanted = files_of(src)
+    changed = files_of(dest) if dest.is_dir() else {}
+    changed = {k: v for k, v in changed.items() if k != "connection.json"}
+    new = changed != wanted
+    if new:
+        dest.mkdir(parents=True, exist_ok=True)
+        for name, data in wanted.items():
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            (dest / name).write_bytes(data)
+    con = dest / "connection.json"
+    text = json.dumps({"api": api, "hub_id": hub["hub_id"], "secret": hub["secret"]}, indent=2)
+    if not con.exists() or con.read_text() != text:
+        con.write_text(text)
+    try:
+        con.chmod(0o600)
+    except OSError:
+        pass
+    return new
+
+
+def ensure_entry() -> str:
+    """Richtet die Integration in Home Assistant ein (ohne Eingaben). Gibt 'ok', 'neustart' oder 'fehler' zurück."""
+    try:
+        r = supervisor("POST", "/core/api/config/config_entries/flow", {"handler": "haglo_cloud"})
+    except Exception as e:
+        return "neustart" if "400" in str(e) or "404" in str(e) else "fehler"
+    if r.get("type") == "create_entry" or r.get("reason") == "already_configured":
+        return "ok"
+    return "fehler"
+
+
+def setup_backup(be: Backend):
+    """Nur wenn der Haglo-Server das Backup freigibt (Assist PRO). Fehler stören den Fernzugriff nie."""
+    try:
+        b = be.call("GET", "/v1/backup/status")["backup"]
+    except BackendError as e:
+        if e.code != "not_found":
+            log(f"Backup-Status nicht lesbar: {e.message}")
+        return
+    if not (b.get("available") and b.get("allowed")):
+        return
+    try:
+        new = install_integration(be.base, be.hub)
+    except OSError as e:
+        log(f"Backup-Integration nicht installierbar ({e}).")
+        return
+    state = "neustart" if new else ensure_entry()
+    if state == "ok":
+        log("Backup in der Haglo Cloud bereit (Einstellungen → System → Backups).")
+    elif state == "neustart":
+        log("Backup in der Haglo Cloud installiert. Nach dem nächsten Neustart von Home Assistant ist es aktiv.")
+        try:
+            supervisor("POST", "/core/api/services/persistent_notification/create",
+                       {"notification_id": "haglo_cloud_backup", "title": "Haglo Cloud Backup",
+                        "message": "Das Backup in der Haglo Cloud ist installiert. Bitte Home Assistant einmal "
+                                   "neu starten, danach erscheint „Haglo Cloud“ unter Einstellungen → System → Backups."})
+        except Exception:
+            pass
+
+
+def backup_loop(be: Backend, every: int = 1800):
+    time.sleep(60)                                   # erst Anmeldung/Einverständnis im Hauptteil abwarten
+    while True:
+        try:
+            setup_backup(be)
+        except Exception as e:
+            log(f"Backup-Einrichtung: {e}")
+        time.sleep(every)
+
+
 # ------------------------------------------------------------------ Hauptschleife
 def connect_once(be: Backend) -> int:
     """Ein Durchlauf bis frpc endet. Gibt die Wartezeit bis zum nächsten Versuch zurück (0 = sofort)."""
@@ -297,6 +380,7 @@ def main():
         while True:
             time.sleep(3600)
     be = Backend(opts.get("backend_url") or "https://api.haglotech.com")
+    threading.Thread(target=backup_loop, args=(be,), daemon=True).start()
     attempt = 0
     while True:
         try:

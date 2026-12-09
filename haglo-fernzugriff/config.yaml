@@ -1,5 +1,5 @@
 name: Haglo Fernzugriff
-version: "0.1.0"
+version: "0.2.0"
 slug: haglo-fernzugriff
 description: Home Assistant von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland
 url: https://haglotech.com
@@ -14,6 +14,10 @@ init: false
 hassio_api: true
 # Hinweis mit der Adresse in Home Assistant anzeigen (persistent_notification)
 homeassistant_api: true
+# Backup in der Haglo Cloud (nur Assist PRO): Integration haglo_cloud nach custom_components legen
+map:
+  - type: homeassistant_config
+    read_only: false
 options:
   einverstanden: false
   backend_url: https://api.haglotech.com

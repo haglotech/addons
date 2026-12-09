@@ -23,3 +23,14 @@ jobs:
           mkdir -p /tmp/ngt
           python -c "import sys; sys.path.insert(0,'haglo-fernzugriff/app'); import fern; from pathlib import Path; open('/tmp/ngt/n.conf','w').write(fern.nginx_config(fern.local_target({}), tmp=Path('/tmp/ngt')).replace('homeassistant','127.0.0.1'))"
           sudo nginx -t -c /tmp/ngt/n.conf
+
+  backup-agent:
+    # Backup-Agent „Haglo Cloud“ gegen das echte Home-Assistant-Paket
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pytest homeassistant
+      - run: python -m pytest -q haglo-fernzugriff/tests/test_haglo_cloud_agent.py -rs

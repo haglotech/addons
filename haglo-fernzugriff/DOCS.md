@@ -14,6 +14,13 @@ Die Server stehen in Deutschland. Angemeldet wirst du wie zu Hause mit deinem Ho
 
 Enthalten in **Assist PRO** (6,99 € im Monat). Auf Haglo-Geräten zählt das Abo von Haglo Assist auf demselben Gerät.
 
+## Backup in der Haglo Cloud
+
+Mit Assist PRO legt die App zusätzlich die Integration **Haglo Cloud** an. Danach Home Assistant einmal neu
+starten: Unter **Einstellungen → System → Backups** erscheint „Haglo Cloud“ als Speicherort. Home Assistant
+verschlüsselt jedes Backup selbst, bevor es den Hub verlässt; gespeichert wird in einem Rechenzentrum in der EU.
+Aufbewahrt werden die letzten 3 Stände, zusammen höchstens 5 GB.
+
 ## Was übertragen wird
 
 Seriennummer und MAC-Adresse des Geräts (um es als Haglo-Gerät zu erkennen) und eine zufällige Kennung.
