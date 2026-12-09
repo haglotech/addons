@@ -592,6 +592,33 @@
 .blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
 .blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
 .bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+
+/* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
+.hero, .hero.warn { background: none; border: 0; padding: 18px 2px 6px; margin-top: 4px; display: block; }
+.hero .hdot, .hero .pills { display: none; }
+.hero .kicker { font-size: 13px; font-weight: 600; color: var(--brand); letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
+.hero .kicker i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.hero.warn .kicker { color: var(--warn); }
+.hero h1 { font-size: 30px; font-weight: 600; letter-spacing: -.5px; line-height: 1.15; margin: 8px 0 0; }
+.hero p { font-size: 15px; margin-top: 6px; }
+.todo { border: 0; background: var(--surface); border-radius: 16px; padding: 14px 16px 14px 18px; margin-top: 22px; }
+.todo.warn { border: 0; }
+.todo.tip .tt b { font-weight: 600; }
+.todo .btn2 { border: 0; background: none; color: var(--muted); }
+.todo .btn2:hover { color: var(--text); }
+.ovgrid { margin-top: 22px; gap: 10px; }
+.mod { border: 0; background: var(--surface); border-radius: 16px; padding: 16px 18px; min-height: 0; transition: background .15s; }
+.mod:hover { border: 0; background: color-mix(in srgb, var(--surface) 80%, var(--text) 6%); }
+.mod .mi { background: none; width: 24px; height: 24px; border-radius: 0; color: var(--muted); }
+.mod .mt b { font-size: 15.5px; }
+.mod .ms { font-size: 13.5px; margin-top: 2px; }
+.mod .ms i { width: 6px; height: 6px; vertical-align: 2px; }
+.mod .chev { font-size: 18px; opacity: .35; }
+.week { text-align: left; margin: 20px 2px 0; font-size: 13.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+.week span { color: var(--text); font-weight: 600; }
+.ovchips button { border: 0; background: var(--surface); color: var(--muted); }
+.ovchips button:hover { color: var(--text); border: 0; }
+@media (max-width: 600px) { .hero h1 { font-size: 23px; } .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
 </style>
 </head>
 <body>
@@ -616,7 +643,6 @@
     <div class="ovwrap">
       <div class="hero" id="ovHero"><div class="st"><span class="spin"></span>Lade …</div></div>
       <div id="ovTodo"></div>
-      <h2 class="ovh">Dein Haglo</h2>
       <div class="ovgrid" id="ovGrid"></div>
       <div class="week" id="ovWeek"></div>
     </div>
@@ -636,10 +662,10 @@
 
   <div class="composer">
     <div class="ovchips" id="ovChips">
-        <button type="button" data-ask="Prüfe mein System und repariere, was nicht passt">🔧 System prüfen</button>
-        <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">⚡ Strom sparen</button>
-        <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">📊 Dashboard bauen</button>
-        <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">💡 Ideen für Automationen</button>
+        <button type="button" data-ask="Prüfe mein System und repariere, was nicht passt">System prüfen</button>
+        <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">Strom sparen</button>
+        <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">Dashboard bauen</button>
+        <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">Ideen für Automationen</button>
       </div>
     <form class="search" id="form">
       <input id="wish" autocomplete="off" placeholder="Was soll ich bauen, ändern oder schalten?">
@@ -652,7 +678,7 @@
       <div class="tools">
         <div class="mode" role="group" aria-label="Antwortart">
           <button type="button" data-mode="auto" title="Auto: erst direkt auf dem Hub (Schnellweg, Haglo Local), was dort nicht geht, über die Cloud. Empfohlen.">Auto</button>
-          <button type="button" data-mode="lokal" title="Lokal: nur direkt auf deinem Hub – ohne Internet, ohne Kontingent. Die Cloud wird nie gefragt.">⚡ Lokal</button>
+          <button type="button" data-mode="lokal" title="Lokal: nur direkt auf deinem Hub – ohne Internet, ohne Kontingent. Die Cloud wird nie gefragt.">Lokal</button>
           <button type="button" data-mode="cloud" title="Cloud: alles über die Cloud-KI. Haglo Assist wählt selbst, ob schnell oder gründlich – große Aufgaben bekommen mehr Denkzeit.">☁ Cloud</button>
         </div>
         <button type="button" class="tool" id="histLink" title="Verlauf" aria-label="Verlauf"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>Verlauf</button>
@@ -776,7 +802,7 @@
       </div>
       <p class="hint">Die Limits füllen sich laufend wieder auf. Große Dashboards und lange Wünsche verbrauchen mehr als kleine Änderungen.</p>
       <p class="hint" id="hubId"></p>
-      <p class="now">⚡ <b>Schnellweg und Haglo Local sind in jedem Plan unbegrenzt</b> – Schalten, Dimmen und einfache Fragen laufen direkt auf deinem Hub, ohne Internet. Dein Plan bestimmt, wie viel Cloud-KI du für große Aufgaben nutzen kannst: Dashboards, Automationen, Reparaturen.</p>
+      <p class="now"><b>Schnellweg und Haglo Local sind in jedem Plan unbegrenzt</b> – Schalten, Dimmen und einfache Fragen laufen direkt auf deinem Hub, ohne Internet. Dein Plan bestimmt, wie viel Cloud-KI du für große Aufgaben nutzen kannst: Dashboards, Automationen, Reparaturen.</p>
       <p class="hint" id="planHint">Bezahlung, Rechnungen und Kündigung laufen sicher über unseren Zahlungsdienst Stripe.</p>
       <details class="ask">
         <summary>Integration anfragen</summary>
@@ -1124,7 +1150,7 @@ function historyMsg(h) {
       <span class="tx"><b>${esc(s.title)}</b>${s.sub ? `<small>${esc(s.sub)}</small>` : ""}</span>
       ${s.url ? '<span class="go2" aria-hidden="true">›</span>' : ""}</a>`).join("")}</div>` : "";
   const undo = h.can_undo ? `<div class="links"><button class="undo" data-undo="${esc(h.id)}">Rückgängig</button></div>` : "";
-  const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">⚡ Lokal</div>`
+  const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">Lokal</div>`
     : h.route ? `<div class="lok cloud">☁ Cloud${upsell(h)}</div>` : "";
   return (h.wish ? `<div class="msg user"><div class="bub">${esc(h.wish)}</div></div>` : "")
     + `<div class="msg bot${h.undone ? " was" : ""}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
@@ -1983,7 +2009,7 @@ const ICON = {
   plan: '<path d="M12 2l3 6.5 7 .9-5 4.9 1.2 7L12 18l-6.2 3.3L7 14.3 2 9.4l7-.9z"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
 };
-const gb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+const gb = (b) => { const g = b / 1073741824; return g >= 1 ? (Number.isInteger(+g.toFixed(1)) ? g.toFixed(0) : g.toFixed(1).replace(".", ",")) + " GB" : Math.max(1, Math.round(b / 1048576)) + " MB"; };
 const whenIso = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 function card(id, icon, title, badge, body, actions) {
   return `<div class="card" id="card-${id}"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[icon]}</svg>${title}${badge ? " " + badge : ""}</h2>
@@ -2092,15 +2118,14 @@ function renderOverview(d) {
   const name = (d.user || "").split(" ")[0];
   const ok = !m.warn;
   $("ovHero").className = "hero" + (ok ? "" : " warn");
-  $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
-    <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
+  $("ovHero").innerHTML = `<div><div class="kicker"><i></i>${ok ? "Alles läuft" : "Achtung"}</div><h1>${ok ? "Dein Zuhause ist gesichert und erreichbar." : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich.`}</h1>
     <p>${esc(m.line)}</p></div>`;
-  $("ovTodo").innerHTML = m.todos.length ? `<h2 class="ovh">${m.warn ? `Braucht dich (${m.todos.length})` : "Empfehlung"}</h2>` + m.todos.slice(0, 3).map((t, i) =>
-    `<div class="todo${t.warn ? " warn" : ""}"><div class="ti">${t.warn ? "!" : t.tip ? "💡" : "↑"}</div><div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
+  $("ovTodo").innerHTML = m.todos.length ? (m.warn ? `<h2 class="ovh">Braucht dich</h2>` : "") + m.todos.slice(0, 3).map((t, i) =>
+    `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
      <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
   $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
     <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + proBadge : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
-  $("ovWeek").textContent = m.week;
+  $("ovWeek").innerHTML = `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`;
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen) openMod(ovOpen, true);
 }
