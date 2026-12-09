@@ -402,10 +402,40 @@
   @media (max-width: 380px) { .btn2 .long { display: none; } }
   .spin { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* Übersicht: eine Karte je Modul; der Chat ist ein Reiter daneben */
+  .nav { display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-right: auto; }
+  .nav button { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-radius: 9px; padding: 7px 14px; cursor: pointer; }
+  .nav button[aria-selected="true"] { background: var(--bg); color: var(--brand); box-shadow: var(--shadow); }
+  body.view-ov main, body.view-ov .composer { display: none; }
+  body:not(.view-ov) #overview { display: none; }
+  #overview { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+  .ovgrid { max-width: 1080px; margin: 0 auto; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .ovhead { max-width: 1080px; margin: 4px auto 14px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .ovhead h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--heading); }
+  .ovhead span { color: var(--muted); font-size: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 150px; }
+  .card h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--heading); display: flex; align-items: center; gap: 8px; }
+  .card h2 svg { color: var(--brand); flex: none; }
+  .card .st { font-size: 14px; color: var(--muted); }
+  .card .st b { color: var(--text); font-weight: 600; }
+  .card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+  .card .primary, .card .btn2 { padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .badge.on { background: var(--brand-soft); color: var(--brand); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.pro { background: var(--brand); color: var(--brand-ink); }
+  .card a.url { font-weight: 600; color: var(--brand); word-break: break-all; }
+  .blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+  .blist li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+  .blist li span.n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .blist li button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
+  .blist li button:hover { color: var(--brand); border-color: var(--brand); }
 </style>
 </head>
 <body>
-  <div class="top"><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
+  <div class="top"><div class="nav" role="tablist" aria-label="Bereiche">
+    <button type="button" role="tab" id="tabOv" aria-selected="true">Übersicht</button>
+    <button type="button" role="tab" id="tabChat" aria-selected="false">Assistent</button></div><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
     <div class="devbar hidden" id="devbar"><span>Entwickler</span>
     <select id="devPlan" aria-label="Plan zum Testen">
       <option value="">Automatisch</option><option value="free">Free (fremde Hardware)</option>
@@ -419,6 +449,11 @@
         <button type="button" class="tool mi hidden" id="localLink" title="Haglo Local – KI direkt auf dem Hub" aria-label="Haglo Local"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>Lokal</button>
         <button type="button" class="tool mi" id="versionsLink" title="Versionen" aria-label="Versionen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Versionen</button>
       </div></div></div>
+
+  <section id="overview" aria-label="Übersicht">
+    <div class="ovhead"><h1>Dein Zuhause</h1><span id="ovMeta"></span></div>
+    <div class="ovgrid" id="ovGrid"><div class="card"><div class="st"><span class="spin"></span>Lade …</div></div></div>
+  </section>
 
   <main id="main">
     <div class="brand">
@@ -1676,6 +1711,127 @@ function setInputs(on) {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
+// ---------------------------------------------------------------- Übersicht (Karten je Modul)
+const ICON = {
+  remote: '<path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/><circle cx="12" cy="12" r="10"/>',
+  backup: '<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9a4.5 4.5 0 0 1-1 9z"/><path d="M12 12v6M9.5 14.5 12 12l2.5 2.5"/>',
+  voice: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/>',
+  update: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+  repair: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  plan: '<path d="M12 2l3 6.5 7 .9-5 4.9 1.2 7L12 18l-6.2 3.3L7 14.3 2 9.4l7-.9z"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+};
+const gb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+const whenIso = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+function card(id, icon, title, badge, body, actions) {
+  return `<div class="card" id="card-${id}"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[icon]}</svg>${title}${badge ? " " + badge : ""}</h2>
+    ${body}<div class="row">${actions || ""}</div></div>`;
+}
+const proBadge = '<span class="badge pro">PRO</span>';
+let ovData = null, ovTimer = null;
+
+function setView(v) {
+  document.body.classList.toggle("view-ov", v === "ov");
+  $("tabOv").setAttribute("aria-selected", String(v === "ov"));
+  $("tabChat").setAttribute("aria-selected", String(v !== "ov"));
+  try { localStorage.setItem("haglo.view", v); } catch (e) {}
+  clearTimeout(ovTimer);
+  if (v === "ov") loadOverview(); else setTimeout(() => $("wish").focus(), 50);
+}
+$("tabOv").addEventListener("click", () => setView("ov"));
+$("tabChat").addEventListener("click", () => setView("chat"));
+
+async function loadOverview() {
+  try { ovData = await api("api/modules"); renderOverview(ovData); }
+  catch (e) { $("ovGrid").innerHTML = `<div class="card"><div class="st">Übersicht nicht ladbar: ${esc(e.message)}</div></div>`; }
+  clearTimeout(ovTimer);
+  if (document.body.classList.contains("view-ov")) ovTimer = setTimeout(loadOverview, 20000);
+}
+
+function renderOverview(d) {
+  const p = d.plan || {}, r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {};
+  const pro = r.allowed || bp.allowed;
+  $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
+  const out = [];
+  // Fernzugriff
+  let rb, ra;
+  if (!r.available) { rb = '<div class="st">Kommt bald: dein Zuhause von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland.</div>'; ra = ""; }
+  else if (!r.allowed) { rb = '<div class="st">Erreiche Home Assistant von unterwegs unter einer festen Adresse – ohne Portfreigabe, Server in Deutschland.</div>';
+    ra = '<button class="primary" data-act="plans">In Assist PRO freischalten</button>'; }
+  else if (!r.on) { rb = '<div class="st"><span class="badge">Aus</span> Schalte ihn ein, um eine feste Adresse zu bekommen.</div>';
+    ra = '<button class="primary" data-act="remote-on">Einschalten</button>'; }
+  else { rb = `<div class="st">${r.connected ? '<span class="badge on">Verbunden</span>' : '<span class="badge warn">Verbinde …</span>'}</div>
+      ${r.url ? `<a class="url" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url.replace(/^https?:\/\//, ""))}</a>` : ""}
+      <div class="st">Trage die Adresse in der Home-Assistant-App als „Externe URL“ ein. Tipp: Zwei-Faktor-Anmeldung einschalten.</div>`;
+    ra = (r.url ? '<button class="btn2" data-act="copy-url">Adresse kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
+  if (r.note) rb += `<div class="st">${esc(r.note)}</div>`;
+  out.push(card("remote", "remote", "Fernzugriff", proBadge, rb, ra));
+  // Backups
+  let bb = "", ba = "";
+  const rows = b.backups || [];
+  const lastCloud = rows.find((x) => x.cloud);
+  if (b.error) bb = `<div class="st">${esc(b.error)}</div>`;
+  else {
+    if (bp.allowed && b.agent) bb += `<div class="st"><span class="badge on">Haglo Cloud aktiv</span> ${lastCloud ? "Letzte Sicherung dort: <b>" + whenIso(lastCloud.date) + "</b>" : "Noch keine Sicherung in der Haglo Cloud."}</div>`;
+    else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
+    else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU), 3 Stände. In Assist PRO enthalten.</div>';
+    else bb += `<div class="st">${b.count || 0} Sicherungen auf dem Gerät.</div>`;
+    if (rows.length) bb += '<ul class="blist">' + rows.slice(0, 4).map((x) => `<li><span class="n" title="${esc(x.name)}">${x.cloud ? "☁ " : ""}${esc(x.name)}</span><span class="st">${whenIso(x.date)} · ${gb(x.size)}</span><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(x.name)}">Wiederherstellen</button></li>`).join("") + "</ul>";
+    ba = `<button class="primary" data-act="backup-now" ${b.busy ? "disabled" : ""}>${b.busy ? '<span class="spin"></span>Sichert …' : "Jetzt sichern"}</button>`
+       + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Assist PRO</button>' : "")
+       + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
+  }
+  out.push(card("backup", "backup", "Backups", bp.allowed ? proBadge : "", bb, ba));
+  // Sprache
+  out.push(card("voice", "voice", "Sprachsteuerung", "",
+    `<div class="st">${v.enabled ? '<span class="badge on">An</span> ' + (v.count != null ? v.count + " Geräte freigegeben" : "") : '<span class="badge">Aus</span> Alexa, Google und Apple – lokal über Matter.'}</div>`,
+    '<button class="btn2" data-act="voice">Einrichten</button>'));
+  // Updates
+  const u = d.update;
+  out.push(card("update", "update", "Updates", u ? '<span class="badge warn">Neu</span>' : "",
+    `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`,
+    (u ? '<button class="primary" data-act="update">Neuerungen ansehen</button>' : "") + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>'));
+  // Reparaturen
+  const n = (d.repairs || {}).open;
+  out.push(card("repair", "repair", "Reparaturen", n ? `<span class="badge warn">${n}</span>` : "",
+    `<div class="st">${n == null ? "Nicht lesbar." : n ? `${n} offene ${n === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`,
+    `<button class="${n ? "primary" : "btn2"}" data-act="ask" data-w="Prüfe mein System und repariere, was nicht passt">Prüfen lassen</button>`));
+  // Plan
+  out.push(card("plan", "plan", "Plan & Abo", "",
+    `<div class="st">Dein Plan: <b>${esc(p.plan_name || "–")}</b>${p.days_left != null && p.plan === "trial" ? ` · noch ${p.days_left} Tage` : ""}</div>
+     <div class="st">${pro ? "Fernzugriff, Backup und KI sind enthalten." : "Assist PRO: Fernzugriff, Backup in der Haglo Cloud und mehr KI – 6,99 € im Monat."}</div>`,
+    '<button class="btn2" data-act="plans">Plan & Abo</button>'));
+  // Assistent
+  out.push(card("chat", "chat", "Assistent", "",
+    '<div class="st">Sag, was du brauchst: Dashboards, Automationen, Geräte schalten, Probleme lösen.</div>',
+    '<button class="primary" data-act="chat">Frag Haglo Assist</button>'));
+  $("ovGrid").innerHTML = out.join("");
+}
+
+$("ovGrid").addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act;
+  if (act === "plans") return openPlans();
+  if (act === "voice") return openVoice();
+  if (act === "chat") return setView("chat");
+  if (act === "update" && ovData && ovData.update) { try { localStorage.removeItem("haglo.updateLater"); } catch (x) {} return showUpdate(ovData.update); }
+  if (act === "ask") { setView("chat"); return run(el.dataset.w); }
+  if (act === "copy-url") { try { await navigator.clipboard.writeText(ovData.remote.url); el.textContent = "Kopiert ✓"; } catch (x) { prompt("Adresse:", ovData.remote.url); } return; }
+  el.disabled = true;
+  try {
+    if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
+    if (act === "backup-now") await api("api/backup/now", {});
+    if (act === "restore") {
+      const ok = confirm(`„${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
+      if (!ok) { el.disabled = false; return; }
+      await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
+      alert("Die Wiederherstellung läuft. Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.");
+    }
+  } catch (x) { alert(x.message); }
+  setTimeout(loadOverview, 1500);
+});
+
+setView((() => { try { return localStorage.getItem("haglo.view") || "ov"; } catch (e) { return "ov"; } })());
 init();
 </script>
 </body>

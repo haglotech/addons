@@ -1,0 +1,73 @@
+"""Assist PRO in Haglo Assist: Fernzugriff-Konfiguration und Backup-Integration (ohne Netz)."""
+
+import asyncio
+import json
+import sys
+import tomllib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import cloud  # noqa: E402
+
+RELAY = {"host": "relay.haglotech.com", "port": 7000, "auth_token": 'to"k'}
+
+
+def test_frpc_config_points_to_local_proxy_not_ingress():
+    c = tomllib.loads(cloud.frpc_config(RELAY, "a" * 32, "geheim", "ab3cd4ef5g"))
+    assert c["auth"]["token"] == 'to"k' and c["metadatas"] == {"hub_id": "a" * 32, "token": "geheim"}
+    p = c["proxies"][0]
+    assert (p["type"], p["subdomain"], p["localPort"]) == ("http", "ab3cd4ef5g", 8098)
+    assert cloud.LOCAL_PORT != 8099            # 8099 ist die Oberfläche von Haglo Assist
+
+
+def test_nginx_strips_forward_headers():
+    conf = cloud.nginx_config(cloud.local_target({"port": 80}), tmp=Path("/tmp/x"))
+    assert "proxy_pass http://homeassistant:80;" in conf and "listen 127.0.0.1:8098;" in conf
+    for h in ("X-Forwarded-For", "X-Real-IP", "Forwarded"):
+        assert f'proxy_set_header {h} "";' in conf
+
+
+def test_install_integration_with_brand(tmp_path):
+    hub = {"hub_id": "h" * 32, "secret": "s"}
+    assert cloud.install_integration("https://api.haglotech.com", hub, ha_config=tmp_path) is True
+    dest = tmp_path / "custom_components" / "haglo_cloud"
+    assert (dest / "brand" / "icon.png").exists() and (dest / "backup.py").exists()
+    assert json.loads((dest / "connection.json").read_text())["hub_id"] == "h" * 32
+    assert cloud.install_integration("https://api.haglotech.com", hub, ha_config=tmp_path) is False
+
+
+class FakeBackend:
+    def __init__(self, allowed):
+        self.allowed, self.calls = allowed, []
+
+    async def __call__(self, method, path, body=None):
+        self.calls.append(path)
+        if path == "/v1/remote/status":
+            return {"remote": {"available": True, "allowed": self.allowed, "enabled": False, "url": None}}
+        if path == "/v1/backup/status":
+            return {"backup": {"available": True, "allowed": self.allowed}}
+        raise AssertionError(path)
+
+
+def test_remote_not_started_without_pro(tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud, "STATE_FILE", tmp_path / "cloud.json")
+    be = FakeBackend(False)
+
+    async def sup(*a, **k):
+        return {}
+    c = cloud.Cloud(be, sup, lambda: {"hub_id": "h", "secret": "s"}, lambda: "https://api")
+    info = asyncio.run(c.remote_set(True))
+    assert info["allowed"] is False and not info["connected"] and "/v1/remote/enable" not in be.calls
+    assert "Assist PRO" in c.note
+
+
+def test_backup_setup_only_with_pro(tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud, "HA_CONFIG", tmp_path)
+
+    async def sup(*a, **k):
+        return {"type": "create_entry"}
+    c = cloud.Cloud(FakeBackend(False), sup, lambda: {"hub_id": "h", "secret": "s"}, lambda: "https://api")
+    assert asyncio.run(c.backup_setup()) == "gesperrt" and not (tmp_path / "custom_components").exists()
+    c.backend = FakeBackend(True)
+    assert asyncio.run(c.backup_setup()) == "neustart"         # neu installiert → Neustart nötig
+    assert asyncio.run(c.backup_setup()) == "bereit"           # danach Eintrag angelegt

@@ -29,6 +29,7 @@ warnings.filterwarnings("ignore", message="Changing state of started or joined a
 
 import fachwissen as fw
 import backend_vertrag as vertrag
+import cloud
 import local_ai
 import voice
 
@@ -4443,6 +4444,129 @@ async def portal(request):
 
 
 
+# ---------------------------------------------------------------- Assist PRO: Fernzugriff, Backup, Übersicht
+async def supervisor_call(session, method: str, path: str, body=None) -> dict:
+    """Supervisor-/Core-Aufruf. Die Core-API antwortet teils mit Listen → {"result": [...]}."""
+    async with session.request(method, f"http://supervisor{path}", json=body, headers={"Authorization": f"Bearer {TOKEN}"},
+                               timeout=aiohttp.ClientTimeout(total=30)) as r:
+        try:
+            data = await r.json(content_type=None)
+        except Exception:
+            data = {}
+        if r.status >= 400:
+            raise RuntimeError(f"HTTP {r.status}")
+    if isinstance(data, dict):
+        return data.get("data", data) if "data" in data else data
+    return {"result": data}
+
+
+def make_cloud(app) -> cloud.Cloud:
+    s = app["session"]
+    return cloud.Cloud(backend=lambda m, p, b=None: backend(s, m, p, b),
+                       supervisor=lambda m, p, b=None: supervisor_call(s, m, p, b),
+                       hub=load_hub, api=backend_url)
+
+
+def backup_row(b: dict) -> dict:
+    agents = b.get("agents") or {}
+    return {"id": b.get("backup_id"), "name": b.get("name"), "date": b.get("date"),
+            "size": max([a.get("size") or 0 for a in agents.values()] or [0]),
+            "cloud": cloud.AGENT_ID in agents, "local": any(k != cloud.AGENT_ID for k in agents),
+            "protected": any(a.get("protected") for a in agents.values()),
+            "automatic": bool(b.get("with_automatic_settings"))}
+
+
+async def backups_info(ha) -> dict:
+    info = await ha.call("backup/info") or {}
+    agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
+    rows = sorted((backup_row(b) for b in info.get("backups", [])), key=lambda r: r["date"] or "", reverse=True)
+    return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
+            "last": (info.get("last_action_event") or {}).get("state"), "backups": rows[:20], "count": len(rows)}
+
+
+@routes.get("/api/modules")
+async def modules(request):
+    """Alles für die Übersicht (eine Karte je Modul)."""
+    app, session = request.app, request.app["session"]
+    out = {"ok": True}
+    try:
+        st = (await backend(session, "GET", "/v1/status"))["status"]
+        out["plan"] = trial_info(st)
+    except BackendError:
+        out["plan"] = trial_info(None)
+    out["remote"] = await app["cloud"].remote_info()
+    out["update"] = await update_info(session)
+    out["voice"] = app["voice"].info() if app.get("voice") else {}
+    try:
+        async with HAClient(session) as ha:
+            out["backup"] = await backups_info(ha)
+            issues = (await ha.call("repairs/list_issues") or {}).get("issues", [])
+            out["repairs"] = {"open": len([i for i in issues if not i.get("ignored")])}
+            core = await ha.call("get_config") or {}
+            out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
+    except Exception as e:
+        out.setdefault("backup", {"error": str(e)})
+        out.setdefault("repairs", {"open": None})
+    out["backup"]["restart"] = app["cloud"].backup_restart
+    try:
+        out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status"))["backup"]
+    except BackendError as e:
+        out["backup"]["plan"] = {"available": False, "allowed": False, "error": str(e)}
+    out["version"] = ADDON_VERSION
+    return web.json_response(out)
+
+
+@routes.post("/api/remote")
+async def remote_set(request):
+    body = await request.json()
+    try:
+        return web.json_response({"ok": True, "remote": await request.app["cloud"].remote_set(bool(body.get("on")))})
+    except BackendError as e:
+        return backend_failure(e)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+@routes.post("/api/backup/now")
+async def backup_now(request):
+    """Vollständiges Backup wie das automatische von Home Assistant: lokal und – falls eingerichtet – in der Haglo Cloud.
+    Verschlüsselt mit dem Schlüssel aus den Backup-Einstellungen von Home Assistant."""
+    try:
+        async with HAClient(request.app["session"]) as ha:
+            agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
+            cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
+            ids = [a for a in agents if a == cloud.AGENT_ID or a.endswith(".local")]
+            r = await ha.call("backup/generate", agent_ids=ids, include_homeassistant=True, include_database=True,
+                              include_all_addons=True, include_folders=["media", "share", "ssl"],
+                              name=f"Haglo {time.strftime('%d.%m.%Y %H:%M')}",
+                              **({"password": cfg["password"]} if cfg.get("password") else {}))
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True, "job": (r or {}).get("backup_job_id"), "agents": ids})
+
+
+@routes.post("/api/backup/restore")
+async def backup_restore(request):
+    """Stellt Home Assistant (Einstellungen + Datenbank) aus einem Backup wieder her. Nur nach Bestätigung in der Oberfläche
+    ({confirm: "wiederherstellen"}); Home Assistant startet dabei neu."""
+    body = await request.json()
+    if body.get("confirm") != "wiederherstellen" or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(body.get("id") or "")):
+        return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    try:
+        async with HAClient(request.app["session"]) as ha:
+            cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
+            info = await ha.call("backup/details", backup_id=body["id"]) or {}
+            agents = list(((info.get("backup") or {}).get("agents") or {}).keys())
+            agent = next((a for a in agents if a.endswith(".local")), agents[0] if agents else cloud.AGENT_ID)
+            await ha.call("backup/restore", backup_id=body["id"], agent_id=agent, restore_homeassistant=True,
+                          restore_database=True, **({"password": cfg["password"]} if cfg.get("password") else {}))
+    except Exception as e:
+        if HA_RESTARTING in str(e):
+            return web.json_response({"ok": True, "restarting": True})
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True, "restarting": True})
+
+
 # ---------------------------------------------------------------- Sprachsteuerung (Alexa & Co. über Matter)
 @routes.get("/api/voice")
 async def voice_status(request):
@@ -4928,6 +5052,8 @@ async def on_startup(app):
     asyncio.create_task(install_mangfall(app))
     asyncio.create_task(area_map(app))          # Raumliste vorab laden – der erste Befehl ist dann schon schnell
     app["voice"] = voice.Voice(app["session"])
+    app["cloud"] = make_cloud(app)
+    app["cloud"].start()
     if FEATURES["voice"]:
         try:
             await app["voice"].start_proxy()
@@ -4951,6 +5077,8 @@ async def on_startup(app):
 
 
 async def on_cleanup(app):
+    if app.get("cloud"):
+        await app["cloud"].stop()
     if app.get("later_task"):
         app["later_task"].cancel()
     if app.get("local"):
