@@ -93,3 +93,50 @@ def test_voice_merkt_sich_die_gekoppelten_apps(tmp_path, monkeypatch):
     assert v.paired and voice.paired_apps() == ["Apple Home"]
     v._line("Commissioned fabric index 3 added …: { rootVendorId: 4631 }")
     assert voice.paired_apps() == ["Apple Home", "Alexa"]
+
+
+class FakeHA:
+    def __init__(self, external):
+        self.external, self.calls = external, []
+
+    async def __call__(self, typ, **data):
+        self.calls.append((typ, data))
+        if typ == "get_config":
+            return {"external_url": self.external}
+        if typ == "config/core/update":
+            self.external = data["external_url"]
+            return None
+        raise AssertionError(typ)
+
+
+def _cloud_with(ha, tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud, "STATE_FILE", tmp_path / "cloud.json")
+
+    async def sup(*a, **k):
+        return {}
+    return cloud.Cloud(FakeBackend(True), sup, lambda: {"hub_id": "h", "secret": "s"}, lambda: "https://api", ha=ha)
+
+
+def test_external_url_set_and_restored(tmp_path, monkeypatch):
+    ha = FakeHA("https://alt.example.de")
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    url = "https://ab3cd4ef5g.home.haglotech.com"
+    assert asyncio.run(c.set_external_url(url)) is True and ha.external == url
+    assert asyncio.run(c.set_external_url(url)) is True         # zweites Mal: nichts doppelt
+    assert asyncio.run(c.restore_external_url()) is True and ha.external == "https://alt.example.de"
+    assert "external_set" not in cloud.load_state()
+
+
+def test_external_url_not_overwritten_if_user_changed_it(tmp_path, monkeypatch):
+    ha = FakeHA(None)
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    asyncio.run(c.set_external_url("https://x.home.haglotech.com"))
+    ha.external = "https://eigene.de"                            # Nutzer hat selbst etwas eingetragen
+    asyncio.run(c.restore_external_url())
+    assert ha.external == "https://eigene.de"
+
+
+def test_external_url_skips_test_address(tmp_path, monkeypatch):
+    ha = FakeHA(None)
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    assert asyncio.run(c.set_external_url("http://ab.localhost:18080")) is False and ha.calls == []

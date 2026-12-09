@@ -4485,7 +4485,13 @@ def make_cloud(app) -> cloud.Cloud:
     s = app["session"]
     return cloud.Cloud(backend=lambda m, p, b=None: backend(s, m, p, b, base=cloud_url()),
                        supervisor=lambda m, p, b=None: supervisor_call(s, m, p, b),
-                       hub=load_hub, api=cloud_url)
+                       hub=load_hub, api=cloud_url, ha=lambda t, **d: ha_once(s, t, **d))
+
+
+async def ha_once(session, msg_type: str, **payload):
+    """Ein einzelner Aufruf der HA-WebSocket-API (eigene Verbindung, für seltene Aufrufe wie external_url)."""
+    async with HAClient(session) as ha:
+        return await ha.call(msg_type, **payload)
 
 
 def backup_row(b: dict) -> dict:
