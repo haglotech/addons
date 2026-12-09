@@ -338,6 +338,9 @@ class Cloud:
                 self.note = "Der Fernzugriff ist in Assist PRO enthalten."
             elif load_state().get("remote_on") and not running and r.get("allowed"):
                 await self._start()
+        # Plan oder Server gewechselt: Backup-Integration sofort auf den aktuellen Stand bringen
+        # (connection.json zeigt sonst bis zu 30 Min. auf den alten Server)
+        print(f"[Backup] {await self.backup_setup()}", flush=True)
 
     # ---- Hintergrund
     async def run(self, every: int = 300):
