@@ -587,6 +587,7 @@
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin-top:8px;overflow:hidden}
 .bprog .bar i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .6s}
 .bmenu .del{color:#dc2626}
+.ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
 </style>
 </head>
 <body>
@@ -2049,8 +2050,8 @@ function ovModel(d) {
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
   else if (bp.allowed && b.agent && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede nächtliche Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
-  const bg = backupProgress(b); if (bg && bg.busy) bs = bg.text;
-  mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, pro: bp.available && !bp.allowed });
+  const bg = backupProgress(b); if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
+  mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed });
   // Sprache
   const apps = v.apps || [];
   const vs = !v.enabled ? "Aus · Alexa, Google, Apple" : v.paired ? (apps.length ? apps.join(", ") : "Gekoppelt") + (v.count != null ? ` · ${v.count} Geräte` : "") : "An · noch nicht gekoppelt";
@@ -2085,7 +2086,7 @@ function renderOverview(d) {
     `<div class="todo${t.warn ? " warn" : ""}"><div class="ti">${t.warn ? "!" : t.tip ? "💡" : "↑"}</div><div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
      <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Erledigt</button>` : ""}</div></div>`).join("") : "";
   $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
-    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + proBadge : ""}<span class="ms">${x.plain ? "" : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + proBadge : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen) openMod(ovOpen, true);
 }
@@ -2102,9 +2103,9 @@ function backupProgress(b) {
     if (q && q.id === p.backup_id && p.ts > q.ts && p.done > q.done) { const r = (p.done - q.done) / (p.ts - q.ts); bkRate.v = bkRate.v ? bkRate.v * 0.7 + r * 0.3 : r; }
     if (!q || q.ts !== p.ts) bkRate.last = { id: p.backup_id, ts: p.ts, done: p.done };
     let eta = "";
-    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · noch 1 Min." : ` · noch ${Math.round(sec / 60)} Min.`; }
-    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
-  if (p && p.state === "check") return { busy: true, pct: 100, text: "Hochgeladen · wird geprüft" };
+    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · 1 Min." : ` · ${Math.round(sec / 60)} Min.`; }
+    return { busy: true, pct: pc, eta, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
+  if (p && p.state === "check") return { busy: true, pct: 100, short: "Cloud · wird geprüft", text: "Hochgeladen · wird geprüft" };
   if (b.busy) return { busy: true, pct: null, text: BK_STAGE[b.stage] || "Sicherung wird erstellt" };
   if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
   if (p && p.state === "error") return { busy: false, pct: null, err: true, text: "Hochladen fehlgeschlagen – nächster Versuch bei der nächsten Sicherung" };
