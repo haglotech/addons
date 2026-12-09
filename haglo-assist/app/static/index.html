@@ -2076,7 +2076,7 @@ function ovModel(d) {
   if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
   else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
   else {
-    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? `Cloud ${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}` : `${b.count || rows.length} auf dem Hub`);
+    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}` : `${b.count || rows.length} auf dem Hub`);
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
