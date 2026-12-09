@@ -2071,6 +2071,7 @@ function modDetail(id, d) {
     else { rb = `<div class="st">${r.connected ? '<span class="badge on">Verbunden</span>' : '<span class="badge warn">Verbinde …</span>'}</div>
         ${r.url ? `<a class="url" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url.replace(/^https?:\/\//, ""))}</a>` : ""}
         ${r.ha_url ? '<div class="st">✓ In Home Assistant als „Adresse im Internet“ eingetragen. Wer die Home-Assistant-App neu einrichtet, bekommt sie automatisch.</div><div class="st">App schon verbunden? Einmal „Adresse kopieren“ und in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>'
+          : r.own_url ? `<div class="st">Du hast in Home Assistant schon eine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) – die lasse ich so. Willst du unterwegs diese hier nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>`
           : '<div class="st">Sobald die feste Adresse steht, trage ich sie selbst in Home Assistant ein. Bis dahin in der App: Einstellungen → Begleit-App → Server → „Adresse im Internet“ → diese Adresse einfügen.</div>'}
         <div class="st">Tipp: Zwei-Faktor-Anmeldung einschalten (Profil → Sicherheit).</div>`;
       ra = (r.url ? '<button class="primary" data-act="copy-url">Adresse kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }

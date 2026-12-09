@@ -170,7 +170,8 @@ class Cloud:
         st = load_state()
         url = self.url or r.get("url") or ""
         return {**r, "on": bool(st.get("remote_on")), "connected": self.connected(),
-                "url": url, "note": self.note, "ha_url": bool(url) and st.get("external_set") == url}
+                "url": url, "note": self.note, "ha_url": bool(url) and st.get("external_set") == url,
+                "own_url": st.get("external_own") or ""}
 
     async def remote_set(self, on: bool) -> dict:
         save_state({**load_state(), "remote_on": bool(on)})
@@ -216,16 +217,20 @@ class Cloud:
     # ---- Adresse im Internet in Home Assistant eintragen (Begleit-App erkennt sie beim Einrichten)
     async def set_external_url(self, url: str) -> bool:
         """Trägt die Fernzugriffs-Adresse als external_url in Home Assistant ein und merkt sich den alten Wert.
-        Nur echte https-Adressen – die Test-Adresse (localhost) würde Links aufs Handy kaputt machen."""
-        if not self.ha or not url.startswith("https://"):
+        Nur echte https-Adressen – die Test-Adresse (localhost) würde Links aufs Handy kaputt machen.
+        Eine eigene Adresse des Kunden (z. B. eigene Domain) wird nie überschrieben."""
+        host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+        if not self.ha or not url.startswith("https://") or host == "localhost" or host.endswith(".localhost"):
             return False
         st = load_state()
         if st.get("external_set") == url:
             return True
         try:
             cur = (await self.ha("get_config") or {}).get("external_url")
-            if cur != url and "external_prev" not in st:
-                st["external_prev"] = cur
+            if cur and cur != url and cur != st.get("external_set"):
+                st["external_own"] = cur            # eigene Adresse: bleibt, die Karte sagt es
+                save_state(st)
+                return False
             await self.ha("config/core/update", external_url=url)
         except Exception as e:
             print(f"[Fernzugriff] Adresse nicht in Home Assistant eingetragen: {e}", flush=True)
@@ -243,11 +248,11 @@ class Cloud:
         try:
             cur = (await self.ha("get_config") or {}).get("external_url")
             if cur == ours:
-                await self.ha("config/core/update", external_url=st.get("external_prev"))
+                await self.ha("config/core/update", external_url=None)
         except Exception as e:
             print(f"[Fernzugriff] alte Adresse nicht zurückgesetzt: {e}", flush=True)
             return False
-        st.pop("external_set", None); st.pop("external_prev", None)
+        st.pop("external_set", None)
         save_state(st)
         return True
 

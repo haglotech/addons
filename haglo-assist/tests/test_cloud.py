@@ -117,13 +117,13 @@ def _cloud_with(ha, tmp_path, monkeypatch):
     return cloud.Cloud(FakeBackend(True), sup, lambda: {"hub_id": "h", "secret": "s"}, lambda: "https://api", ha=ha)
 
 
-def test_external_url_set_and_restored(tmp_path, monkeypatch):
-    ha = FakeHA("https://alt.example.de")
+def test_external_url_set_and_cleared(tmp_path, monkeypatch):
+    ha = FakeHA(None)
     c = _cloud_with(ha, tmp_path, monkeypatch)
     url = "https://ab3cd4ef5g.home.haglotech.com"
     assert asyncio.run(c.set_external_url(url)) is True and ha.external == url
     assert asyncio.run(c.set_external_url(url)) is True         # zweites Mal: nichts doppelt
-    assert asyncio.run(c.restore_external_url()) is True and ha.external == "https://alt.example.de"
+    assert asyncio.run(c.restore_external_url()) is True and ha.external is None
     assert "external_set" not in cloud.load_state()
 
 
@@ -140,3 +140,16 @@ def test_external_url_skips_test_address(tmp_path, monkeypatch):
     ha = FakeHA(None)
     c = _cloud_with(ha, tmp_path, monkeypatch)
     assert asyncio.run(c.set_external_url("http://ab.localhost:18080")) is False and ha.calls == []
+
+
+def test_external_url_keeps_own_domain(tmp_path, monkeypatch):
+    ha = FakeHA("https://home.example.de")
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    assert asyncio.run(c.set_external_url("https://x.home.haglotech.com")) is False
+    assert ha.external == "https://home.example.de" and cloud.load_state()["external_own"] == "https://home.example.de"
+
+
+def test_external_url_skips_https_localhost(tmp_path, monkeypatch):
+    ha = FakeHA(None)
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    assert asyncio.run(c.set_external_url("https://ab.localhost:18080")) is False and ha.calls == []
