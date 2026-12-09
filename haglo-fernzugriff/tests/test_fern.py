@@ -91,3 +91,9 @@ def test_integration_is_valid_python():
         ast.parse(f.read_text())
     m = __import__("json").loads((SRC / "manifest.json").read_text())
     assert m["domain"] == "haglo_cloud" and "backup" in m["dependencies"] and m["version"]
+
+
+def test_supervisor_accepts_list_answers(monkeypatch):
+    # Core-API (z. B. services/persistent_notification/create) antwortet mit einer Liste – Fund am Hub 09.12.2026
+    monkeypatch.setattr(fern, "http", lambda *a, **k: (200, []))
+    assert fern.supervisor("POST", "/core/api/services/x/y", {}) == {"result": []}

@@ -205,7 +205,7 @@ def supervisor(method: str, path: str, body=None) -> dict:
     status, data = http(method, SUPERVISOR + path, body, {"Authorization": f"Bearer {token}"}, timeout=15)
     if status != 200:
         raise RuntimeError(f"Supervisor {path}: {status}")
-    return data.get("data", data)
+    return data.get("data", data) if isinstance(data, dict) else {"result": data}   # Core-API liefert teils Listen
 
 
 def read_hardware() -> dict:
