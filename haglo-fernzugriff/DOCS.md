@@ -12,7 +12,7 @@ Die Server stehen in Deutschland. Angemeldet wirst du wie zu Hause mit deinem Ho
 2. App starten. Die Adresse erscheint als Hinweis in Home Assistant und im Protokoll.
 3. In der Home-Assistant-App am Handy die Adresse als „Externe URL“ eintragen.
 
-Enthalten in Haglo Assist Pro. Auf Haglo-Geräten zählt das Abo von Haglo Assist auf demselben Gerät.
+Enthalten in **Assist PRO** (6,99 € im Monat). Auf Haglo-Geräten zählt das Abo von Haglo Assist auf demselben Gerät.
 
 ## Was übertragen wird
 

@@ -269,7 +269,7 @@ def connect_once(be: Backend) -> int:
         log("Der Fernzugriff ist noch nicht freigeschaltet. Neuer Versuch in 6 Stunden.")
         return 6 * 3600
     if not remote["allowed"]:
-        log("Der Fernzugriff ist in Haglo Assist Pro enthalten. Neuer Versuch in 1 Stunde.")
+        log("Der Fernzugriff ist in Assist PRO enthalten. Neuer Versuch in 1 Stunde.")
         return 3600
     d = be.call("POST", "/v1/remote/enable")
     try:
