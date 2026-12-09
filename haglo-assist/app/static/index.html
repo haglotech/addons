@@ -1659,7 +1659,7 @@ function vPair(r) {
     return;
   }
   box.dataset.p = "";
-  else if (r.manual) {
+  if (r.manual) {
     if (box.dataset.k === r.manual + r.qr) return;   // alle 4 s neu geladen: nicht neu zeichnen (offene Details bleiben offen)
     box.dataset.k = r.manual + r.qr;
     box.innerHTML = `<b>Jetzt in der Alexa-App koppeln</b>
