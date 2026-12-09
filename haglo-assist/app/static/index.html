@@ -657,7 +657,7 @@
 
   <div class="composer">
     <div class="ovchips" id="ovChips">
-        <button type="button" data-ask="Prüfe mein System und repariere, was nicht passt">System prüfen</button>
+        <button type="button" data-ask="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">System prüfen</button>
         <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">Strom sparen</button>
         <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">Dashboard bauen</button>
         <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">Ideen für Automationen</button>
@@ -2091,7 +2091,7 @@ function ovModel(d) {
   pills.push(u ? ["w", "Update verfügbar"] : ["", "Alles aktuell"]);
   // Reparaturen
   mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} offene ${nRep === 1 ? "Meldung" : "Meldungen"}` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
-  if (nRep) todos.push({ warn: true, title: `${nRep} ${nRep === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System und repariere, was nicht passt", btn: "Prüfen lassen" });
+  if (nRep) todos.push({ warn: true, title: `${nRep} ${nRep === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Prüfen lassen" });
   // Plan
   const pro = r.allowed || bp.allowed;
   mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: pro ? "KI, Fernzugriff, Backup" : "Fernzugriff & Backup mit PRO", dot: "" , plain: true });
@@ -2211,7 +2211,7 @@ function modDetail(id, d) {
     const n = (d.repairs || {}).open;
     return card("repair", "repair", "Reparaturen", n ? `<span class="badge warn">${n}</span>` : "",
       `<div class="st">${n == null ? "Nicht lesbar." : n ? `${n} offene ${n === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen. Ich kann trotzdem nachsehen, ob etwas nicht rund läuft."}</div>`,
-      `<button class="primary" data-act="ask" data-w="Prüfe mein System und repariere, was nicht passt">Prüfen lassen</button>`);
+      `<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Prüfen lassen</button>`);
   }
   return "";
 }
