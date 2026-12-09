@@ -585,7 +585,7 @@
 .bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
 .bprog.err{color:#b45309}
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin-top:8px;overflow:hidden}
-.bprog .bar i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .6s}
+.bprog .bar i{display:block;height:100%;background:#fff;transition:width .6s}
 .bmenu .del{color:#dc2626}
 .ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
 </style>
@@ -2113,7 +2113,8 @@ function backupProgress(b) {
 }
 function progressHtml(g) {
   if (!g) return "";
-  return `<div class="bprog${g.err ? " err" : ""}">${g.busy && g.pct == null ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}</div>`;
+  return `<div class="bprog${g.err ? " err" : ""}">${g.busy ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}`
+    + (g.busy && g.pct != null ? `<div class="bar"><i style="width:${g.pct}%"></i></div>` : "") + "</div>";
 }
 
 function modDetail(id, d) {
