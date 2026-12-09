@@ -1768,7 +1768,7 @@ function renderOverview(d) {
       <div class="st">Trage die Adresse in der Home-Assistant-App als „Externe URL“ ein. Tipp: Zwei-Faktor-Anmeldung einschalten.</div>`;
     ra = (r.url ? '<button class="btn2" data-act="copy-url">Adresse kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
   if (r.note) rb += `<div class="st">${esc(r.note)}</div>`;
-  out.push(card("remote", "remote", "Fernzugriff", proBadge, rb, ra));
+  out.push(card("remote", "remote", "Fernzugriff", r.allowed ? "" : proBadge, rb, ra));
   // Backups
   let bb = "", ba = "";
   const rows = b.backups || [];
@@ -1784,7 +1784,7 @@ function renderOverview(d) {
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Assist PRO</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
   }
-  out.push(card("backup", "backup", "Backups", bp.allowed ? proBadge : "", bb, ba));
+  out.push(card("backup", "backup", "Backups", bp.available && !bp.allowed ? proBadge : "", bb, ba));
   // Sprache
   out.push(card("voice", "voice", "Sprachsteuerung", "",
     `<div class="st">${v.enabled ? '<span class="badge on">An</span> ' + (v.count != null ? v.count + " Geräte freigegeben" : "") : '<span class="badge">Aus</span> Alexa, Google und Apple – lokal über Matter.'}</div>`,
