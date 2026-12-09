@@ -158,11 +158,12 @@ def test_external_url_skips_https_localhost(tmp_path, monkeypatch):
 def test_voice_clears_stale_lock(tmp_path, monkeypatch):
     import voice
     monkeypatch.setattr(voice, "VOICE_DIR", tmp_path)
-    (tmp_path / "matterstorage").mkdir()
-    lock = tmp_path / "matterstorage" / "storage.lock"
-    lock.write_text("1")                      # PID 1 ist kein Matterbridge
-    other = tmp_path / "matterstorage" / "keys.json"
-    other.write_text("{}")
+    d = tmp_path / "matterstorage"
+    d.mkdir()
+    (d / "matter.lock").write_text("")
+    (d / "matter.pid").write_text("1 abcdef0123456789")   # PID 1 ist kein Matterbridge
+    (d / "keys.json").write_text("{}")
     v = voice.Voice.__new__(voice.Voice)
     v.proc = None
-    assert v.clear_stale_locks() == 1 and not lock.exists() and other.exists()
+    assert v.clear_stale_locks() == 1
+    assert not (d / "matter.lock").exists() and not (d / "matter.pid").exists() and (d / "keys.json").exists()

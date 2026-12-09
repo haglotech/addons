@@ -206,35 +206,34 @@ class Voice:
             self.paired = False
 
     def clear_stale_locks(self) -> int:
-        """matter.js sperrt seinen Speicher mit einer Lock-Datei, in der die PID steht. Nach einem Neustart
-        des Add-ons (neuer Container) gehört diese PID oft einem ganz anderen Prozess – dann startet
-        Matterbridge nie wieder („Storage is locked by another process“). Verwaiste Sperren löschen,
-        einen übrig gebliebenen Matterbridge-Prozess beenden."""
+        """matter.js sperrt seinen Speicher mit matter.lock + matter.pid („<pid> <token>“). Nach einem Neustart
+        des Add-ons (neuer Container) gehört die PID oft einem ganz anderen Prozess – dann startet Matterbridge
+        nie wieder („Storage is locked by another process“). Verwaiste Sperren löschen; ein übrig gebliebener
+        fremder Matterbridge-Prozess wird beendet."""
         n = 0
         own = self.proc.pid if self.proc and self.proc.returncode is None else None
-        for f in list(VOICE_DIR.rglob("*lock*")) if VOICE_DIR.exists() else []:
-            if not f.is_file() or f.stat().st_size > 64:
+        for pidf in list(VOICE_DIR.rglob("matter.pid")) if VOICE_DIR.exists() else []:
+            first = (pidf.read_text(errors="ignore").split() or [""])[0]
+            pid = int(first) if first.isdigit() else None
+            if pid and pid == own:
                 continue
-            txt = f.read_text(errors="ignore").strip()
-            pid = int(txt) if txt.isdigit() else None
-            if not pid or pid == own:
-                continue
-            if pid:
+            if pid and pid != os.getpid():
                 try:
                     cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
                 except OSError:
                     cmd = ""
-                if "matterbridge" in cmd and pid != os.getpid():
+                if "matterbridge" in cmd:
                     try:
                         os.kill(pid, 15)
                     except OSError:
                         pass
-            try:
-                f.unlink()
-                n += 1
-                print(f"[Sprache] verwaiste Sperre entfernt: {f.name} (PID {pid})", flush=True)
-            except OSError:
-                pass
+            for f in (pidf.with_name("matter.lock"), pidf):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            n += 1
+            print(f"[Sprache] verwaiste Speichersperre entfernt ({pidf.parent.name}, PID {pid})", flush=True)
         return n
 
     async def _run(self):
