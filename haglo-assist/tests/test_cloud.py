@@ -153,3 +153,16 @@ def test_external_url_skips_https_localhost(tmp_path, monkeypatch):
     ha = FakeHA(None)
     c = _cloud_with(ha, tmp_path, monkeypatch)
     assert asyncio.run(c.set_external_url("https://ab.localhost:18080")) is False and ha.calls == []
+
+
+def test_voice_clears_stale_lock(tmp_path, monkeypatch):
+    import voice
+    monkeypatch.setattr(voice, "VOICE_DIR", tmp_path)
+    (tmp_path / "matterstorage").mkdir()
+    lock = tmp_path / "matterstorage" / "storage.lock"
+    lock.write_text("1")                      # PID 1 ist kein Matterbridge
+    other = tmp_path / "matterstorage" / "keys.json"
+    other.write_text("{}")
+    v = voice.Voice.__new__(voice.Voice)
+    v.proc = None
+    assert v.clear_stale_locks() == 1 and not lock.exists() and other.exists()

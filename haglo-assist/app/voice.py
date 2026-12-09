@@ -205,12 +205,45 @@ class Voice:
         if "fully decommissioned" in line or "is not commissioned" in line:
             self.paired = False
 
+    def clear_stale_locks(self) -> int:
+        """matter.js sperrt seinen Speicher mit einer Lock-Datei, in der die PID steht. Nach einem Neustart
+        des Add-ons (neuer Container) gehört diese PID oft einem ganz anderen Prozess – dann startet
+        Matterbridge nie wieder („Storage is locked by another process“). Verwaiste Sperren löschen,
+        einen übrig gebliebenen Matterbridge-Prozess beenden."""
+        n = 0
+        own = self.proc.pid if self.proc and self.proc.returncode is None else None
+        for f in list(VOICE_DIR.rglob("*lock*")) if VOICE_DIR.exists() else []:
+            if not f.is_file() or f.stat().st_size > 64:
+                continue
+            txt = f.read_text(errors="ignore").strip()
+            pid = int(txt) if txt.isdigit() else None
+            if not pid or pid == own:
+                continue
+            if pid:
+                try:
+                    cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+                except OSError:
+                    cmd = ""
+                if "matterbridge" in cmd and pid != os.getpid():
+                    try:
+                        os.kill(pid, 15)
+                    except OSError:
+                        pass
+            try:
+                f.unlink()
+                n += 1
+                print(f"[Sprache] verwaiste Sperre entfernt: {f.name} (PID {pid})", flush=True)
+            except OSError:
+                pass
+        return n
+
     async def _run(self):
         delay = 5
         while load_state().get("enabled"):
             try:
                 await self.ensure_plugin()
                 self.write_config()
+                self.clear_stale_locks()
                 self.proc = await asyncio.create_subprocess_exec(
                     "matterbridge", "--bridge", "--homedir", str(VOICE_DIR), "--frontend", str(FRONTEND_PORT), "--port", str(MATTER_PORT),
                     "--bind", "127.0.0.1", "--novirtual", "--no-ansi",
