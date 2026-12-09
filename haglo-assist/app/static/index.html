@@ -1254,7 +1254,7 @@ async function toStripe(path, body) {
 }
 
 async function devSet(body) {
-  try { await api("api/dev", body); if (!trial.expired) { dismiss(); setInputs(true); } renderPlans(); }
+  try { await api("api/dev", body); if (!trial.expired) { dismiss(); setInputs(true); } renderPlans(); loadOverview(); }
   catch (e) { alert(e.message); }
 }
 $("devPlan").addEventListener("change", () => devSet({ plan: $("devPlan").value || null }));

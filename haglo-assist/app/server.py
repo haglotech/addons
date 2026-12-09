@@ -4278,6 +4278,14 @@ async def dev_settings(request):
         data = await backend(request.app["session"], "POST", "/v1/dev/settings", body)
     except BackendError as e:
         return backend_failure(e)
+    if cloud_url() != backend_url():
+        # Testaufbau mit eigenem Cloud-Server: Plan dort mitschalten, damit Fernzugriff und Backup
+        # denselben Zustand zeigen (gesperrt bei Free/Lite, frei bei Pro/Max)
+        try:
+            await backend(request.app["session"], "POST", "/v1/dev/settings", body, base=cloud_url())
+        except BackendError as e:
+            print(f"[Dev] Plan am Cloud-Server nicht umgeschaltet: {e}", flush=True)
+        await request.app["cloud"].recheck()
     return web.json_response({"ok": True, "trial": trial_info(data["status"])})
 
 

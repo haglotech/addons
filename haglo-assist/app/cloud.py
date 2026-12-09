@@ -264,6 +264,22 @@ class Cloud:
             return "bereit"
         return "fehler"
 
+    async def recheck(self):
+        """Nach einem Planwechsel: Tunnel stoppen, wenn der Plan ihn nicht mehr enthält (der Wunsch
+        „an“ bleibt gemerkt), oder wieder starten, wenn er erlaubt ist."""
+        async with self.lock:
+            try:
+                r = (await self.backend("GET", "/v1/remote/status"))["remote"]
+            except Exception as e:
+                self.note = str(e)
+                return
+            running = bool(self.frpc and self.frpc.returncode is None)
+            if running and not (r.get("available") and r.get("allowed")):
+                await self._stop()
+                self.note = "Der Fernzugriff ist in Assist PRO enthalten."
+            elif load_state().get("remote_on") and not running and r.get("allowed"):
+                await self._start()
+
     # ---- Hintergrund
     async def run(self, every: int = 300):
         await asyncio.sleep(20)
