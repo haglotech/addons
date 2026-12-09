@@ -88,7 +88,7 @@
   .bub .undo:hover { color: var(--text); }
   .bub .gone { font-size: 13px; color: var(--muted); }
   .msg.was .bub { opacity: .6; }
-  .mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; margin-right: 6px; }
+  .mode { display: none !important; border: 1px solid var(--line); border-radius: 999px; padding: 2px; margin-right: 6px; }
   .mode button { border: 0; background: transparent; padding: 4px 11px; border-radius: 999px; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer; }
   .mode button.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
   .msg.tiny .bub { padding: 4px 12px; font-size: 13px; color: var(--muted); background: transparent; border: 1px dashed var(--line); box-shadow: none; }
@@ -527,7 +527,7 @@
   .mod:hover { border-color: var(--brand); }
   .mod .mi { width: 42px; height: 42px; border-radius: 12px; background: var(--surface); display: grid; place-items: center; flex: none; color: var(--brand); }
   .mod .mt { flex: 1; min-width: 0; } .mod .mt b { color: var(--heading); font-weight: 600; }
-  .mod .ms { display: block; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mod .ms { display: block; color: var(--muted); font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
   .mod .ms i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; vertical-align: 1px; }
   .mod .ms i.w { background: var(--warn); } .mod .ms i.o { background: var(--muted); opacity: .5; }
   .mod .chev { color: var(--muted); font-size: 22px; opacity: .6; }
@@ -588,6 +588,10 @@
 .bprog .bar i{display:block;height:100%;background:#fff;border-radius:3px;animation:none;transition:width .6s}
 .bmenu .del{color:#dc2626}
 .ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
+.week{margin:18px 2px 0;color:var(--muted);font-size:14px;text-align:center}
+.blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
+.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
+.bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
 </style>
 </head>
 <body>
@@ -614,6 +618,7 @@
       <div id="ovTodo"></div>
       <h2 class="ovh">Dein Haglo</h2>
       <div class="ovgrid" id="ovGrid"></div>
+      <div class="week" id="ovWeek"></div>
     </div>
   </section>
 
@@ -904,6 +909,7 @@ function setTrial(t) {
   } else {
     p.innerHTML = `${esc(t.plan_name)}${gift ? " inklusive" : ""} · ${used}`;
     if (pct >= 80) p.classList.add("warn");
+    else p.classList.add("hidden");        // Kontingent nur zeigen, wenn es knapp wird
   }
   if (!t.expired && wasExpired) { dismiss(); setInputs(true); }
   wasExpired = !!t.expired;
@@ -2010,7 +2016,7 @@ function backupLabel(x) {
   if (x.automatic || /^automatic backup/i.test(x.name || "")) return { kind: "Automatisch", title: "" };
   const m = /^(.+?) (v?\d[\w.\-]*)$/.exec(x.name || "");
   if (m && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
-  return { kind: "Von Hand", title: x.name || "" };
+  return { kind: "Von Hand", title: /^Haglo \d/.test(x.name || "") ? "" : x.name || "" };
 }
 function niceDay(d) {
   if (!d) return "";
@@ -2028,14 +2034,14 @@ function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
   const rows = b.backups || [], last = rows[0], lastCloud = rows.find((x) => x.cloud);
   const nRep = (d.repairs || {}).open;
-  const todos = [], pills = [], mods = [];
+  const todos = [], pills = [], mods = [], bg = backupProgress(b);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
   // Fernzugriff
   let rs, rd = "o";
   if (!r.available) rs = "Kommt bald";
   else if (!r.allowed) rs = "In Assist PRO enthalten";
   else if (!r.on) rs = "Aus";
-  else if (r.connected) { rs = "An · " + (r.url || "").replace(/^https?:\/\//, ""); rd = ""; pills.push(["", "Von unterwegs erreichbar"]); }
+  else if (r.connected) { rs = "Von unterwegs erreichbar"; rd = ""; pills.push(["", "Von unterwegs erreichbar"]); }
   else { rs = "Verbindet …"; rd = "w"; pills.push(["w", "Fernzugriff verbindet"]); }
   mods.push({ id: "remote", icon: "remote", title: "Fernzugriff", sub: rs, dot: rd, pro: r.available && !r.allowed });
   if (r.allowed && r.on && r.available && !r.connected && r.note) todos.push({ warn: true, title: "Fernzugriff verbindet nicht", text: r.note, act: "remote-on", btn: "Neu verbinden" });
@@ -2050,7 +2056,7 @@ function ovModel(d) {
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
   else if (bp.allowed && b.agent && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede nächtliche Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
-  const bg = backupProgress(b); if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
+  if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
   mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed });
   // Sprache
   const apps = v.apps || [];
@@ -2066,11 +2072,19 @@ function ovModel(d) {
   if (nRep) todos.push({ warn: true, title: `${nRep} ${nRep === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System und repariere, was nicht passt", btn: "Prüfen lassen" });
   // Plan
   const pro = r.allowed || bp.allowed;
-  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: pro ? "KI, Fernzugriff und Backup enthalten" : "Assist PRO: Fernzugriff, Backup, mehr KI", dot: "" , plain: true });
+  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: pro ? "KI, Fernzugriff, Backup" : "Fernzugriff & Backup mit PRO", dot: "" , plain: true });
   // Empfehlung, wenn sonst nichts offen ist
   if (!todos.length && r.on && r.connected && !localStorage.getItem("haglo.tip2fa")) todos.push({ tip: true, title: "Tipp: Zwei-Faktor-Anmeldung einschalten", text: "Dein Fernzugriff ist an. Mit 2FA kommt niemand nur mit deinem Passwort hinein.", href: "/profile/security", btn: "Einrichten", done: "tip2fa" });
   const warn = todos.filter((t) => t.warn).length;
-  return { todos, pills, mods, warn, last };
+  // Eine ehrliche Zeile statt Chips: was ist gesichert, und wo
+  let line = last ? `Zuletzt gesichert: ${niceDay(last.date)}.` : "Noch keine Sicherung.";
+  if (bg && bg.busy) line = bg.pct != null ? `Sicherung lädt in die Haglo Cloud (${bg.pct} %).` : "Sicherung läuft …";
+  else if (bp.allowed && b.agent) line = lastCloud ? `In der Haglo Cloud gesichert: ${niceDay(lastCloud.date)}.` : last ? `Lokal gesichert: ${niceDay(last.date)} · noch nicht in der Cloud.` : line;
+  // 6: Wochenbilanz
+  const wk = Date.now() - 7 * 864e5, recent = rows.filter((x) => x.date && new Date(x.date) > wk);
+  const nUpd = recent.filter((x) => backupLabel(x).kind === "Vor Update").length, nBak = recent.length - nUpd;
+  const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"}`;
+  return { todos, pills, mods, warn, last, line, week };
 }
 
 function renderOverview(d) {
@@ -2080,13 +2094,13 @@ function renderOverview(d) {
   $("ovHero").className = "hero" + (ok ? "" : " warn");
   $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
     <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
-    <p>${m.last ? `Zuletzt gesichert: ${esc(niceDay(m.last.date))}.` : "Noch keine Sicherung."}</p>
-    <div class="pills">${m.pills.map(([c, t]) => `<span><i class="${c}"></i>${esc(t)}</span>`).join("")}</div></div>`;
+    <p>${esc(m.line)}</p></div>`;
   $("ovTodo").innerHTML = m.todos.length ? `<h2 class="ovh">${m.warn ? `Braucht dich (${m.todos.length})` : "Empfehlung"}</h2>` + m.todos.slice(0, 3).map((t, i) =>
     `<div class="todo${t.warn ? " warn" : ""}"><div class="ti">${t.warn ? "!" : t.tip ? "💡" : "↑"}</div><div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
-     <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Erledigt</button>` : ""}</div></div>`).join("") : "";
+     <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
   $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
     <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + proBadge : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+  $("ovWeek").textContent = m.week;
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen) openMod(ovOpen, true);
 }
@@ -2128,29 +2142,33 @@ function modDetail(id, d) {
       ra = '<button class="primary" data-act="remote-on">Einschalten</button>'; }
     else { rb = `<div class="st">${r.connected ? '<span class="badge on">Verbunden</span>' : '<span class="badge warn">Verbinde …</span>'}</div>
         ${r.url ? `<a class="url" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url.replace(/^https?:\/\//, ""))}</a>` : ""}
-        ${r.ha_url ? '<div class="st">✓ In Home Assistant als „Adresse im Internet“ eingetragen. Wer die Home-Assistant-App neu einrichtet, bekommt sie automatisch.</div><div class="st">App schon verbunden? Einmal „Adresse kopieren“ und in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>'
+        ${r.ha_url ? '<div class="st">✓ In Home Assistant als „Adresse im Internet“ eingetragen. Wer die Home-Assistant-App neu einrichtet, bekommt sie automatisch.</div><div class="st">App schon verbunden? Einmal „Link kopieren“ und in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>'
           : r.own_url && !r.own_keep ? `<div class="ask-ext"><b>In Home Assistant ist schon eine eigene Adresse im Internet eingetragen:</b><br>${esc(r.own_url.replace(/^https?:\/\//, ""))}<br>Soll stattdessen die Haglo-Adresse eingetragen werden? Dann nutzt die Home-Assistant-App sie unterwegs automatisch. Schaltest du den Fernzugriff später aus, kommt deine Adresse zurück.
               <div class="row"><button class="primary" data-act="ext-replace">Haglo-Adresse eintragen</button><button class="btn2" data-act="ext-keep">Meine behalten</button></div></div>`
           : r.own_url ? `<div class="st">Deine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) bleibt eingetragen. Willst du unterwegs die Haglo-Adresse nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen. </div><div class="row"><button class="btn2" data-act="ext-replace">Doch Haglo-Adresse eintragen</button></div>`
           : '<div class="st">Sobald die feste Adresse steht, trage ich sie selbst in Home Assistant ein. Bis dahin in der App: Einstellungen → Begleit-App → Server → „Adresse im Internet“ → diese Adresse einfügen.</div>'}
         <div class="st">Tipp: Zwei-Faktor-Anmeldung einschalten (Profil → Sicherheit).</div>`;
-      ra = (r.url ? '<button class="primary" data-act="copy-url">Adresse kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
+      ra = (r.url ? '<button class="primary" data-act="copy-url">Link kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
     if (r.note) rb += `<div class="st">${esc(r.note)}</div>`;
     return card("remote", "remote", "Fernzugriff", r.available && !r.allowed ? proBadge : "", rb, ra);
   }
   if (id === "backup") {
-    const rows = b.backups || [], lastCloud = rows.find((x) => x.cloud);
+    const rows = b.backups || [], lastCloud = rows.find((x) => x.cloud), busyNow = !!(backupProgress(b) || {}).busy;
     let bb = "";
     if (b.error) bb = `<div class="st">${esc(b.error)}</div>`;
     else {
-      if (bp.allowed && b.agent) bb += `<div class="st"><span class="badge on">Haglo Cloud aktiv</span> ${lastCloud ? "Zuletzt dort gesichert: <b>" + esc(niceDay(lastCloud.date)) + "</b>" : "Noch keine Sicherung in der Haglo Cloud."}</div>`
-        + (bp.max_total_bytes ? `<div class="st">Platz: ${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)} · bis zu ${bp.keep} ${bp.keep === 1 ? "Stand" : "Stände"}</div>` : "");
+      if (busyNow) { /* während der Sicherung nur der Fortschritt */ }
+      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet automatisch dort."}</div>`
+        + (bp.max_total_bytes ? `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}${bp.keep ? ` · bis zu ${bp.keep} ${bp.keep === 1 ? "Stand" : "Stände"}` : ""}</div>` : "");
       else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
-      else bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
-      if (rows.length) bb += '<ul class="blist">' + rows.slice(0, 6).map((x) => { const l = backupLabel(x);
-        return `<li><span class="n"><b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${x.cloud ? '<span class="tag3 c">Cloud</span>' : ""}${gb(x.size)}</span>
-          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; }).join("") + "</ul>";
+      else if (!busyNow) bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
+      const main = rows.filter((x) => backupLabel(x).kind !== "Vor Update").slice(0, 6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
+      const li = (x) => { const l = backupLabel(x);
+        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${gb(x.size)}</span>
+          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
+      if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
+      if (upd.length) bb += `<details class="bupd"><summary>Vor Updates (${upd.length})</summary><ul class="blist">${upd.map(li).join("")}</ul></details>`;
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     bb = progressHtml(bg) + bb;
