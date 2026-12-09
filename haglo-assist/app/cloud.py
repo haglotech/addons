@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 
@@ -134,6 +135,12 @@ def install_integration(api: str, hub: dict, src: Path | None = None, ha_config:
     except OSError:
         pass
     return new
+
+
+def new_backup_key() -> str:
+    """Schlüssel im Format von Home Assistant: 7 Gruppen à 4 Zeichen (A–Z, 0–9)."""
+    abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    return "-".join("".join(secrets.choice(abc) for _ in range(4)) for _ in range(7))
 
 
 def load_state() -> dict:
@@ -329,8 +336,50 @@ class Cloud:
             return "neustart"
         if r.get("type") == "create_entry" or r.get("reason") == "already_configured":
             self.backup_restart = False
+            try:
+                await self.ensure_auto_backup()
+            except Exception as e:
+                print(f"[Backup] automatische Sicherung nicht eingerichtet: {e}", flush=True)
             return "bereit"
         return "fehler"
+
+    async def ensure_auto_backup(self) -> bool:
+        """Assist PRO: die nächtliche Sicherung von Home Assistant einschalten und die Haglo Cloud als Ziel
+        eintragen – einmalig (nimmt der Kunde sie später wieder raus, bleibt das so). Fehlt ein Schlüssel,
+        wird einer angelegt: Ohne Schlüssel ginge die Sicherung unverschlüsselt in die Cloud und ließe sich
+        nicht sicher wiederherstellen. Der neue Schlüssel wird dem Kunden einmal in der Karte gezeigt."""
+        st = load_state()
+        if not self.ha or st.get("auto_backup_set"):
+            return False
+        cfg = (await self.ha("backup/config/info") or {}).get("config") or {}
+        cb = cfg.get("create_backup") or {}
+        agents = list(cb.get("agent_ids") or [])
+        create: dict = {}
+        if AGENT_ID not in agents:
+            create["agent_ids"] = (agents or ["hassio.local"]) + [AGENT_ID]
+        if not cb.get("password"):
+            key = new_backup_key()
+            create["password"] = key
+            st["backup_key_new"] = key
+        upd: dict = {}
+        if (cfg.get("schedule") or {}).get("recurrence") in (None, "never"):
+            upd["schedule"] = {"recurrence": "daily", "time": None}
+            create.setdefault("include_database", True)
+            create.setdefault("include_all_addons", True)
+        if create:
+            upd["create_backup"] = create
+        if upd:
+            await self.ha("backup/config/update", **upd)
+        st["auto_backup_set"] = True
+        save_state(st)
+        print(f"[Backup] automatische Sicherung eingerichtet ({', '.join(upd) or 'war schon da'})", flush=True)
+        return True
+
+    def backup_key_saved(self):
+        """Kunde hat den Schlüssel gesichert: aus Assist löschen (Home Assistant behält ihn)."""
+        st = load_state()
+        if st.pop("backup_key_new", None):
+            save_state(st)
 
     async def recheck(self):
         """Nach einem Planwechsel: Tunnel stoppen, wenn der Plan ihn nicht mehr enthält (der Wunsch

@@ -612,6 +612,7 @@
 .ovchips button { border: 0; background: var(--surface); color: var(--muted); }
 .ovchips button:hover { color: var(--text); border: 0; }
 @media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
+.bkey{font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.5px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--bg);user-select:all;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -2191,6 +2192,8 @@ function modDetail(id, d) {
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     bb = progressHtml(bg) + bb;
+    if (b.key_new) bb = `<div class="ask-ext"><b>Dein Backup-Schlüssel</b><br>Damit sind deine Sicherungen verschlüsselt. Du brauchst ihn, um eine Sicherung auf einem neuen Gerät wiederherzustellen. Bewahre ihn sicher auf, z. B. im Passwort-Manager. Du findest ihn auch in Home Assistant unter Einstellungen → System → Backups.
+      <div class="bkey">${esc(b.key_new)}</div><div class="row"><button class="primary" data-act="copy-key" data-k="${esc(b.key_new)}">Kopieren</button><button class="btn2" data-act="key-saved">Habe ich gespeichert</button></div></div>` + bb;
     const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
@@ -2239,6 +2242,8 @@ async function ovAction(e) {
     if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
     if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
     if (act === "backup-now") await api("api/backup/now", {});
+    if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
+    if (act === "key-saved") await api("api/backup/key-saved", {});
     if (act === "backup-del") {
       const ok = confirm(`Sicherung „${el.dataset.name}“ löschen?\n\nSie wird auf dem Hub${el.dataset.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`);
       if (!ok) { el.disabled = false; return; }

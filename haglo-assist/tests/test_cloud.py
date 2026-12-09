@@ -183,3 +183,46 @@ def test_keep_own_url_stops_asking(tmp_path, monkeypatch):
     c = _cloud_with(FakeHA("https://home.example.de"), tmp_path, monkeypatch)
     asyncio.run(c.keep_own_url())
     assert cloud.load_state()["external_keep"] is True
+
+
+class FakeBackupHA:
+    def __init__(self, cfg):
+        self.cfg, self.updates = cfg, []
+
+    async def __call__(self, typ, **data):
+        if typ == "backup/config/info":
+            return {"config": self.cfg}
+        if typ == "backup/config/update":
+            self.updates.append(data)
+            return None
+        raise AssertionError(typ)
+
+
+def test_auto_backup_fresh_hub_gets_schedule_cloud_and_key(tmp_path, monkeypatch):
+    ha = FakeBackupHA({"create_backup": {"agent_ids": [], "password": None}, "schedule": {"recurrence": "never"}})
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    assert asyncio.run(c.ensure_auto_backup()) is True
+    u = ha.updates[0]
+    assert u["schedule"]["recurrence"] == "daily"
+    assert u["create_backup"]["agent_ids"] == ["hassio.local", cloud.AGENT_ID]
+    key = u["create_backup"]["password"]
+    assert len(key) == 34 and key.count("-") == 6 and cloud.load_state()["backup_key_new"] == key
+    assert asyncio.run(c.ensure_auto_backup()) is False and len(ha.updates) == 1   # nur einmal
+    c.backup_key_saved()
+    assert "backup_key_new" not in cloud.load_state()
+
+
+def test_auto_backup_keeps_existing_settings_and_key(tmp_path, monkeypatch):
+    ha = FakeBackupHA({"create_backup": {"agent_ids": ["hassio.local"], "password": "MEIN-KEY"},
+                       "schedule": {"recurrence": "daily", "time": "03:00"}})
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    asyncio.run(c.ensure_auto_backup())
+    assert ha.updates == [{"create_backup": {"agent_ids": ["hassio.local", cloud.AGENT_ID]}}]
+    assert "backup_key_new" not in cloud.load_state()
+
+
+def test_auto_backup_nothing_to_do(tmp_path, monkeypatch):
+    ha = FakeBackupHA({"create_backup": {"agent_ids": ["hassio.local", cloud.AGENT_ID], "password": "K"},
+                       "schedule": {"recurrence": "daily"}})
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    assert asyncio.run(c.ensure_auto_backup()) is True and ha.updates == []
