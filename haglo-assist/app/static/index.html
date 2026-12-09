@@ -586,6 +586,7 @@
 .bprog.err{color:#b45309}
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin-top:8px;overflow:hidden}
 .bprog .bar i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .6s}
+.bmenu .del{color:#dc2626}
 </style>
 </head>
 <body>
@@ -2092,10 +2093,17 @@ function renderOverview(d) {
 // Details eines Moduls im Fenster
 // Fortschritt einer laufenden Sicherung in Klartext (Erstellen → Hochladen → Prüfen)
 const BK_STAGE = { home_assistant: "Sichert Einstellungen", addons: "Sichert Apps", folders: "Sichert Ordner", docker_config: "Sichert Einstellungen", finishing_file: "Packt die Sicherung", upload_to_agents: "Übergibt an Speicherorte", await_addon_restarts: "Startet Apps wieder" };
+const bkRate = { last: null, v: 0 };
 function backupProgress(b) {
   const p = b.progress, mb = (x) => Math.round((x || 0) / 1048576).toLocaleString("de-DE");
   if (p && p.state === "upload") { const pc = p.total ? Math.min(99, Math.floor(p.done * 100 / p.total)) : 0;
-    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud … ${pc} % (${mb(p.done)} von ${mb(p.total)} MB)` }; }
+    // Restzeit aus der Geschwindigkeit zwischen zwei Abfragen (geglättet)
+    const q = bkRate.last;
+    if (q && q.id === p.backup_id && p.ts > q.ts && p.done > q.done) { const r = (p.done - q.done) / (p.ts - q.ts); bkRate.v = bkRate.v ? bkRate.v * 0.7 + r * 0.3 : r; }
+    if (!q || q.ts !== p.ts) bkRate.last = { id: p.backup_id, ts: p.ts, done: p.done };
+    let eta = "";
+    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · noch unter 2 Min." : ` · noch ca. ${Math.round(sec / 60)} Min.`; }
+    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud … ${pc} % · ${mb(p.done)} von ${mb(p.total)} MB${eta}` }; }
   if (p && p.state === "check") return { busy: true, pct: 100, text: "Hochgeladen · wird geprüft …" };
   if (b.busy) return { busy: true, pct: null, text: (BK_STAGE[b.stage] || "Sicherung wird erstellt") + " …" };
   if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
@@ -2141,7 +2149,7 @@ function modDetail(id, d) {
       else bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
       if (rows.length) bb += '<ul class="blist">' + rows.slice(0, 6).map((x) => { const l = backupLabel(x);
         return `<li><span class="n"><b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${x.cloud ? '<span class="tag3 c">Cloud</span>' : ""}${gb(x.size)}</span>
-          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button></div></details></span></li>`; }).join("") + "</ul>";
+          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; }).join("") + "</ul>";
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     bb = progressHtml(bg) + bb;
@@ -2193,6 +2201,13 @@ async function ovAction(e) {
     if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
     if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
     if (act === "backup-now") await api("api/backup/now", {});
+    if (act === "backup-del") {
+      const ok = confirm(`Sicherung „${el.dataset.name}“ löschen?\n\nSie wird auf dem Hub${el.dataset.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`);
+      if (!ok) { el.disabled = false; return; }
+      await api("api/backup/delete", { id: el.dataset.id, confirm: "loeschen" });
+      await loadOverview();
+      return;
+    }
     if (act === "restore") {
       const ok = confirm(`Sicherung „${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
       if (!ok) { el.disabled = false; return; }

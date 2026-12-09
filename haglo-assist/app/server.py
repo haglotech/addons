@@ -4589,6 +4589,23 @@ async def backup_now(request):
     return web.json_response({"ok": True, "job": (r or {}).get("backup_job_id"), "agents": ids})
 
 
+@routes.post("/api/backup/delete")
+async def backup_delete(request):
+    """Löscht eine Sicherung überall (Hub und Haglo Cloud). Nur nach Bestätigung in der Oberfläche ({confirm: "loeschen"})."""
+    body = await request.json()
+    if body.get("confirm") != "loeschen" or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(body.get("id") or "")):
+        return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    try:
+        async with HAClient(request.app["session"]) as ha:
+            r = await ha.call("backup/delete", backup_id=body["id"]) or {}
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    errors = r.get("agent_errors") or {}
+    if errors:
+        return web.json_response({"ok": False, "error": "Nicht überall gelöscht: " + "; ".join(f"{k}: {v}" for k, v in errors.items())}, status=500)
+    return web.json_response({"ok": True})
+
+
 @routes.post("/api/backup/restore")
 async def backup_restore(request):
     """Stellt Home Assistant (Einstellungen + Datenbank) aus einem Backup wieder her. Nur nach Bestätigung in der Oberfläche
