@@ -426,8 +426,10 @@
   .badge.pro { background: var(--brand); color: var(--brand-ink); }
   .card a.url { font-weight: 600; color: var(--brand); word-break: break-all; }
   .blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
-  .blist li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
-  .blist li span.n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .blist li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .blist li span.n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .blist li span.st { grid-column: 1; font-size: 12.5px; }
+  .blist li button { grid-column: 2; grid-row: 1 / span 2; }
   .blist li button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
   .blist li button:hover { color: var(--brand); border-color: var(--brand); }
 </style>
@@ -1825,9 +1827,14 @@ $("ovGrid").addEventListener("click", async (e) => {
       const ok = confirm(`„${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
       if (!ok) { el.disabled = false; return; }
       await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
-      alert("Die Wiederherstellung läuft. Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.");
+      el.closest(".card").querySelector(".st").innerHTML = '<span class="badge warn">Wiederherstellung läuft</span> Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.';
     }
-  } catch (x) { alert(x.message); }
+  } catch (x) {
+    if (x.code === "consent_required") { $("consent").classList.remove("hidden"); el.disabled = false; return; }
+    const c = el.closest(".card"), n = document.createElement("div");
+    n.className = "st"; n.style.color = "var(--err)"; n.textContent = x.message;
+    c.insertBefore(n, c.querySelector(".row")); el.disabled = false; return;
+  }
   setTimeout(loadOverview, 1500);
 });
 
