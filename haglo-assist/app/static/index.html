@@ -1255,7 +1255,8 @@ function renderPlans() {
   $("planNow").innerHTML = !trial.plan ? "" :
     `Aktuell: <b>${esc(trial.plan_name)}</b>` + (trial.plan === "trial"
       ? ` – ${trial.days_left} ${trial.days_left === 1 ? "Tag" : "Tage"} lang die Limits von ${esc(catalog.plans[trial.level].name)}`
-      : sub.cancel_at_period_end ? " · gekündigt zum Ende der Laufzeit" : "");
+      : sub.cancel_at_period_end ? " · gekündigt zum Ende der Laufzeit"
+      : !sub.active && trial.plan_override ? (trial.dev ? " · in der Entwickler-Leiste gewählt" : " · freigeschaltet") : "");
   $("meters").innerHTML = meter(`${hours}-Stunden-Limit`, trial.window) + meter("Wochenlimit", trial.week);
   $("manage").classList.toggle("hidden", !sub.active);
   $("planCards").innerHTML = Object.entries(catalog.plans).map(([key, p]) => {
@@ -1266,6 +1267,7 @@ function renderPlans() {
       const bookable = (catalog.bookable[key] || []).includes(interval);
       if (included) action = `<span class="tag2 inc">Inklusive, weil du bei Haglo gekauft hast${trial.included_until ? ` – mindestens bis ${new Date(trial.included_until * 1000).toLocaleDateString("de-DE")}` : ""}</span>`;
       else if (sub.plan === key) action = `<span class="tag2">Dein Abo</span>`;
+      else if (!sub.active && trial.plan_override === key) action = `<span class="tag2">Dein aktueller Plan${trial.dev ? " (Entwickler)" : ""}</span>`;
       else if (sub.active) action = `<button class="btn2" data-portal>Wechseln</button>`;
       else if (bookable) action = `<button class="primary" data-plan="${esc(key)}">${trial && trial.trial_offer_days
         ? `${trial.trial_offer_days} Tage gratis testen` : `${esc(p.name)} wählen`}</button>`;
