@@ -302,7 +302,7 @@
   .vpair .vqr { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
   .vpair .qr { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 4px; flex: none; }
   .vpair .qr svg { width: 100%; height: 100%; display: block; }
-  .vpair .vother { margin-top: 8px; } .vpair .vother summary { cursor: pointer; font-weight: 600; }
+  .vpair .vother { margin-top: 8px; } .vpair .vother p { font-size: inherit; margin: 6px 0; } .vpair .vother summary { cursor: pointer; font-weight: 600; }
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
   #vFilter { width: 100%; margin: 0 0 10px; box-sizing: border-box; }
@@ -1619,12 +1619,13 @@ function vPair(r) {
       <ol><li>Dein Handy muss im <b>selben WLAN</b> wie der Hub sein. Die Kopplung läuft über WLAN/LAN (Matter über IP), Thread brauchst du dafür nicht. Ein Echo-Gerät mit Matter muss ebenfalls im Heimnetz sein.</li>
       <li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
       <li>Fragt Alexa, ob das Gerät ein <b>Matter-Logo bzw. einen QR-Code</b> hat: <b>Ja</b> wählen und den QR-Code oben scannen.</li>
+      <li>Fragt Alexa, ob das Gerät im <b>Kopplungsmodus</b> ist oder ob du es zurücksetzen sollst: einfach <b>Ja</b> bzw. <b>Weiter</b> tippen. Der Hub ist schon bereit, solange hier der Code angezeigt wird.</li>
       <li>Nur falls das Scannen nicht klappt: die Option für den Zahlencode wählen (z. B. „Code eingeben“) und die Zahl oben eintippen.</li>
       <li>Danach erscheinen die angehakten Geräte in der Alexa-App.</li></ol>
       <details class="vother"><summary>Google Home oder Apple Home?</summary>
       <p><b>Google Home:</b> App → <b>Geräte</b> → <b>Gerät hinzufügen</b> → <b>Matter-fähiges Gerät</b> → QR-Code scannen. Dafür braucht es einen Google-Lautsprecher oder ein Nest-Display mit Matter im Heimnetz.</p>
       <p><b>Apple Home:</b> App → <b>+</b> → <b>Gerät hinzufügen</b> → QR-Code scannen. Für die Steuerung von unterwegs braucht Apple einen HomePod oder ein Apple TV als Steuerzentrale.</p>
-      <p class="hint">Auch hier gilt: Handy im selben WLAN, die Kopplung läuft über WLAN/LAN, nicht über Thread. Der Code gilt für die erste Kopplung. Willst du später ein zweites System dazunehmen, teilst du das Gerät aus der ersten App heraus (dort „Mit anderen Apps verknüpfen“ bzw. „Gerät teilen“).</p></details>`;
+      <p class="hint">Fragt die App nach dem Kopplungsmodus, einfach weiter: Der Hub ist bereit, solange hier der Code steht. Auch hier gilt: Handy im selben WLAN, die Kopplung läuft über WLAN/LAN, nicht über Thread. Der Code gilt für die erste Kopplung. Willst du später ein zweites System dazunehmen, teilst du das Gerät aus der ersten App heraus (dort „Mit anderen Apps verknüpfen“ bzw. „Gerät teilen“).</p></details>`;
     if (r.qr) drawQr($("vQr"), r.qr);
   }
   else box.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : `Sprach-Modul startet … das dauert beim ersten Mal bis zu zwei Minuten.`;
