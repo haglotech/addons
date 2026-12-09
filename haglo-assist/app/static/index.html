@@ -2112,7 +2112,7 @@ function backupProgress(b) {
 }
 function progressHtml(g) {
   if (!g) return "";
-  return `<div class="bprog${g.err ? " err" : ""}">${g.ok ? "✓ " : ""}${esc(g.text)}</div>`;
+  return `<div class="bprog${g.err ? " err" : ""}">${g.busy && g.pct == null ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}</div>`;
 }
 
 function modDetail(id, d) {
