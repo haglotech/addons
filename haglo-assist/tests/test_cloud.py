@@ -71,3 +71,13 @@ def test_backup_setup_only_with_pro(tmp_path, monkeypatch):
     c.backend = FakeBackend(True)
     assert asyncio.run(c.backup_setup()) == "neustart"         # neu installiert → Neustart nötig
     assert asyncio.run(c.backup_setup()) == "bereit"           # danach Eintrag angelegt
+
+
+def test_cloud_url_trennt_test_server_vom_ki_backend(monkeypatch):
+    import server
+    monkeypatch.setattr(server, "load_options", lambda: {"backend_url": "https://api.haglotech.com"})
+    assert server.cloud_url() == "https://api.haglotech.com"
+    monkeypatch.setattr(server, "load_options",
+                        lambda: {"backend_url": "https://api.haglotech.com/", "cloud_url": "http://192.168.68.111:18010/"})
+    assert server.backend_url() == "https://api.haglotech.com"
+    assert server.cloud_url() == "http://192.168.68.111:18010"

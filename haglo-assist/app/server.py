@@ -81,6 +81,12 @@ def backend_url() -> str:
     return (load_options().get("backend_url") or DEFAULT_BACKEND_URL).rstrip("/")
 
 
+def cloud_url() -> str:
+    """Server für Fernzugriff und Backup. Normal derselbe wie backend_url; nur zum Testen
+    (Option cloud_url) ein eigener, damit KI-Anfragen weiter ans echte Backend gehen."""
+    return (load_options().get("cloud_url") or backend_url()).rstrip("/")
+
+
 # ---------------------------------------------------------------- Haglo-Backend
 class BackendError(Exception):
     def __init__(self, code: str, message: str, status: int = 502, data: dict | None = None):
@@ -110,9 +116,10 @@ def save_hub(hub: dict):
         pass
 
 
-async def _backend_request(session, method: str, path: str, body, headers: dict, timeout: int) -> dict:
+async def _backend_request(session, method: str, path: str, body, headers: dict, timeout: int,
+                           base: str | None = None) -> dict:
     try:
-        async with session.request(method, backend_url() + path, json=body, headers=headers,
+        async with session.request(method, (base or backend_url()) + path, json=body, headers=headers,
                                    timeout=aiohttp.ClientTimeout(total=timeout)) as r:
             try:
                 data = await r.json()
@@ -127,36 +134,38 @@ async def _backend_request(session, method: str, path: str, body, headers: dict,
         raise BackendError("backend_unreachable", "Der Haglo-Server ist gerade nicht erreichbar. Bitte später erneut versuchen.")
 
 
-async def ensure_registered(session) -> dict:
+async def ensure_registered(session, base: str | None = None) -> dict:
     hub = load_hub()
-    if not hub.get("registered"):
+    key = "registered" if not base or base == backend_url() else "registered_cloud"
+    if not hub.get(key):
         await _backend_request(session, "POST", "/v1/hubs/register",
                                {"hub_id": hub["hub_id"], "secret": hub["secret"], "addon_version": ADDON_VERSION},
-                               {}, 30)
-        hub["registered"] = True
+                               {}, 30, base)
+        hub[key] = True
         save_hub(hub)
     return hub
 
 
-async def backend(session, method: str, path: str, body: dict | None = None, timeout: int = 30) -> dict:
+async def backend(session, method: str, path: str, body: dict | None = None, timeout: int = 30,
+                  base: str | None = None) -> dict:
     """Authentifizierter Aufruf des Haglo-Backends."""
     problems = vertrag.pruefen(path, body)
     if problems:
         # darf nie vorkommen (Tests prüfen das) – falls doch: laut melden und passend machen, statt dass der Kunde scheitert
         print(f"[Vertrag] Anfrage an {path} verletzt die Server-Grenzen: {'; '.join(problems)} – wird angepasst", flush=True)
         body = vertrag.einhalten(path, body)
-    hub = await ensure_registered(session)
+    hub = await ensure_registered(session, base)
     headers = {"X-Hub-Id": hub["hub_id"], "X-Hub-Secret": hub["secret"]}
     try:
-        return await _backend_request(session, method, path, body, headers, timeout)
+        return await _backend_request(session, method, path, body, headers, timeout, base)
     except BackendError as e:
         if e.status != 401:
             raise
         # Das Backend kennt den Hub nicht (mehr): neu registrieren und einmal wiederholen.
-        hub["registered"] = False
+        hub["registered" if not base or base == backend_url() else "registered_cloud"] = False
         save_hub(hub)
-        await ensure_registered(session)
-        return await _backend_request(session, method, path, body, headers, timeout)
+        await ensure_registered(session, base)
+        return await _backend_request(session, method, path, body, headers, timeout, base)
 
 
 async def supervisor_get(session, path: str) -> dict:
@@ -3737,6 +3746,10 @@ async def consent(request):
     try:
         data = await backend(request.app["session"], "POST", "/v1/consent",
                              {"version": body.get("version") or TERMS_VERSION})
+        if cloud_url() != backend_url():
+            # Testaufbau mit eigenem Cloud-Server: dieselbe Zustimmung auch dort melden
+            await backend(request.app["session"], "POST", "/v1/consent",
+                          {"version": body.get("version") or TERMS_VERSION}, base=cloud_url())
         st = await identify(request.app, data["status"])
         note_terms(data["status"])
     except BackendError as e:
@@ -4462,9 +4475,9 @@ async def supervisor_call(session, method: str, path: str, body=None) -> dict:
 
 def make_cloud(app) -> cloud.Cloud:
     s = app["session"]
-    return cloud.Cloud(backend=lambda m, p, b=None: backend(s, m, p, b),
+    return cloud.Cloud(backend=lambda m, p, b=None: backend(s, m, p, b, base=cloud_url()),
                        supervisor=lambda m, p, b=None: supervisor_call(s, m, p, b),
-                       hub=load_hub, api=backend_url)
+                       hub=load_hub, api=cloud_url)
 
 
 def backup_row(b: dict) -> dict:
@@ -4509,7 +4522,7 @@ async def modules(request):
         out.setdefault("repairs", {"open": None})
     out["backup"]["restart"] = app["cloud"].backup_restart
     try:
-        out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status"))["backup"]
+        out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status", base=cloud_url()))["backup"]
     except BackendError as e:
         out["backup"]["plan"] = {"available": False, "allowed": False, "error": str(e)}
     out["version"] = ADDON_VERSION
