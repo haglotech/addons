@@ -4543,6 +4543,21 @@ async def modules(request):
     return web.json_response(out)
 
 
+@routes.post("/api/remote/external")
+async def remote_external(request):
+    """Eigene Adresse im Internet ersetzen (replace) oder behalten – nur auf ausdrücklichen Wunsch."""
+    body = await request.json()
+    c = request.app["cloud"]
+    if body.get("replace"):
+        info = await c.remote_info()
+        ok = await c.set_external_url(info.get("url") or "", replace=True)
+        if not ok:
+            return web.json_response({"ok": False, "error": "Die Adresse ließ sich nicht eintragen."}, status=409)
+    else:
+        await c.keep_own_url()
+    return web.json_response({"ok": True, "remote": await c.remote_info()})
+
+
 @routes.post("/api/remote")
 async def remote_set(request):
     body = await request.json()

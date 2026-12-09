@@ -171,7 +171,7 @@ class Cloud:
         url = self.url or r.get("url") or ""
         return {**r, "on": bool(st.get("remote_on")), "connected": self.connected(),
                 "url": url, "note": self.note, "ha_url": bool(url) and st.get("external_set") == url,
-                "own_url": st.get("external_own") or ""}
+                "own_url": st.get("external_own") or "", "own_keep": bool(st.get("external_keep"))}
 
     async def remote_set(self, on: bool) -> dict:
         save_state({**load_state(), "remote_on": bool(on)})
@@ -215,10 +215,11 @@ class Cloud:
         await self.set_external_url(self.url)
 
     # ---- Adresse im Internet in Home Assistant eintragen (Begleit-App erkennt sie beim Einrichten)
-    async def set_external_url(self, url: str) -> bool:
+    async def set_external_url(self, url: str, replace: bool = False) -> bool:
         """Trägt die Fernzugriffs-Adresse als external_url in Home Assistant ein und merkt sich den alten Wert.
         Nur echte https-Adressen – die Test-Adresse (localhost) würde Links aufs Handy kaputt machen.
-        Eine eigene Adresse des Kunden (z. B. eigene Domain) wird nie überschrieben."""
+        Eine eigene Adresse des Kunden (z. B. eigene Domain) wird nur ersetzt, wenn er es in der Karte
+        ausdrücklich wählt (replace=True); sie wird dann gemerkt und beim Ausschalten zurückgesetzt."""
         host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
         if not self.ha or not url.startswith("https://") or host == "localhost" or host.endswith(".localhost"):
             return False
@@ -228,16 +229,24 @@ class Cloud:
         try:
             cur = (await self.ha("get_config") or {}).get("external_url")
             if cur and cur != url and cur != st.get("external_set"):
-                st["external_own"] = cur            # eigene Adresse: bleibt, die Karte sagt es
-                save_state(st)
-                return False
+                if not replace:
+                    st["external_own"] = cur        # eigene Adresse: bleibt, die Karte fragt nach
+                    save_state(st)
+                    return False
+                st["external_prev"] = cur           # beim Ausschalten wiederherstellen
             await self.ha("config/core/update", external_url=url)
         except Exception as e:
             print(f"[Fernzugriff] Adresse nicht in Home Assistant eingetragen: {e}", flush=True)
             return False
         st["external_set"] = url
+        st.pop("external_own", None)
+        st.pop("external_keep", None)
         save_state(st)
         return True
+
+    async def keep_own_url(self):
+        """Kunde behält seine eigene Adresse: nicht mehr nachfragen."""
+        save_state({**load_state(), "external_keep": True})
 
     async def restore_external_url(self) -> bool:
         """Setzt beim Ausschalten den alten Wert zurück – aber nur, wenn noch unsere Adresse eingetragen ist."""
@@ -248,11 +257,12 @@ class Cloud:
         try:
             cur = (await self.ha("get_config") or {}).get("external_url")
             if cur == ours:
-                await self.ha("config/core/update", external_url=None)
+                await self.ha("config/core/update", external_url=st.get("external_prev"))
         except Exception as e:
             print(f"[Fernzugriff] alte Adresse nicht zurückgesetzt: {e}", flush=True)
             return False
         st.pop("external_set", None)
+        st.pop("external_prev", None)
         save_state(st)
         return True
 

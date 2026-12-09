@@ -167,3 +167,19 @@ def test_voice_clears_stale_lock(tmp_path, monkeypatch):
     v.proc = None
     assert v.clear_stale_locks() == 1
     assert not (d / "matter.lock").exists() and not (d / "matter.pid").exists() and (d / "keys.json").exists()
+
+
+def test_external_url_replace_own_on_request_and_restore(tmp_path, monkeypatch):
+    ha = FakeHA("https://home.example.de")
+    c = _cloud_with(ha, tmp_path, monkeypatch)
+    url = "https://x.home.haglotech.com"
+    assert asyncio.run(c.set_external_url(url)) is False and ha.external == "https://home.example.de"
+    assert asyncio.run(c.set_external_url(url, replace=True)) is True and ha.external == url
+    assert "external_own" not in cloud.load_state()
+    assert asyncio.run(c.restore_external_url()) is True and ha.external == "https://home.example.de"
+
+
+def test_keep_own_url_stops_asking(tmp_path, monkeypatch):
+    c = _cloud_with(FakeHA("https://home.example.de"), tmp_path, monkeypatch)
+    asyncio.run(c.keep_own_url())
+    assert cloud.load_state()["external_keep"] is True

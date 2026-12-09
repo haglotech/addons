@@ -569,6 +569,8 @@
   .badge.on { background: var(--brand-soft); color: var(--brand); }
   .badge.warn { background: var(--warn-soft); color: var(--warn); }
   .badge.pro { background: var(--brand); color: var(--brand-ink); }
+  .ask-ext { font-size: 14px; color: var(--text); background: var(--brand-soft); border-radius: 12px; padding: 12px 14px; line-height: 1.5; }
+  .ask-ext .row { margin-top: 10px; }
   .card a.url { font-weight: 600; color: var(--brand); word-break: break-all; }
   .blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
   .blist li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -2090,12 +2092,14 @@ function modDetail(id, d) {
     if (!r.available) { rb = '<div class="st">Kommt bald: dein Zuhause von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland.</div>'; ra = ""; }
     else if (!r.allowed) { rb = '<div class="st">Erreiche Home Assistant von unterwegs unter einer festen Adresse – ohne Portfreigabe, Server in Deutschland.</div>';
       ra = '<button class="primary" data-act="plans">In Assist PRO freischalten</button>'; }
-    else if (!r.on) { rb = '<div class="st"><span class="badge">Aus</span> Schalte ihn ein, dann bekommst du eine feste Adresse.</div>';
+    else if (!r.on) { rb = '<div class="st"><span class="badge">Aus</span> Schalte ihn ein, dann bekommst du eine feste Adresse. Ich trage sie in Home Assistant als „Adresse im Internet“ ein, damit die App sie unterwegs nutzt. Steht dort schon eine eigene Adresse, frage ich dich vorher.</div>';
       ra = '<button class="primary" data-act="remote-on">Einschalten</button>'; }
     else { rb = `<div class="st">${r.connected ? '<span class="badge on">Verbunden</span>' : '<span class="badge warn">Verbinde …</span>'}</div>
         ${r.url ? `<a class="url" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url.replace(/^https?:\/\//, ""))}</a>` : ""}
         ${r.ha_url ? '<div class="st">✓ In Home Assistant als „Adresse im Internet“ eingetragen. Wer die Home-Assistant-App neu einrichtet, bekommt sie automatisch.</div><div class="st">App schon verbunden? Einmal „Adresse kopieren“ und in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>'
-          : r.own_url ? `<div class="st">Du hast in Home Assistant schon eine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) – die lasse ich so. Willst du unterwegs diese hier nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>`
+          : r.own_url && !r.own_keep ? `<div class="ask-ext"><b>In Home Assistant ist schon eine eigene Adresse im Internet eingetragen:</b><br>${esc(r.own_url.replace(/^https?:\/\//, ""))}<br>Soll stattdessen die Haglo-Adresse eingetragen werden? Dann nutzt die Home-Assistant-App sie unterwegs automatisch. Schaltest du den Fernzugriff später aus, kommt deine Adresse zurück.
+              <div class="row"><button class="primary" data-act="ext-replace">Haglo-Adresse eintragen</button><button class="btn2" data-act="ext-keep">Meine behalten</button></div></div>`
+          : r.own_url ? `<div class="st">Deine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) bleibt eingetragen. Willst du unterwegs die Haglo-Adresse nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen. </div><div class="row"><button class="btn2" data-act="ext-replace">Doch Haglo-Adresse eintragen</button></div>`
           : '<div class="st">Sobald die feste Adresse steht, trage ich sie selbst in Home Assistant ein. Bis dahin in der App: Einstellungen → Begleit-App → Server → „Adresse im Internet“ → diese Adresse einfügen.</div>'}
         <div class="st">Tipp: Zwei-Faktor-Anmeldung einschalten (Profil → Sicherheit).</div>`;
       ra = (r.url ? '<button class="primary" data-act="copy-url">Adresse kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
@@ -2162,6 +2166,7 @@ async function ovAction(e) {
   try {
     if (act === "remote-off" && !confirm("Fernzugriff wirklich ausschalten?\n\nDu erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.")) { el.disabled = false; return; }
     if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
+    if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
     if (act === "backup-now") await api("api/backup/now", {});
     if (act === "restore") {
       const ok = confirm(`Sicherung „${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
