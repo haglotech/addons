@@ -297,6 +297,23 @@
   .cmp .grp td { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; text-align: left; background: var(--surface); }
   .cmp .grp td:first-child { background: var(--surface); }
   .cmp .yes { color: var(--brand); font-weight: 600; font-size: 16px; } .cmp .no { color: var(--muted); opacity: .6; }
+  /* Handy: Merkmal als eigene Zeile, darunter die 4 Pläne nebeneinander – alles sichtbar, nichts zum Seitwärts-Wischen */
+  @media (max-width: 600px) {
+    .cmpwrap { overflow: visible; margin: 4px 0 0; }
+    .cmp { min-width: 0; font-size: 13px; display: block; }
+    .cmp thead, .cmp tbody { display: block; }
+    .cmp thead { position: sticky; top: -24px; z-index: 2; background: var(--bg); }
+    .cmp tr { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .cmp th, .cmp td { padding: 6px 3px; border-bottom: 0; }
+    .cmp th:first-child, .cmp td:first-child { position: static; min-width: 0; grid-column: 1 / -1; text-align: left; background: none; }
+    .cmp thead th:first-child, .cmp tr.act td:first-child { display: none; }
+    .cmp tbody tr:not(.grp):not(.act) td:first-child { padding: 10px 2px 0; font-weight: 600; color: var(--heading); border-top: 1px solid var(--line); }
+    .cmp tbody tr:not(.grp):not(.act) td:not(:first-child) { padding-bottom: 8px; font-size: 12.5px; }
+    .cmp .grp td { padding: 6px 8px; border-radius: 6px; margin-top: 10px; }
+    .cmp th.rec { border-radius: 10px 10px 0 0; } .cmp .pp { font-size: 15px; } .cmp .pbadge { font-size: 10px; padding: 1px 6px; }
+    .cmp tr.act td.rec { border-radius: 0 0 10px 10px; }
+    .cmp tr.act td { padding: 8px 3px; } .cmp tr.act .primary, .cmp tr.act .btn2 { padding: 7px 6px; font-size: 12px; width: 100%; }
+  }
   .cmp tr.act td { border-bottom: 0; } .cmp tr.act .primary, .cmp tr.act .btn2 { padding: 7px 12px; font-size: 13px; }
   .plan { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
   .plan.cur { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
