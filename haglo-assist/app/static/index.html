@@ -2102,18 +2102,17 @@ function backupProgress(b) {
     if (q && q.id === p.backup_id && p.ts > q.ts && p.done > q.done) { const r = (p.done - q.done) / (p.ts - q.ts); bkRate.v = bkRate.v ? bkRate.v * 0.7 + r * 0.3 : r; }
     if (!q || q.ts !== p.ts) bkRate.last = { id: p.backup_id, ts: p.ts, done: p.done };
     let eta = "";
-    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · noch unter 2 Min." : ` · noch ca. ${Math.round(sec / 60)} Min.`; }
-    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud … ${pc} % · ${mb(p.done)} von ${mb(p.total)} MB${eta}` }; }
-  if (p && p.state === "check") return { busy: true, pct: 100, text: "Hochgeladen · wird geprüft …" };
-  if (b.busy) return { busy: true, pct: null, text: (BK_STAGE[b.stage] || "Sicherung wird erstellt") + " …" };
+    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · noch 1 Min." : ` · noch ${Math.round(sec / 60)} Min.`; }
+    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
+  if (p && p.state === "check") return { busy: true, pct: 100, text: "Hochgeladen · wird geprüft" };
+  if (b.busy) return { busy: true, pct: null, text: BK_STAGE[b.stage] || "Sicherung wird erstellt" };
   if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
   if (p && p.state === "error") return { busy: false, pct: null, err: true, text: "Hochladen fehlgeschlagen – nächster Versuch bei der nächsten Sicherung" };
   return null;
 }
 function progressHtml(g) {
   if (!g) return "";
-  return `<div class="bprog${g.err ? " err" : ""}">${g.busy ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}`
-    + (g.pct != null && g.busy ? `<div class="bar"><i style="width:${g.pct}%"></i></div>` : "") + "</div>";
+  return `<div class="bprog${g.err ? " err" : ""}">${g.ok ? "✓ " : ""}${esc(g.text)}</div>`;
 }
 
 function modDetail(id, d) {
@@ -2153,7 +2152,7 @@ function modDetail(id, d) {
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     bb = progressHtml(bg) + bb;
-    const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>${busy ? '<span class="spin"></span>Läuft …' : "Jetzt sichern"}</button>`
+    const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
     return card("backup", "backup", "Backups", bp.available && !bp.allowed ? proBadge : "", bb, ba);
