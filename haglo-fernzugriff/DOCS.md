@@ -1,7 +1,7 @@
 # Haglo Fernzugriff
 
 Erreiche dein Home Assistant von unterwegs unter einer festen Adresse wie
-`https://ab3cd4ef5g.fern.haglotech.com` – ohne Portfreigabe am Router, ohne VPN.
+`https://ab3cd4ef5g.rem.haglotech.com` – ohne Portfreigabe am Router, ohne VPN.
 Die Server stehen in Deutschland. Angemeldet wirst du wie zu Hause mit deinem Home-Assistant-Benutzer.
 
 ## Einschalten
