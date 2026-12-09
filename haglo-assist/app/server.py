@@ -4508,7 +4508,9 @@ async def backups_info(ha) -> dict:
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
     rows = sorted((backup_row(b) for b in info.get("backups", [])), key=lambda r: r["date"] or "", reverse=True)
     return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
-            "last": (info.get("last_action_event") or {}).get("state"), "backups": rows[:20], "count": len(rows)}
+            "last": (info.get("last_action_event") or {}).get("state"),
+            "stage": (info.get("last_action_event") or {}).get("stage"),
+            "progress": cloud.upload_progress(), "backups": rows[:20], "count": len(rows)}
 
 
 @routes.get("/api/modules")

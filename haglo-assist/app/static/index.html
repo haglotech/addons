@@ -582,6 +582,10 @@
   .bmenu > div { position: absolute; right: 0; top: 100%; z-index: 5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--shadow); white-space: nowrap; }
   .blist li button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
   .blist li button:hover { color: var(--brand); border-color: var(--brand); }
+.bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
+.bprog.err{color:#b45309}
+.bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin-top:8px;overflow:hidden}
+.bprog .bar i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .6s}
 </style>
 </head>
 <body>
@@ -1996,7 +2000,7 @@ async function loadOverview() {
   try { ovData = await api("api/modules"); renderOverview(ovData); }
   catch (e) { $("ovHero").innerHTML = `<div class="st">Übersicht nicht ladbar: ${esc(e.message)}</div>`; }
   clearTimeout(ovTimer);
-  if (document.body.classList.contains("view-ov")) ovTimer = setTimeout(loadOverview, 20000);
+  if (document.body.classList.contains("view-ov")) { const g = ovData && ovData.backup && backupProgress(ovData.backup); ovTimer = setTimeout(loadOverview, g && g.busy ? 3000 : 20000); }
 }
 
 // Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
@@ -2044,6 +2048,7 @@ function ovModel(d) {
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
   else if (bp.allowed && b.agent && !lastCloud && last) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede nächtliche Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
+  const bg = backupProgress(b); if (bg && bg.busy) bs = bg.text;
   mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, pro: bp.available && !bp.allowed });
   // Sprache
   const apps = v.apps || [];
@@ -2085,6 +2090,24 @@ function renderOverview(d) {
 }
 
 // Details eines Moduls im Fenster
+// Fortschritt einer laufenden Sicherung in Klartext (Erstellen → Hochladen → Prüfen)
+const BK_STAGE = { home_assistant: "Sichert Einstellungen", addons: "Sichert Apps", folders: "Sichert Ordner", docker_config: "Sichert Einstellungen", finishing_file: "Packt die Sicherung", upload_to_agents: "Übergibt an Speicherorte", await_addon_restarts: "Startet Apps wieder" };
+function backupProgress(b) {
+  const p = b.progress, mb = (x) => Math.round((x || 0) / 1048576).toLocaleString("de-DE");
+  if (p && p.state === "upload") { const pc = p.total ? Math.min(99, Math.floor(p.done * 100 / p.total)) : 0;
+    return { busy: true, pct: pc, text: `Lädt in die Haglo Cloud … ${pc} % (${mb(p.done)} von ${mb(p.total)} MB)` }; }
+  if (p && p.state === "check") return { busy: true, pct: 100, text: "Hochgeladen · wird geprüft …" };
+  if (b.busy) return { busy: true, pct: null, text: (BK_STAGE[b.stage] || "Sicherung wird erstellt") + " …" };
+  if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
+  if (p && p.state === "error") return { busy: false, pct: null, err: true, text: "Hochladen fehlgeschlagen – nächster Versuch bei der nächsten Sicherung" };
+  return null;
+}
+function progressHtml(g) {
+  if (!g) return "";
+  return `<div class="bprog${g.err ? " err" : ""}">${g.busy ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}`
+    + (g.pct != null && g.busy ? `<div class="bar"><i style="width:${g.pct}%"></i></div>` : "") + "</div>";
+}
+
 function modDetail(id, d) {
   const p = d.plan || {}, r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {};
   if (id === "remote") {
@@ -2120,7 +2143,9 @@ function modDetail(id, d) {
         return `<li><span class="n"><b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${x.cloud ? '<span class="tag3 c">Cloud</span>' : ""}${gb(x.size)}</span>
           <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button></div></details></span></li>`; }).join("") + "</ul>";
     }
-    const ba = `<button class="primary" data-act="backup-now" ${b.busy ? "disabled" : ""}>${b.busy ? '<span class="spin"></span>Sichert …' : "Jetzt sichern"}</button>`
+    const bg = backupProgress(b), busy = bg && bg.busy;
+    bb = progressHtml(bg) + bb;
+    const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>${busy ? '<span class="spin"></span>Läuft …' : "Jetzt sichern"}</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
     return card("backup", "backup", "Backups", bp.available && !bp.allowed ? proBadge : "", bb, ba);

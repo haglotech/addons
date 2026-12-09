@@ -4,6 +4,7 @@ der Haglo-Server führt nur Buch (3 Stände, 5 GB). Home Assistant verschlüssel
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ except ImportError:                     # pragma: no cover
 
 CONNECTION = Path(__file__).parent / "connection.json"
 CHUNK = 1024 * 1024
+PROGRESS = Path(__file__).parent / "progress.json"   # liest das Add-on für die Fortschrittsanzeige
 
 
 def _connection() -> dict:
@@ -43,8 +45,15 @@ class HagloCloudAgent(BackupAgent):
     def _session(self) -> aiohttp.ClientSession:
         return async_get_clientsession(self.hass)
 
+    async def _progress(self, **data: Any) -> None:
+        text = json.dumps({**data, "ts": time.time()})
+        try:
+            await self.hass.async_add_executor_job(PROGRESS.write_text, text)
+        except OSError:
+            pass
+
     async def _api(self, method: str, path: str, body: dict | None = None) -> dict:
-        con = _connection()
+        con = await self.hass.async_add_executor_job(_connection)   # Dateizugriff nicht im Event-Loop
         headers = {"X-Hub-Id": con["hub_id"], "X-Hub-Secret": con["secret"]}
         try:
             async with self._session().request(method, con["api"].rstrip("/") + path, json=body, headers=headers,
@@ -62,15 +71,31 @@ class HagloCloudAgent(BackupAgent):
                                   backup: AgentBackup, **kwargs: Any) -> None:
         up = await self._api("POST", "/v1/backup/upload",
                              {"backup_id": backup.backup_id, "size": backup.size, "meta": backup.as_dict()})
-        stream = await open_stream()
+        raw = await open_stream()
+        total, done, last = backup.size, 0, 0.0
+        await self._progress(backup_id=backup.backup_id, state="upload", done=0, total=total)
+
+        async def counted() -> AsyncIterator[bytes]:
+            nonlocal done, last
+            async for chunk in raw:
+                done += len(chunk)
+                if time.monotonic() - last > 2:
+                    last = time.monotonic()
+                    await self._progress(backup_id=backup.backup_id, state="upload", done=done, total=total)
+                yield chunk
+        stream = counted()
         try:
             async with self._session().put(up["url"], data=stream, headers=up.get("headers") or {},
                                            timeout=aiohttp.ClientTimeout(total=None, sock_read=600)) as r:
                 if r.status not in (200, 201):
+                    await self._progress(backup_id=backup.backup_id, state="error", done=done, total=total)
                     raise BackupAgentError(f"Hochladen fehlgeschlagen ({r.status})")
         except (aiohttp.ClientError, TimeoutError) as e:
+            await self._progress(backup_id=backup.backup_id, state="error", done=done, total=total)
             raise BackupAgentError(f"Hochladen fehlgeschlagen: {e}") from e
-        await self._api("POST", "/v1/backup/commit", {"backup_id": backup.backup_id})
+        await self._progress(backup_id=backup.backup_id, state="check", done=total, total=total)
+        await self._api("POST", "/v1/backup/commit", {"backup_id": backup.backup_id})   # Server prüft die Größe
+        await self._progress(backup_id=backup.backup_id, state="done", done=total, total=total)
 
     async def async_download_backup(self, backup_id: str, **kwargs: Any) -> AsyncIterator[bytes]:
         down = await self._api("GET", f"/v1/backup/{backup_id}/download")

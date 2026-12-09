@@ -104,12 +104,22 @@ def files_of(folder: Path) -> dict:
             for f in sorted(folder.rglob("*")) if f.is_file() and "__pycache__" not in f.parts}
 
 
+def upload_progress(ha_config: Path | None = None) -> dict:
+    """Fortschritt des laufenden Cloud-Uploads (schreibt die Integration), höchstens 10 Min. alt."""
+    f = (ha_config or HA_CONFIG) / "custom_components" / "haglo_cloud" / "progress.json"
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if time.time() - float(d.get("ts", 0)) < 600 else {}
+
+
 def install_integration(api: str, hub: dict, src: Path | None = None, ha_config: Path | None = None) -> bool:
     """Legt haglo_cloud in custom_components ab. True = neu/geändert (Home Assistant muss neu starten)."""
     src = src or INTEGRATION_SRC
     dest = (ha_config or HA_CONFIG) / "custom_components" / "haglo_cloud"
     wanted = files_of(src)
-    have = {k: v for k, v in files_of(dest).items() if k != "connection.json"}
+    have = {k: v for k, v in files_of(dest).items() if k not in ("connection.json", "progress.json")}
     new = have != wanted
     if new:
         for name, data in wanted.items():
