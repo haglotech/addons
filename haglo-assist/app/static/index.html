@@ -403,10 +403,14 @@
   .spin { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   /* Übersicht: eine Karte je Modul; der Chat ist ein Reiter daneben */
-  .nav { display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-right: auto; }
-  .nav button { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-radius: 9px; padding: 7px 14px; cursor: pointer; }
-  .nav button[aria-selected="true"] { background: var(--bg); color: var(--brand); box-shadow: var(--shadow); }
-  body.view-ov main, body.view-ov .composer { display: none; }
+  /* Unten immer die Eingabe; wer etwas fragt, landet im Verlauf – „‹ Übersicht“ führt zurück zu den Karten */
+  .back { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; font: inherit; font-size: 14px; font-weight: 600; color: var(--brand);
+          background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px 7px 8px; cursor: pointer; }
+  .back:hover { border-color: var(--brand); }
+  body.view-ov .back { display: none; }
+  body.view-ov .tl { margin-right: auto; }
+  body.view-ov main { display: none; }
+  body.view-ov .composer { padding-bottom: 4px; }
   body:not(.view-ov) #overview { display: none; }
   #overview { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
   .ovgrid { max-width: 1080px; margin: 0 auto; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
@@ -435,9 +439,7 @@
 </style>
 </head>
 <body>
-  <div class="top"><div class="nav" role="tablist" aria-label="Bereiche">
-    <button type="button" role="tab" id="tabOv" aria-selected="true">Übersicht</button>
-    <button type="button" role="tab" id="tabChat" aria-selected="false">Assistent</button></div><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
+  <div class="top"><button type="button" class="back" id="backOv" aria-label="Zurück zur Übersicht"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Übersicht</button><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
     <div class="devbar hidden" id="devbar"><span>Entwickler</span>
     <select id="devPlan" aria-label="Plan zum Testen">
       <option value="">Automatisch</option><option value="free">Free (fremde Hardware)</option>
@@ -1734,14 +1736,13 @@ let ovData = null, ovTimer = null;
 
 function setView(v) {
   document.body.classList.toggle("view-ov", v === "ov");
-  $("tabOv").setAttribute("aria-selected", String(v === "ov"));
-  $("tabChat").setAttribute("aria-selected", String(v !== "ov"));
   try { localStorage.setItem("haglo.view", v); } catch (e) {}
   clearTimeout(ovTimer);
-  if (v === "ov") loadOverview(); else setTimeout(() => $("wish").focus(), 50);
+  if (v === "ov") loadOverview();
 }
-$("tabOv").addEventListener("click", () => setView("ov"));
-$("tabChat").addEventListener("click", () => setView("chat"));
+$("backOv").addEventListener("click", () => setView("ov"));
+// Abschicken auf der Übersicht öffnet den Verlauf
+$("form").addEventListener("submit", () => { if (document.body.classList.contains("view-ov")) setView("chat"); }, true);
 
 async function loadOverview() {
   try { ovData = await api("api/modules"); renderOverview(ovData); }
@@ -1803,10 +1804,6 @@ function renderOverview(d) {
     `<div class="st">Dein Plan: <b>${esc(p.plan_name || "–")}</b>${p.days_left != null && p.plan === "trial" ? ` · noch ${p.days_left} Tage` : ""}</div>
      <div class="st">${pro ? "Fernzugriff, Backup und KI sind enthalten." : "Assist PRO: Fernzugriff, Backup in der Haglo Cloud und mehr KI – 6,99 € im Monat."}</div>`,
     '<button class="btn2" data-act="plans">Plan & Abo</button>'));
-  // Assistent
-  out.push(card("chat", "chat", "Assistent", "",
-    '<div class="st">Sag, was du brauchst: Dashboards, Automationen, Geräte schalten, Probleme lösen.</div>',
-    '<button class="primary" data-act="chat">Frag Haglo Assist</button>'));
   $("ovGrid").innerHTML = out.join("");
 }
 
@@ -1838,7 +1835,7 @@ $("ovGrid").addEventListener("click", async (e) => {
   setTimeout(loadOverview, 1500);
 });
 
-setView((() => { try { return localStorage.getItem("haglo.view") || "ov"; } catch (e) { return "ov"; } })());
+setView(mem.get("question") || mem.get("automations") ? "chat" : "ov");
 init();
 </script>
 </body>
