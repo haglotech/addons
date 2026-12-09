@@ -1,7 +1,7 @@
 # Haglo Fernzugriff (Entwicklerversion, noch nicht freigegeben)
 
 Eigenes Add-on neben Haglo Assist: Tunnel (frpc) zum Haglo-Relay in Deutschland, feste Adresse
-`https://<10 Zeichen>.rem.haglotech.com` je Gerät. Haglo Assist selbst bleibt unverändert.
+`https://<10 Zeichen>.home.haglotech.com` je Gerät. Haglo Assist selbst bleibt unverändert.
 
 - `app/fern.py` – Anmeldung beim Haglo-Server, Gerät melden, Fernzugriff anfordern, nginx + frpc starten
 - nginx im Add-on entfernt X-Forwarded-For & Co., damit Home Assistant ohne `trusted_proxies` funktioniert
