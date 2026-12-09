@@ -613,6 +613,7 @@
 .ovchips button:hover { color: var(--text); border: 0; }
 @media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
 .bkey{font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.5px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--bg);user-select:all;overflow-wrap:anywhere}
+.stp.fail small{color:var(--warn)} .stp.fail .ic{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -1135,11 +1136,12 @@ function upsell(h) {
 
 function historyMsg(h) {
   const title = h.kind === "dashboard" && h.target ? (h.created ? `Neues Dashboard „${h.target}“ in der Seitenleiste` : h.target === "Startseite" ? "Startseite geändert" : `„${h.target}“ geändert`) : KIND[h.kind], undone = h.undone ? `<div class="gone">↩ Rückgängig gemacht</div>` : "";
+  const nFail = (h.steps || []).filter((s) => s.failed).length;
   const body = h.kind === "answer" ? md(h.text)
-    : `${title ? `<h2>${h.undone ? "" : "✓ "}${esc(title)}</h2>` : ""}${h.text ? md(h.text) : ""}`;
+    : `${title ? `<h2>${h.undone || nFail ? "" : "✓ "}${esc(nFail ? (nFail === (h.steps || []).length ? "Hat nicht geklappt" : "Nicht alles hat geklappt") : title)}</h2>` : ""}${h.text ? md(h.text) : ""}`;
   const open = h.url && !h.undone ? `<a class="btn2" href="${esc(h.url)}" target="_top">Öffnen</a>` : "";
   // Was genau passiert ist: je Gerät eine Zeile mit Symbol und Link zum Gerät
-  const steps = (h.steps || []).length ? `<div class="steps">${h.steps.map((s) => `<a class="stp ${esc(s.icon)}"${s.url ? ` href="${esc(s.url)}" target="_top"` : ""}>
+  const steps = (h.steps || []).length ? `<div class="steps">${h.steps.map((s) => `<a class="stp ${esc(s.icon)}${s.failed ? " fail" : ""}"${s.url ? ` href="${esc(s.url)}" target="_top"` : ""}>
       <span class="ic">${STEP_ICON[s.icon] || STEP_ICON.action}</span>
       <span class="tx"><b>${esc(s.title)}</b>${s.sub ? `<small>${esc(s.sub)}</small>` : ""}</span>
       ${s.url ? '<span class="go2" aria-hidden="true">›</span>' : ""}</a>`).join("")}</div>` : "";

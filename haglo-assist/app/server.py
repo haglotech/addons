@@ -2311,9 +2311,14 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
         elif st["art"] == "hinweis":
             ok, sub = True, st["sub"]
         elif st["art"] == "update_installieren":
-            # Updates dauern Minuten: im Hintergrund nacheinander einspielen, die Oberfläche wartet nicht darauf
-            updates.append(st)
-            ok, sub = True, "wird installiert – den Fortschritt siehst du unter Einstellungen → Updates"
+            eid = st["entity_id"]
+            if "haglo" in eid or eid.endswith("home_assistant_core_update"):
+                # Home Assistant / Haglo Assist starten dabei neu: zuletzt und im Hintergrund
+                updates.append(st)
+                ok, sub = True, "wird installiert – danach startet " + ("Haglo Assist" if "haglo" in eid else "Home Assistant") + " neu"
+            else:
+                # Erst „erledigt“, wenn die neue Version wirklich drauf ist (früher: Fehler wurden verschluckt)
+                ok, sub = await install_update(session, st)
         elif st["art"] == "reparatur_ignorieren":
             async with HAClient(session) as ha:
                 await ha.call("repairs/ignore_issue", domain=st["domain"], issue_id=st["issue_id"], ignore=True)
@@ -2390,11 +2395,41 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
             else f"/config/integrations/integration/{st['domain']}" if st.get("domain") else None
         done.append({"icon": "action", "title": st["title"], "sub": sub, "url": url, **({"failed": True} if not ok else {}),
                      **({"undo": st["undo"]} if st.get("undo") else {})})
-        if not ok:
+        if not ok and st["art"] != "update_installieren":   # ein fehlgeschlagenes Update hält die anderen nicht auf
             break
     if updates:
         asyncio.create_task(install_updates(session, updates))
     return done
+
+
+MARKETPLACE_HINT = ("nicht installiert: Der Marketplace ist noch nicht freigegeben. Öffne einmal Einstellungen → "
+                    "Marketplace und bestätige den Hinweis dort, danach klappt das Update.")
+
+
+async def install_update(session, st: dict, wait: int = 900) -> tuple[bool, str]:
+    """Ein Update einspielen und prüfen, ob die neue Version wirklich installiert ist."""
+    eid = st["entity_id"]
+    body = {"entity_id": eid, **({"backup": True} if st.get("backup") else {})}
+    try:
+        async with HAClient(session) as ha:
+            await asyncio.wait_for(ha.call("call_service", domain="update", service="install", service_data=body), wait)
+    except asyncio.TimeoutError:
+        return False, "dauert länger als 15 Minuten – läuft vielleicht noch, bitte unter Einstellungen → Updates prüfen"
+    except HAError as e:
+        msg = str(e).split(": ", 1)[-1]
+        print(f"Update {eid}: {msg}", flush=True)
+        if "marketplace" in msg.lower() and "warning" in msg.lower():
+            return False, MARKETPLACE_HINT
+        return False, f"nicht installiert: {msg[:200] or 'Fehler ohne Angabe'}"
+    except Exception as e:
+        return False, f"nicht installiert: {str(e)[:200]}"
+    status, ent = await core(session, "GET", f"/states/{eid}")
+    a = ent.get("attributes", {}) if status == 200 and isinstance(ent, dict) else {}
+    if status == 200 and (ent.get("state") == "off" or a.get("installed_version") == a.get("latest_version")):
+        return True, f"installiert, jetzt Version {a.get('installed_version')}"
+    if a.get("in_progress"):
+        return False, "läuft noch – bitte gleich unter Einstellungen → Updates nachsehen"
+    return False, f"nicht installiert: Version ist weiter {a.get('installed_version') or 'unbekannt'}"
 
 
 async def install_updates(session, steps: list[dict]) -> None:
