@@ -3,6 +3,7 @@ der Haglo-Server führt nur Buch (3 Stände, 5 GB). Home Assistant verschlüssel
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -23,6 +24,13 @@ except ImportError:                     # pragma: no cover
 
 CONNECTION = Path(__file__).parent / "connection.json"
 CHUNK = 1024 * 1024
+# Tagsüber gedrosselt, damit der Upload das Internet zu Hause nicht blockiert; nachts (0–6 Uhr) volle Geschwindigkeit.
+DAY_LIMIT = 400 * 1024          # Bytes pro Sekunde, ~3 Mbit/s
+
+
+def _limit() -> int | None:
+    from homeassistant.util import dt as dt_util
+    return None if dt_util.now().hour < 6 else DAY_LIMIT
 PROGRESS = Path(__file__).parent / "progress.json"   # liest das Add-on für die Fortschrittsanzeige
 
 
@@ -75,10 +83,20 @@ class HagloCloudAgent(BackupAgent):
         total, done, last = backup.size, 0, 0.0
         await self._progress(backup_id=backup.backup_id, state="upload", done=0, total=total)
 
+        win = [time.monotonic(), 0]     # Drossel-Fenster: Start, Bytes seitdem
+
         async def counted() -> AsyncIterator[bytes]:
             nonlocal done, last
             async for chunk in raw:
                 done += len(chunk)
+                lim = _limit()
+                if not lim:
+                    win[:] = [time.monotonic(), 0]
+                else:                   # nicht schneller als lim im Schnitt
+                    win[1] += len(chunk)
+                    ahead = win[1] / lim - (time.monotonic() - win[0])
+                    if ahead > 0:
+                        await asyncio.sleep(min(ahead, 5))
                 if time.monotonic() - last > 2:
                     last = time.monotonic()
                     await self._progress(backup_id=backup.backup_id, state="upload", done=done, total=total)
