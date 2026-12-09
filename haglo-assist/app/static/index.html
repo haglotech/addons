@@ -594,13 +594,6 @@
 .bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
 
 /* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
-.hero, .hero.warn { background: none; border: 0; padding: 18px 2px 6px; margin-top: 4px; display: block; }
-.hero .hdot, .hero .pills { display: none; }
-.hero .kicker { font-size: 13px; font-weight: 600; color: var(--brand); letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
-.hero .kicker i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.hero.warn .kicker { color: var(--warn); }
-.hero h1 { font-size: 30px; font-weight: 600; letter-spacing: -.5px; line-height: 1.15; margin: 8px 0 0; }
-.hero p { font-size: 15px; margin-top: 6px; }
 .todo { border: 0; background: var(--surface); border-radius: 16px; padding: 14px 16px 14px 18px; margin-top: 22px; }
 .todo.warn { border: 0; }
 .todo.tip .tt b { font-weight: 600; }
@@ -618,7 +611,7 @@
 .week span { color: var(--text); font-weight: 600; }
 .ovchips button { border: 0; background: var(--surface); color: var(--muted); }
 .ovchips button:hover { color: var(--text); border: 0; }
-@media (max-width: 600px) { .hero h1 { font-size: 23px; } .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
+@media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
 </style>
 </head>
 <body>
@@ -2118,7 +2111,8 @@ function renderOverview(d) {
   const name = (d.user || "").split(" ")[0];
   const ok = !m.warn;
   $("ovHero").className = "hero" + (ok ? "" : " warn");
-  $("ovHero").innerHTML = `<div><div class="kicker"><i></i>${ok ? "Alles läuft" : "Achtung"}</div><h1>${ok ? "Dein Zuhause ist gesichert und erreichbar." : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich.`}</h1>
+  $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
+    <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
     <p>${esc(m.line)}</p></div>`;
   $("ovTodo").innerHTML = m.todos.length ? (m.warn ? `<h2 class="ovh">Braucht dich</h2>` : "") + m.todos.slice(0, 3).map((t, i) =>
     `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
