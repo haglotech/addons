@@ -336,6 +336,9 @@
   .vpair .vqr { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
   .vpair .qr { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 4px; flex: none; }
   .vpair .qr svg { width: 100%; height: 100%; display: block; }
+  .vpair .vtabs { display: flex; gap: 6px; margin: 10px 0 2px; flex-wrap: wrap; }
+  .vpair .vtabs button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .vpair .vtabs button[aria-selected="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
   .vpair .vother { margin-top: 8px; } .vpair .vother p { font-size: inherit; margin: 6px 0; } .vpair .vother summary { cursor: pointer; font-weight: 600; }
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
@@ -1648,12 +1651,15 @@ function vPair(r) {
   const justPaired = r.paired && !!box.dataset.k;     // eben noch Code gezeigt, jetzt gekoppelt → feiern
   if (!r.manual || r.paired) box.dataset.k = "";
   if (r.paired) {
-    if (box.dataset.p === "1" && !justPaired) return;  // schon angezeigt, nicht alle 4 s neu zeichnen
-    box.dataset.p = "1";
+    if (box.dataset.p === "1" + (r.apps || []).join() && !justPaired) return;  // schon angezeigt, nicht alle 4 s neu zeichnen
+    box.dataset.p = "1" + (r.apps || []).join();
     const dev = esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose");
+    const apps = r.apps || [];
+    const call = { "Alexa": "Alexa", "Apple Home": "Hey Siri", "Google Home": "Hey Google" }[apps[0]] || "";
+    const title = apps.length ? `Verbunden mit ${apps.map(esc).join(" und ")}` : "Gekoppelt";
     box.innerHTML = `<div class="vdone"><button class="vok" type="button" aria-label="Animation nochmal zeigen">${PAIR_SVG}<span class="confetti" aria-hidden="true">${"<i></i>".repeat(14)}</span></button>
-      <div><b class="vtitle">Mit Alexa verbunden</b><div>Sag zum Beispiel: „Alexa, schalte ${dev} ein.“</div>
-      <span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der Alexa-App.</span></div></div>`;
+      <div><b class="vtitle">${title}</b><div>${call ? `Sag zum Beispiel: „${call}, schalte ${dev} ein.“` : `Schalte die freigegebenen Geräte jetzt per Sprache, z. B. ${dev}.`}</div>
+      <span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der App.${apps.length < 3 ? " Ein weiteres System dazunehmen: in der ersten App das Gerät teilen bzw. „Mit anderen Apps verknüpfen“." : ""}</span></div></div>`;
     const done = box.querySelector(".vdone");
     const play = () => { done.classList.remove("play"); void done.offsetWidth; done.classList.add("play"); };
     box.querySelector(".vok").onclick = play;
@@ -1664,20 +1670,34 @@ function vPair(r) {
   if (r.manual) {
     if (box.dataset.k === r.manual + r.qr) return;   // alle 4 s neu geladen: nicht neu zeichnen (offene Details bleiben offen)
     box.dataset.k = r.manual + r.qr;
-    box.innerHTML = `<b>Jetzt in der Alexa-App koppeln</b>
+    const common = `<li>Dein Handy muss im <b>selben WLAN</b> wie der Hub sein. Die Kopplung läuft über WLAN/LAN (Matter über IP), Thread brauchst du dafür nicht.</li>`;
+    const tail = `<li>Fragt die App nach dem <b>Kopplungsmodus</b> oder ob du das Gerät zurücksetzen sollst: einfach <b>Ja</b> bzw. <b>Weiter</b>. Der Hub ist bereit, solange hier der Code steht.</li>
+      <li>Kommt der Hinweis <b>„nicht zertifiziert“</b>: Das ist normal (die Brücke im Hub ist kein gekauftes Markengerät). <b>Trotzdem hinzufügen</b> wählen.</li>
+      <li>Nur falls das Scannen nicht klappt: „Code eingeben“ bzw. „Mehr Optionen“ wählen und die Zahl oben eintippen.</li>`;
+    const steps = {
+      alexa: `<ol>${common}<li>Ein <b>Echo-Gerät mit Matter</b> muss im Heimnetz sein.</li>
+        <li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
+        <li>Fragt Alexa nach einem <b>Matter-Logo bzw. QR-Code</b>: <b>Ja</b> wählen und den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in der Alexa-App.</li></ol>`,
+      google: `<ol>${common}<li>Ein <b>Google-Lautsprecher oder Nest-Display</b> mit Matter muss im Heimnetz sein.</li>
+        <li>Google-Home-App → <b>Geräte</b> → <b>Gerät hinzufügen</b> → <b>Matter-fähiges Gerät</b></li>
+        <li>Den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in Google Home.</li></ol>`,
+      apple: `<ol>${common}<li>Home-App → <b>+</b> → <b>Gerät hinzufügen</b></li>
+        <li>Den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in der Home-App. Für die Steuerung von unterwegs braucht Apple einen HomePod oder ein Apple TV.</li></ol>`,
+    };
+    box.innerHTML = `<b>Jetzt koppeln – mit Alexa, Google Home oder Apple Home</b>
       <div class="vqr">${r.qr ? '<div class="qr" id="vQr" role="img" aria-label="Matter-QR-Code zum Koppeln"></div>' : ""}
-        <div><div class="hint">Zahlencode (falls Scannen nicht klappt)</div><div class="code">${esc(r.manual)}</div></div></div>
-      <ol><li>Dein Handy muss im <b>selben WLAN</b> wie der Hub sein. Die Kopplung läuft über WLAN/LAN (Matter über IP), Thread brauchst du dafür nicht. Ein Echo-Gerät mit Matter muss ebenfalls im Heimnetz sein.</li>
-      <li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
-      <li>Fragt Alexa, ob das Gerät ein <b>Matter-Logo bzw. einen QR-Code</b> hat: <b>Ja</b> wählen und den QR-Code oben scannen.</li>
-      <li>Fragt Alexa, ob das Gerät im <b>Kopplungsmodus</b> ist oder ob du es zurücksetzen sollst: einfach <b>Ja</b> bzw. <b>Weiter</b> tippen. Der Hub ist schon bereit, solange hier der Code angezeigt wird.</li>
-      <li>Meldet Alexa, dass das Gerät <b>nicht zertifiziert</b> ist: Das ist normal (die Brücke im Hub ist kein gekauftes Markengerät). Einfach <b>Trotzdem fortfahren</b> wählen.</li>
-      <li>Nur falls das Scannen nicht klappt: die Option für den Zahlencode wählen (z. B. „Code eingeben“) und die Zahl oben eintippen.</li>
-      <li>Danach erscheinen die angehakten Geräte in der Alexa-App.</li></ol>
-      <details class="vother"><summary>Google Home oder Apple Home?</summary>
-      <p><b>Google Home:</b> App → <b>Geräte</b> → <b>Gerät hinzufügen</b> → <b>Matter-fähiges Gerät</b> → QR-Code scannen. Dafür braucht es einen Google-Lautsprecher oder ein Nest-Display mit Matter im Heimnetz.</p>
-      <p><b>Apple Home:</b> App → <b>+</b> → <b>Gerät hinzufügen</b> → QR-Code scannen. Für die Steuerung von unterwegs braucht Apple einen HomePod oder ein Apple TV als Steuerzentrale.</p>
-      <p class="hint">Den Hinweis „Nicht zertifiziertes Gerät“ (Google) bzw. „Nicht zertifiziertes Zubehör“ (Apple) mit <b>Trotzdem hinzufügen</b> bestätigen, das ist normal. Fragt die App nach dem Kopplungsmodus, einfach weiter: Der Hub ist bereit, solange hier der Code steht. Auch hier gilt: Handy im selben WLAN, die Kopplung läuft über WLAN/LAN, nicht über Thread. Der Code gilt für die erste Kopplung. Willst du später ein zweites System dazunehmen, teilst du das Gerät aus der ersten App heraus (dort „Mit anderen Apps verknüpfen“ bzw. „Gerät teilen“).</p></details>`;
+        <div><div class="hint">Ein Code für alle drei Apps. Zahlencode, falls Scannen nicht klappt:</div><div class="code">${esc(r.manual)}</div></div></div>
+      <div class="vtabs" role="tablist">${[["alexa", "Alexa"], ["google", "Google Home"], ["apple", "Apple Home"]].map(([k, n], i) =>
+        `<button type="button" role="tab" data-vt="${k}" aria-selected="${i === 0}">${n}</button>`).join("")}</div>
+      <div id="vSteps">${steps.alexa}</div>
+      <p class="hint">Später ein zweites System dazunehmen: in der ersten App das Gerät teilen bzw. „Mit anderen Apps verknüpfen“.</p>`;
+    box.querySelectorAll("[data-vt]").forEach((t) => t.onclick = () => {
+      box.querySelectorAll("[data-vt]").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+      $("vSteps").innerHTML = steps[t.dataset.vt];
+    });
     if (r.qr) drawQr($("vQr"), r.qr);
   }
   else box.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : `Sprach-Modul startet … das dauert beim ersten Mal bis zu zwei Minuten.`;

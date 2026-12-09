@@ -81,3 +81,15 @@ def test_cloud_url_trennt_test_server_vom_ki_backend(monkeypatch):
                         lambda: {"backend_url": "https://api.haglotech.com/", "cloud_url": "http://192.168.68.111:18010/"})
     assert server.backend_url() == "https://api.haglotech.com"
     assert server.cloud_url() == "http://192.168.68.111:18010"
+
+
+def test_voice_merkt_sich_die_gekoppelten_apps(tmp_path, monkeypatch):
+    import voice
+    monkeypatch.setattr(voice, "STATE_FILE", tmp_path / "voice.json")
+    v = voice.Voice.__new__(voice.Voice)
+    v.log, v.manual, v.qr, v.paired = [], "", "", False
+    v._line("[notice] Commissioned fabric index 2 added on server node for Matterbridge: { fabricIndex: 2, rootVendorId: 4996, label: '' }")
+    v._line("[notice] Commissioned fabric index 1 updated on server node for Matterbridge: { fabricIndex: 1, rootVendorId: 4937, label: 'M' }")
+    assert v.paired and voice.paired_apps() == ["Apple Home"]
+    v._line("Commissioned fabric index 3 added …: { rootVendorId: 4631 }")
+    assert voice.paired_apps() == ["Apple Home", "Alexa"]
