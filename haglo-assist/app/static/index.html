@@ -299,6 +299,40 @@
   .vitem .n { font-weight: 600; color: var(--heading); font-size: 15px; }
   .vitem .d { color: var(--muted); font-size: 13px; }
   .vpair { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 14px; }
+  .vpair .vdone { display: flex; gap: 16px; align-items: center; }
+  .vpair .vtitle { font-size: 18px; color: var(--heading); }
+  .vpair .vok { position: relative; width: 64px; height: 64px; flex: none; border: 0; padding: 6px; border-radius: 50%; background: var(--brand-soft); cursor: pointer; }
+  .vpair .vok svg { width: 52px; height: 52px; display: block; }
+  .vpair .vok .ring { stroke: var(--brand); stroke-dasharray: 145; stroke-dashoffset: 0; }
+  .vpair .vok .tick { stroke: var(--brand); stroke-dasharray: 40; stroke-dashoffset: 0; }
+  .vpair .confetti { position: absolute; inset: 50% auto auto 50%; pointer-events: none; }
+  .vpair .confetti i { position: absolute; width: 7px; height: 7px; border-radius: 2px; opacity: 0; background: var(--brand); }
+  .vpair .confetti i:nth-child(3n) { background: var(--warn); } .vpair .confetti i:nth-child(4n) { background: var(--heading); border-radius: 50%; }
+  .vpair .vdone.play .ring { animation: vRing .6s ease-out both; }
+  .vpair .vdone.play .tick { animation: vTick .35s .5s ease-out both; }
+  .vpair .vdone.play .vok { animation: vPulse 1.2s .75s ease-out; }
+  .vpair .vdone.play .vtitle { animation: vIn .4s .7s ease-out both; }
+  .vpair .vdone.play .confetti i { animation: vBurst 1s .8s cubic-bezier(.2,.7,.3,1) both; }
+  .vpair .confetti i:nth-child(1) { --x: 44px; --y: 14px; --r: 0deg; }
+  .vpair .confetti i:nth-child(2) { --x: 44px; --y: 41px; --r: 53deg; }
+  .vpair .confetti i:nth-child(3) { --x: 27px; --y: 69px; --r: 106deg; }
+  .vpair .confetti i:nth-child(4) { --x: -3px; --y: 46px; --r: 159deg; }
+  .vpair .confetti i:nth-child(5) { --x: -30px; --y: 52px; --r: 212deg; }
+  .vpair .confetti i:nth-child(6) { --x: -61px; --y: 42px; --r: 265deg; }
+  .vpair .confetti i:nth-child(7) { --x: -45px; --y: 7px; --r: 318deg; }
+  .vpair .confetti i:nth-child(8) { --x: -57px; --y: -18px; --r: 11deg; }
+  .vpair .confetti i:nth-child(9) { --x: -54px; --y: -50px; --r: 64deg; }
+  .vpair .confetti i:nth-child(10) { --x: -17px; --y: -43px; --r: 117deg; }
+  .vpair .confetti i:nth-child(11) { --x: 5px; --y: -60px; --r: 170deg; }
+  .vpair .confetti i:nth-child(12) { --x: 37px; --y: -64px; --r: 223deg; }
+  .vpair .confetti i:nth-child(13) { --x: 38px; --y: -26px; --r: 276deg; }
+  .vpair .confetti i:nth-child(14) { --x: 59px; --y: -9px; --r: 329deg; }
+  @keyframes vRing { from { stroke-dashoffset: 145; } to { stroke-dashoffset: 0; } }
+  @keyframes vTick { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+  @keyframes vPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 55%, transparent); } 100% { box-shadow: 0 0 0 22px transparent; } }
+  @keyframes vIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes vBurst { 0% { opacity: 1; transform: translate(-50%, -50%) rotate(0) scale(1); } 100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(.6); } }
+  @media (prefers-reduced-motion: reduce) { .vpair .vdone.play * { animation: none !important; } }
   .vpair .vqr { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
   .vpair .qr { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 4px; flex: none; }
   .vpair .qr svg { width: 100%; height: 100%; display: block; }
@@ -1596,6 +1630,7 @@ function vRender() {
   const before = new Set(vItems.filter((i) => i.on).map((i) => i.id));
   $("vSave").disabled = before.size === vChosen.size && [...vChosen].every((x) => before.has(x));
 }
+const PAIR_SVG = '<svg viewBox="0 0 52 52" width="52" height="52"><circle class="ring" cx="26" cy="26" r="23" fill="none" stroke-width="3"/><path class="tick" d="M15 27l7 7 15-16" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let qrLib = null;
 function drawQr(el, payload) {
   // Matter-QR (MT:…) lokal zeichnen, ohne fremden Dienst; Bibliothek erst bei Bedarf laden
@@ -1608,8 +1643,22 @@ function vPair(r) {
   const box = $("vPair");
   if (!r.enabled) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
+  const justPaired = r.paired && !!box.dataset.k;     // eben noch Code gezeigt, jetzt gekoppelt → feiern
   if (!r.manual || r.paired) box.dataset.k = "";
-  if (r.paired) box.innerHTML = `<b>✓ Gekoppelt.</b> Sag zum Beispiel: „Alexa, schalte ${esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose")} ein.“<br><span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der Alexa-App.</span>`;
+  if (r.paired) {
+    if (box.dataset.p === "1" && !justPaired) return;  // schon angezeigt, nicht alle 4 s neu zeichnen
+    box.dataset.p = "1";
+    const dev = esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose");
+    box.innerHTML = `<div class="vdone"><button class="vok" type="button" aria-label="Animation nochmal zeigen">${PAIR_SVG}<span class="confetti" aria-hidden="true">${"<i></i>".repeat(14)}</span></button>
+      <div><b class="vtitle">Mit Alexa verbunden</b><div>Sag zum Beispiel: „Alexa, schalte ${dev} ein.“</div>
+      <span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der Alexa-App.</span></div></div>`;
+    const done = box.querySelector(".vdone");
+    const play = () => { done.classList.remove("play"); void done.offsetWidth; done.classList.add("play"); };
+    box.querySelector(".vok").onclick = play;
+    if (justPaired) play(); else done.classList.add("still");
+    return;
+  }
+  box.dataset.p = "";
   else if (r.manual) {
     if (box.dataset.k === r.manual + r.qr) return;   // alle 4 s neu geladen: nicht neu zeichnen (offene Details bleiben offen)
     box.dataset.k = r.manual + r.qr;
