@@ -299,6 +299,10 @@
   .vitem .n { font-weight: 600; color: var(--heading); font-size: 15px; }
   .vitem .d { color: var(--muted); font-size: 13px; }
   .vpair { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 14px; }
+  .vpair .vqr { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .vpair .qr { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 4px; flex: none; }
+  .vpair .qr svg { width: 100%; height: 100%; display: block; }
+  .vpair .vother { margin-top: 8px; } .vpair .vother summary { cursor: pointer; font-weight: 600; }
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
   #vFilter { width: 100%; margin: 0 0 10px; box-sizing: border-box; }
@@ -1592,15 +1596,37 @@ function vRender() {
   const before = new Set(vItems.filter((i) => i.on).map((i) => i.id));
   $("vSave").disabled = before.size === vChosen.size && [...vChosen].every((x) => before.has(x));
 }
+let qrLib = null;
+function drawQr(el, payload) {
+  // Matter-QR (MT:…) lokal zeichnen, ohne fremden Dienst; Bibliothek erst bei Bedarf laden
+  const draw = () => { const q = qrcode(0, "M"); q.addData(payload, "Alphanumeric"); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); };
+  if (window.qrcode) return draw();
+  qrLib = qrLib || new Promise((ok, fail) => { const sc = document.createElement("script"); sc.src = "static/vendor/qrcode.js"; sc.onload = ok; sc.onerror = fail; document.head.append(sc); });
+  qrLib.then(draw).catch(() => { el.remove(); });
+}
 function vPair(r) {
   const box = $("vPair");
   if (!r.enabled) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
+  if (!r.manual || r.paired) box.dataset.k = "";
   if (r.paired) box.innerHTML = `<b>✓ Gekoppelt.</b> Sag zum Beispiel: „Alexa, schalte ${esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose")} ein.“<br><span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der Alexa-App.</span>`;
-  else if (r.manual) box.innerHTML = `<b>Jetzt in der Alexa-App koppeln</b><div class="code">${esc(r.manual)}</div>
-      <ol><li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
-      <li>Beim QR-Code die Option für den <b>Zahlencode</b> wählen (Alexa nennt es z. B. „Code eingeben“)</li>
-      <li>Diesen Code eingeben. Danach erscheinen die angehakten Geräte.</li></ol>`;
+  else if (r.manual) {
+    if (box.dataset.k === r.manual + r.qr) return;   // alle 4 s neu geladen: nicht neu zeichnen (offene Details bleiben offen)
+    box.dataset.k = r.manual + r.qr;
+    box.innerHTML = `<b>Jetzt in der Alexa-App koppeln</b>
+      <div class="vqr">${r.qr ? '<div class="qr" id="vQr" role="img" aria-label="Matter-QR-Code zum Koppeln"></div>' : ""}
+        <div><div class="hint">Zahlencode (falls Scannen nicht klappt)</div><div class="code">${esc(r.manual)}</div></div></div>
+      <ol><li>Dein Handy muss im <b>selben WLAN</b> wie der Hub sein. Die Kopplung läuft über WLAN/LAN (Matter über IP), Thread brauchst du dafür nicht. Ein Echo-Gerät mit Matter muss ebenfalls im Heimnetz sein.</li>
+      <li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
+      <li>Fragt Alexa, ob das Gerät ein <b>Matter-Logo bzw. einen QR-Code</b> hat: <b>Ja</b> wählen und den QR-Code oben scannen.</li>
+      <li>Nur falls das Scannen nicht klappt: die Option für den Zahlencode wählen (z. B. „Code eingeben“) und die Zahl oben eintippen.</li>
+      <li>Danach erscheinen die angehakten Geräte in der Alexa-App.</li></ol>
+      <details class="vother"><summary>Google Home oder Apple Home?</summary>
+      <p><b>Google Home:</b> App → <b>Geräte</b> → <b>Gerät hinzufügen</b> → <b>Matter-fähiges Gerät</b> → QR-Code scannen. Dafür braucht es einen Google-Lautsprecher oder ein Nest-Display mit Matter im Heimnetz.</p>
+      <p><b>Apple Home:</b> App → <b>+</b> → <b>Gerät hinzufügen</b> → QR-Code scannen. Für die Steuerung von unterwegs braucht Apple einen HomePod oder ein Apple TV als Steuerzentrale.</p>
+      <p class="hint">Auch hier gilt: Handy im selben WLAN, die Kopplung läuft über WLAN/LAN, nicht über Thread. Der Code gilt für die erste Kopplung. Willst du später ein zweites System dazunehmen, teilst du das Gerät aus der ersten App heraus (dort „Mit anderen Apps verknüpfen“ bzw. „Gerät teilen“).</p></details>`;
+    if (r.qr) drawQr($("vQr"), r.qr);
+  }
   else box.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : `Sprach-Modul startet … das dauert beim ersten Mal bis zu zwei Minuten.`;
 }
 async function openVoice(keep) {
