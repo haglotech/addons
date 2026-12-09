@@ -483,9 +483,9 @@
   .hero .pills span { font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; }
   .hero .pills i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; }
   .hero .pills i.w { background: var(--warn); } .hero .pills i.o { background: var(--muted); opacity: .5; }
-  #ovAsk .composer { max-width: none; padding: 14px 0 0; }
-  #ovAsk .search { border: 2px solid var(--brand); }
-  .ovchips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  body:not(.view-ov) #ovChips { display: none; }
+  body.view-ov .composer .search { border: 2px solid var(--brand); }
+  .ovchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; justify-content: center; }
   .ovchips button { font: inherit; font-size: 13.5px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
   .ovchips button:hover { border-color: var(--brand); color: var(--brand); }
   .ovh { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 22px 0 10px; font-weight: 600; }
@@ -553,13 +553,6 @@
   <section id="overview" aria-label="Übersicht">
     <div class="ovwrap">
       <div class="hero" id="ovHero"><div class="st"><span class="spin"></span>Lade …</div></div>
-      <div id="ovAsk"></div>
-      <div class="ovchips" id="ovChips">
-        <button type="button" data-ask="Prüfe mein System und repariere, was nicht passt">🔧 System prüfen</button>
-        <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">⚡ Strom sparen</button>
-        <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">📊 Dashboard bauen</button>
-        <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">💡 Ideen für Automationen</button>
-      </div>
       <div id="ovTodo"></div>
       <h2 class="ovh">Dein Haglo</h2>
       <div class="ovgrid" id="ovGrid"></div>
@@ -580,6 +573,12 @@
   </main>
 
   <div class="composer">
+    <div class="ovchips" id="ovChips">
+        <button type="button" data-ask="Prüfe mein System und repariere, was nicht passt">🔧 System prüfen</button>
+        <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">⚡ Strom sparen</button>
+        <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">📊 Dashboard bauen</button>
+        <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">💡 Ideen für Automationen</button>
+      </div>
     <form class="search" id="form">
       <input id="wish" autocomplete="off" placeholder="Was soll ich bauen, ändern oder schalten?">
       <button class="send" id="send" aria-label="Los">
@@ -1926,15 +1925,11 @@ function card(id, icon, title, badge, body, actions) {
 const svg = (k, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
 const proBadge = '<span class="badge pro">PRO</span>';
 let ovData = null, ovTimer = null, ovOpen = "";
-const composerHome = document.querySelector(".composer").nextElementSibling;   // Platz unten (vor dem Footer)
 
 function setView(v) {
   document.body.classList.toggle("view-ov", v === "ov");
   try { localStorage.setItem("haglo.view", v); } catch (e) {}
   clearTimeout(ovTimer);
-  // Eingabeleiste: auf der Übersicht direkt unter dem Status, im Verlauf unten
-  const comp = document.querySelector(".composer");
-  if (v === "ov") $("ovAsk").append(comp); else composerHome.before(comp);
   if (v === "ov") loadOverview();
 }
 $("backOv").addEventListener("click", () => setView("ov"));
@@ -1988,7 +1983,7 @@ function ovModel(d) {
   if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
   else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
   else {
-    bs = `${niceDay(last.date)} · ${rows.length} ${rows.length === 1 ? "Stand" : "Stände"}` + (bp.allowed && bp.max_total_bytes ? ` · ${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}` : "");
+    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? `Cloud ${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}` : `${b.count || rows.length} auf dem Hub`);
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
