@@ -1,0 +1,375 @@
+"""Wächter (ab Assist PRO): prüft Home Assistant jede Nacht von selbst.
+
+Er liest nur: Geräte, die seit Stunden nicht erreichbar sind, schwache Batterien, Integrationen mit
+Startfehler, offene Meldungen und Updates. Der einzige Eingriff ist, eine Integration mit Startfehler
+einmal neu zu laden. Er schaltet nie Geräte, Skripte, Szenen oder Automationen.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+STATE_FILE = Path("/data/waechter.json")
+PLANS = ("pro", "max", "trial")      # Wächter gehört zu Assist PRO (auch im Pro-Test)
+RUN_AT = (4, 40)                     # nachts, nach der Sicherung
+BATTERY_LOW = 20                     # Prozent
+OFFLINE_HOURS = 6                    # erst melden, wenn ein Gerät so lange weg ist
+BROKEN = ("setup_error", "setup_retry", "migration_error", "failed_unload")
+RELOADABLE = ("setup_error", "setup_retry")
+SKIP_DOMAINS = ("button", "scene", "event", "update", "automation", "script", "persistent_notification", "zone",
+                "conversation", "tts", "stt", "wake_word", "image", "notify")
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except Exception:
+        return {}
+
+
+def save_state(st: dict) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(st, ensure_ascii=False, indent=1))
+
+
+def allowed(plan: str | None) -> bool:
+    return (plan or "") in PLANS
+
+
+def _age_h(iso: str | None, now: float) -> float:
+    try:
+        return (now - datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()) / 3600
+    except Exception:
+        return 0.0
+
+
+DOMAIN_NAMES = {"dwd_weather_warnings": "Unwetterwarnungen (DWD)", "mobile_app": "Handy-App", "shelly": "Shelly",
+                "mqtt": "MQTT", "zha": "Zigbee", "matter": "Matter", "thread": "Thread", "met": "Wetter",
+                "fritz": "FRITZ!Box", "tplink_deco": "Deco-WLAN", "ping": "Erreichbarkeit (Ping)", "esphome": "ESPHome",
+                "tuya": "Tuya", "hue": "Philips Hue", "sonos": "Sonos", "cast": "Chromecast", "openems": "FENECON"}
+NOT_DEVICE_BATTERY = (r"speicher|storage|marstek|wechselrichter|inverter|\bess\b|\bsoc\b|state of charge|hausbatterie|"
+                      r"powerwall|ladestand|fahrzeug|\bauto\b|\bcar\b|\bev\b|handy|iphone|phone|ipad|tablet|laptop|macbook|watch|uhr\b")
+NOT_DEVICE_BATTERY_PLATFORMS = {"mobile_app", "icloud", "tesla", "tesla_fleet", "teslemetry", "bmw_connected_drive", "mercedes_me",
+                                "renault", "volkswagen_we_connect_id", "skoda_connect", "kia_uvo", "hyundai", "openems", "marstek",
+                                "victron", "solaredge", "fronius", "huawei_solar", "sma", "growatt", "goodwe", "enphase_envoy",
+                                "powerwall", "sonnen", "e3dc", "senec", "ecoflow", "anker_solix", "zendure"}
+PI_OUI = ("B8:27:EB", "DC:A6:32", "E4:5F:01", "D8:3A:DD", "2C:CF:67", "28:CD:C1")
+
+
+def entry_info(e: dict, machine: str | None = None) -> dict:
+    """Integration in Klartext. stale = gehört zu einem früheren Gerät (z. B. Raspberry Pi), nicht zu diesem Hub."""
+    title, dom = e.get("title") or e.get("domain") or "", e.get("domain")
+    on_pi = bool(machine) and machine.startswith("raspberrypi")
+    stale = None
+    label = title
+    if dom == "rpi_power":
+        label = "Stromversorgungs-Prüfung (Raspberry Pi)"
+        stale = None if on_pi or not machine else "Gehört zu einem Raspberry Pi. Dieser Hub ist keiner, sie kann weg."
+    elif dom == "bluetooth" and any(o in title.upper() for o in PI_OUI):
+        label = "Bluetooth-Adapter (Raspberry Pi)"
+        stale = None if on_pi or not machine else "Adapter eines Raspberry Pi, den es an diesem Hub nicht gibt. Er kann weg."
+    elif dom == "bluetooth":
+        label = "Bluetooth-Adapter"
+    elif dom in DOMAIN_NAMES and DOMAIN_NAMES[dom].lower() not in title.lower():
+        label = f"{DOMAIN_NAMES[dom]}: {title}" if title and title != dom else DOMAIN_NAMES[dom]
+    return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
+
+
+def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
+            machine: str | None = None) -> dict:
+    """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist."""
+    now = now or time.time()
+    reg = {e.get("entity_id"): e for e in registry or []}
+    dev_name = {d.get("id"): d.get("name_by_user") or d.get("name") or "" for d in devices or []}
+    findings: list[dict] = []
+
+    # Geräte, die seit Stunden nicht erreichbar sind (je Gerät einmal)
+    offline: dict[str, str] = {}
+    for s in states or []:
+        eid = s.get("entity_id", "")
+        if s.get("state") != "unavailable" or eid.split(".")[0] in SKIP_DOMAINS:
+            continue
+        r = reg.get(eid) or {}
+        if r.get("disabled_by") or r.get("hidden_by") or r.get("entity_category") or r.get("platform") == "demo":
+            continue
+        if _age_h(s.get("last_changed"), now) < OFFLINE_HOURS:
+            continue
+        key = r.get("device_id") or eid
+        offline.setdefault(key, dev_name.get(r.get("device_id")) or (s.get("attributes") or {}).get("friendly_name") or eid)
+    if offline:
+        names = sorted(set(offline.values()))
+        findings.append({"kind": "offline", "title": f"{len(names)} {'Gerät ist' if len(names) == 1 else 'Geräte sind'} nicht erreichbar",
+                         "items": names[:12], "more": max(0, len(names) - 12),
+                         "hint": "Seit mehr als 6 Stunden ohne Verbindung. Meist hilft Batterie prüfen oder Stecker kurz ziehen."})
+
+    # Schwache Batterien – nur tauschbare Gerätebatterien (Sensoren, Taster, Thermostate). Heimspeicher,
+    # Wechselrichter, Handys und Autos zählen nicht: deren Ladestand ist kein Grund zum Tauschen.
+    dev_classes: dict[str, set] = {}
+    for s in states or []:
+        did = (reg.get(s.get("entity_id")) or {}).get("device_id")
+        if did:
+            dev_classes.setdefault(did, set()).add((s.get("attributes") or {}).get("device_class"))
+    low: dict[str, tuple[str, int | None]] = {}
+    for s in states or []:
+        a, eid = s.get("attributes") or {}, s.get("entity_id", "")
+        r = reg.get(eid) or {}
+        if a.get("device_class") != "battery" or r.get("disabled_by") or r.get("platform") in NOT_DEVICE_BATTERY_PLATFORMS:
+            continue
+        did = r.get("device_id")
+        dname = dev_name.get(did) or ""
+        text = f"{a.get('friendly_name', '')} {eid} {dname}"
+        if re.search(NOT_DEVICE_BATTERY, text, re.I) or (did and dev_classes.get(did, set()) & {"power", "energy"}):
+            continue
+        name = (dname or a.get("friendly_name") or eid)
+        for cut in (" Batterie", " Battery", " battery"):
+            name = name.replace(cut, "")
+        val: int | None = None
+        if eid.startswith("sensor."):
+            v = _num(s.get("state"))
+            if v is None or v >= BATTERY_LOW:
+                continue
+            val = round(v)
+        elif not (eid.startswith("binary_sensor.") and s.get("state") == "on"):
+            continue
+        key = did or eid
+        if key not in low or (val is not None and (low[key][1] is None or val < low[key][1])):
+            low[key] = (name, val)
+    if low:
+        lows = sorted(low.values(), key=lambda x: x[1] if x[1] is not None else -1)
+        findings.append({"kind": "battery", "title": f"{len(lows)} {'Batterie ist' if len(lows) == 1 else 'Batterien sind'} fast leer",
+                         "items": [f"{n} · {v} %" if v is not None else n for n, v in lows[:12]], "more": max(0, len(lows) - 12),
+                         "hint": "Bald tauschen, sonst fallen die Geräte aus."})
+
+    # Integrationen mit Startfehler
+    broken = [e for e in entries or [] if e.get("state") in BROKEN and not e.get("disabled_by")]
+    if broken:
+        infos = [entry_info(e, machine) for e in broken]
+        findings.append({"kind": "integration", "title": f"{len(broken)} {'Integration startet' if len(broken) == 1 else 'Integrationen starten'} nicht",
+                         "items": [i["label"] for i in infos], "entries": infos, "more": 0,
+                         "hint": "Meist ist die Verbindung zum Gerät oder Konto weg."})
+
+    open_issues = [i for i in issues or [] if not i.get("ignored") and not i.get("dismissed_version")]
+    if open_issues:
+        findings.append({"kind": "repairs", "title": f"{len(open_issues)} {'Meldung' if len(open_issues) == 1 else 'Meldungen'} in Home Assistant",
+                         "items": [i.get("translation_key") or i.get("issue_id") for i in open_issues[:6]], "more": max(0, len(open_issues) - 6),
+                         "hint": "Unter Reparaturen kann ich sie mir ansehen."})
+
+    ups = [s for s in states or [] if s.get("entity_id", "").startswith("update.") and s.get("state") == "on"]
+    if ups:
+        findings.append({"kind": "updates", "title": f"{len(ups)} {'Update ist' if len(ups) == 1 else 'Updates sind'} bereit",
+                         "items": [(u.get("attributes") or {}).get("title") or (u.get("attributes") or {}).get("friendly_name") or u["entity_id"] for u in ups[:6]],
+                         "more": max(0, len(ups) - 6), "hint": "Unter Updates spiele ich sie mit Sicherung davor ein."})
+
+    return {"findings": findings, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
+                                              for e in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
+
+
+def item_keys(findings: list) -> set:
+    return {f"{f['kind']}:{i}" for f in findings for i in f.get("items", []) if f["kind"] not in ("updates",)}
+
+
+async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None) -> dict:
+    """Eine Prüfung. ha(typ, **daten) = WebSocket-Aufruf, core(method, path) = REST (Status, Antwort)."""
+    async def read():
+        states = await ha("get_states") or []
+        registry = await ha("config/entity_registry/list") or []
+        devices = await ha("config/device_registry/list") or []
+        entries = await ha("config_entries/get") or []
+        try:
+            issues = (await ha("repairs/list_issues") or {}).get("issues", [])
+        except Exception:
+            issues = []
+        return states, registry, devices, entries, issues
+
+    data = await read()
+    res = analyse(*data, machine=machine)
+    fixed, failed = [], []
+    if fix and res["reload"]:
+        for e in res["reload"]:
+            status, _ = await core("POST", f"/config/config_entries/entry/{e['id']}/reload")
+            if status >= 400:
+                failed.append(e["title"])
+        await asyncio.sleep(wait)
+        entries = await ha("config_entries/get") or []
+        state = {x.get("entry_id"): x.get("state") for x in entries}
+        for e in res["reload"]:
+            if e["title"] in failed:
+                continue
+            (fixed if state.get(e["id"]) == "loaded" else failed).append(e["title"])
+        res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine)
+    st = load_state()
+    keys = item_keys(res["findings"])
+    known = set(st.get("known") or [])
+    new = sorted(k.split(":", 1)[1] for k in keys - known) if "known" in st else []
+    st["known"] = sorted(keys)
+    out = {"ts": time.time(), "findings": res["findings"], "fixed": fixed, "failed": failed, "new": new,
+           "count": len(keys)}
+    st["last"] = out
+    save_state(st)
+    return out
+
+
+def due(st: dict, now: datetime | None = None) -> bool:
+    """Heute schon geprüft? Läuft einmal pro Nacht ab RUN_AT (Ortszeit des Add-ons)."""
+    now = now or datetime.now()
+    if st.get("enabled") is False or (now.hour, now.minute) < RUN_AT:
+        return False
+    last = (st.get("last") or {}).get("ts")
+    return not last or datetime.fromtimestamp(last).date() < now.date()
+
+
+# ---------------------------------------------------------------- Mitteilungen aufs Handy
+# Alle 10 Minuten, nur lesen. Eine Mitteilung je Anlass höchstens alle 12 Stunden.
+COOLDOWN_H = 12
+COLD = r"gefrier|tiefk[uü]hl|freezer|k[uü]hlschrank|fridge|k[uü]hltruhe"
+SOLAR = r"\bpv\b|solar|photovoltaik|erzeugung|production|_sum_productionactivepower|wechselrichter|inverter"
+ALARM_CLASSES = {"moisture": "Wasser erkannt", "smoke": "Rauch erkannt", "gas": "Gas erkannt", "carbon_monoxide": "Kohlenmonoxid erkannt"}
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def alerts(states: list, registry: list, mem: dict, now: float | None = None, hour: int | None = None,
+           extra: bool = False) -> list[dict]:
+    """Anlässe für eine Mitteilung. mem merkt sich, seit wann ein Zustand anhält ({key: seit}) und wird
+    hier aktualisiert. Gibt [{key, title, message}] zurück – noch ohne Abkühlzeit (macht due_alerts)."""
+    import re
+    now = now or time.time()
+    hour = datetime.fromtimestamp(now).hour if hour is None else hour
+    reg = {e.get("entity_id"): e for e in registry or []}
+    by_id = {s.get("entity_id"): s for s in states or []}
+    seen, out = set(), []
+
+    def held(key: str, cond: bool, minutes: float) -> bool:
+        if not cond:
+            mem.pop(key, None)
+            return False
+        seen.add(key)
+        mem.setdefault(key, now)
+        return now - mem[key] >= minutes * 60
+
+    for s in states or []:
+        eid, a = s.get("entity_id", ""), s.get("attributes") or {}
+        r = reg.get(eid) or {}
+        if r.get("disabled_by") or r.get("platform") == "demo":
+            continue
+        name = a.get("friendly_name") or eid
+        dc = a.get("device_class")
+        # Wasser, Rauch, Gas: sofort
+        if eid.startswith("binary_sensor.") and dc in ALARM_CLASSES and s.get("state") == "on":
+            out.append({"key": f"alarm:{eid}", "title": ALARM_CLASSES[dc], "message": f"{name} meldet Alarm."})
+        if not extra:
+            continue      # ohne Zusatz-Mitteilungen nur echte Alarme der Melder (keine Schätzungen)
+        # Gefrier-/Kühlschrank: offline oder zu warm
+        if re.search(COLD, f"{name} {eid}", re.I) and eid.split(".")[0] in ("sensor", "binary_sensor"):
+            if held(f"cold_off:{eid}", s.get("state") == "unavailable", 30):
+                out.append({"key": f"cold_off:{eid}", "title": "Kühlgerät ohne Verbindung", "message": f"{name} meldet sich seit 30 Minuten nicht."})
+            t = _num(s.get("state")) if dc == "temperature" else None
+            limit = -12 if re.search(r"gefrier|tiefk|freezer|truhe", f"{name} {eid}", re.I) else 10
+            if held(f"cold_warm:{eid}", t is not None and t > limit, 30):
+                out.append({"key": f"cold_warm:{eid}", "title": "Kühlgerät zu warm", "message": f"{name}: {t:g} °C seit 30 Minuten."})
+        # Heizung erreicht ihr Soll nicht (nur tagsüber, damit die Nachtabsenkung nicht stört)
+        if eid.startswith("climate.") and s.get("state") == "heat":
+            cur, soll = _num(a.get("current_temperature")), _num(a.get("temperature"))
+            if held(f"heat:{eid}", 6 <= hour < 23 and cur is not None and soll is not None and soll - cur > 2, 180):
+                out.append({"key": f"heat:{eid}", "title": "Heizung wird nicht warm", "message": f"{name}: {cur:g} °C statt {soll:g} °C seit 3 Stunden."})
+    # PV liefert bei Sonne nichts (Sonne mind. 20° hoch, 90 Minuten lang ≤ 5 W)
+    sun = by_id.get("sun.sun") or {}
+    sunny = (_num((sun.get("attributes") or {}).get("elevation")) or 0) >= 20
+    for s in states if extra else []:
+        eid, a = s.get("entity_id", ""), s.get("attributes") or {}
+        if not eid.startswith("sensor.") or a.get("device_class") != "power" or (reg.get(eid) or {}).get("disabled_by"):
+            continue
+        if not re.search(SOLAR, f"{a.get('friendly_name', '')} {eid}", re.I) or re.search(r"verbrauch|consumption|netz|grid|batter", f"{a.get('friendly_name', '')} {eid}", re.I):
+            continue
+        w = _num(s.get("state"))
+        if w is not None and str(a.get("unit_of_measurement", "")).lower() == "kw":
+            w *= 1000
+        if held(f"pv:{eid}", sunny and w is not None and w <= 5, 90):
+            out.append({"key": f"pv:{eid}", "title": "PV liefert keinen Strom", "message": f"{a.get('friendly_name') or eid}: seit 90 Minuten fast 0 W, obwohl die Sonne scheint."})
+    for k in [k for k in mem if k not in seen]:
+        mem.pop(k, None)
+    return out
+
+
+def due_alerts(found: list[dict], sent: dict, now: float | None = None) -> list[dict]:
+    """Nur, was in den letzten 12 Stunden noch nicht gemeldet wurde. sent = {key: zeit} wird aktualisiert."""
+    now = now or time.time()
+    out = [a for a in found if now - sent.get(a["key"], 0) >= COOLDOWN_H * 3600]
+    for a in out:
+        sent[a["key"]] = now
+    for k in [k for k, t in sent.items() if now - t > 7 * 86400]:
+        sent.pop(k)
+    return out
+
+
+async def push_targets(ha) -> list[str]:
+    svc = await ha("get_services") or {}
+    return sorted(k for k in (svc.get("notify") or {}) if k.startswith("mobile_app_"))
+
+
+async def check_alerts(ha) -> list[dict]:
+    """Ein Durchlauf: Anlässe finden, fällige Mitteilungen an alle Handys mit der Home-Assistant-App schicken.
+    Ruft nur den Dienst notify.mobile_app_* auf – keine Geräte, Skripte oder Automationen."""
+    st = load_state()
+    if st.get("push") is False:
+        return []
+    states = await ha("get_states") or []
+    registry = await ha("config/entity_registry/list") or []
+    mem, sent = st.setdefault("held", {}), st.setdefault("sent", {})
+    send = due_alerts(alerts(states, registry, mem, extra=bool(st.get("push_extra"))), sent)
+    targets = await push_targets(ha) if send else []
+    for a in send:
+        for t in targets:
+            await ha("call_service", domain="notify", service=t,
+                     service_data={"title": a["title"], "message": a["message"], "data": {"tag": a["key"], "group": "haglo-waechter"}})
+    if send:
+        st["pushed"] = ([{"ts": time.time(), "title": a["title"], "message": a["message"], "to": len(targets)} for a in send]
+                        + st.get("pushed", []))[:10]
+    save_state(st)
+    return send
+
+
+# ---------------------------------------------------------------- Sichere Updates
+def loaded_entries(entries: list) -> dict:
+    return {e["entry_id"]: e.get("title") or e.get("domain") for e in entries or [] if e.get("state") == "loaded" and e.get("entry_id")}
+
+
+def newly_broken(before: dict, entries: list) -> dict:
+    """Integrationen, die vor dem Update liefen und jetzt nicht (gelöschte zählen nicht)."""
+    now = {e.get("entry_id"): e.get("state") for e in entries or []}
+    return {k: t for k, t in before.items() if k in now and now[k] != "loaded"}
+
+
+def update_kind(entity_id: str, registry: list) -> tuple[str, str | None]:
+    """('app', slug) | ('core', None) | ('marketplace', None) | ('other', None)"""
+    r = next((e for e in registry or [] if e.get("entity_id") == entity_id), {})
+    uid, plat = str(r.get("unique_id") or ""), r.get("platform")
+    if plat == "hassio":
+        if uid.startswith("home_assistant_"):
+            return "core", None
+        if uid.endswith("_version"):
+            return "app", uid[: -len("_version")]
+    if plat in ("marketplace", "hacs"):
+        return "marketplace", None
+    return "other", None
+
+
+def pre_update_backup(backups: list, slug: str, since: float) -> dict | None:
+    """Die Sicherung, die Home Assistant direkt vor dem Update der App angelegt hat."""
+    def ts(b):
+        try:
+            return datetime.fromisoformat(str(b.get("date")).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return 0
+    hits = [b for b in backups or [] if ts(b) >= since - 120 and not b.get("homeassistant_included")
+            and any((a.get("slug") if isinstance(a, dict) else a) == slug for a in b.get("addons") or [])]
+    return max(hits, key=ts) if hits else None
