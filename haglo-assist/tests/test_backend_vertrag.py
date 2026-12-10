@@ -114,10 +114,10 @@ def test_vertrag_erkennt_den_fehler_von_1_1_0():
 def test_sicherung_in_backend_repariert_vor_dem_senden(monkeypatch):
     seen = []
 
-    async def reg(session):
+    async def reg(session, base=None):
         return {"hub_id": "h", "secret": "s"}
 
-    async def req(session, method, path, body, headers, timeout):
+    async def req(session, method, path, body, headers, timeout, base=None):
         seen.append(body)
         return {"ok": True}
     monkeypatch.setattr(server, "ensure_registered", reg)
