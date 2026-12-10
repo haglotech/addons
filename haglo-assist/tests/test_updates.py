@@ -118,7 +118,8 @@ def test_reload_ok_only_when_loaded(monkeypatch):
 def test_reload_still_broken_is_honest(monkeypatch):
     reload_setup(monkeypatch, ["setup_retry"])
     ok, sub = asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings"))
-    assert not ok and "startet weiterhin nicht" in sub and "Standort" in sub and "deinem Gerät" in sub and "cf06" not in sub
+    assert not ok and "läuft noch nicht" in sub and "Standort" in sub and "„Immer“" in sub and "cf06" not in sub
+    assert "Home Assistant meldet" not in sub          # bekannte Ursache: nur der nächste Schritt, keine englische Meldung
 
 
 def test_reload_timeout_is_not_an_error_if_it_loads(monkeypatch):

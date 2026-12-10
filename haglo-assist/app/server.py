@@ -50,7 +50,7 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.2.2"
+ADDON_VERSION = "1.2.3"
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -2269,12 +2269,13 @@ def reload_hint(domain: str, state: str, reason: str) -> str:
     """Ehrlicher Hinweis, was man selbst tun kann, wenn eine Integration nach dem Neuladen nicht läuft."""
     reason = re.sub(r"\b[0-9a-f]{32}\b", "deinem Gerät", reason)      # interne IDs nicht zeigen
     r = f" (Home Assistant meldet: {reason[:160]})" if reason else ""
+    # Wo wir die Ursache kennen: nur der nächste Schritt, ohne die englische Meldung von Home Assistant
     if domain == "dwd_weather_warnings":
-        return ("startet weiterhin nicht" + r + ". Diese Wetterwarnungen folgen dem Standort deines Handys – "
-                "erlaube in der Home-Assistant-App den Standort („Immer“) oder stelle in der Integration einen festen Ort ein.")
+        return ("läuft noch nicht, weil der Standort deines Handys fehlt. So geht's: In der Home-Assistant-App am Handy "
+                "den Standort auf „Immer“ erlauben – oder in der Integration einen festen Ort einstellen.")
     if domain == "fritz":
-        return ("startet weiterhin nicht" + r + ". Prüfe, ob die FRITZ!Box erreichbar ist und Benutzer und Passwort in der "
-                "Integration noch stimmen.")
+        return ("läuft noch nicht, weil die FRITZ!Box nicht antwortet. So geht's: Prüfe, ob das Gerät eingeschaltet und im "
+                "Netz ist und ob Benutzer und Passwort in der Integration noch stimmen.")
     if state == "setup_in_progress":
         return "startet noch – das dauert bei diesem Gerät länger. Schau in ein paar Minuten noch einmal nach."
     return "startet weiterhin nicht" + r + ". Öffne die Integration, dort steht, was ihr fehlt."
@@ -2380,9 +2381,9 @@ async def repair_plan(session, steps: list[dict]) -> list[dict]:
         e = await entry_by_id(session, str(st.get("eintrag") or ""))
         if not e or art not in ("integration_neu_laden", "integration_einschalten"):
             raise RuntimeError("Den Reparaturvorschlag konnte ich nicht zuordnen. Es wurde nichts geändert.")
-        name = f"{e.get('title') or e.get('domain')} ({e.get('domain')})"
+        name = waechter.entry_info(e)["label"] or e.get("domain") or ""
         out.append({"art": art, "eintrag": e["entry_id"], "domain": e.get("domain"),
-                    "title": ("Integration neu laden: " if art == "integration_neu_laden" else "Integration einschalten: ") + name,
+                    "title": ("Neu laden: " if art == "integration_neu_laden" else "Einschalten: ") + name,
                     "sub": f"Zustand jetzt: {'ausgeschaltet' if e.get('disabled_by') else e.get('state')}"})
     return out
 
@@ -2495,8 +2496,8 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
             else f"/config/integrations/integration/{st['domain']}" if st.get("domain") else None
         done.append({"icon": "action", "title": st["title"], "sub": sub, "url": url, **({"failed": True} if not ok else {}),
                      **({"undo": st["undo"]} if st.get("undo") else {})})
-        if not ok and st["art"] != "update_installieren":   # ein fehlgeschlagenes Update hält die anderen nicht auf
-            break
+        if not ok and st["art"] not in ("update_installieren", "integration_neu_laden"):
+            break        # ein fehlgeschlagenes Update oder Neuladen hält die anderen, unabhängigen Schritte nicht auf
     if updates:
         asyncio.create_task(install_updates(session, updates))
     return done
@@ -4507,7 +4508,8 @@ async def repair_apply_route(request):
     except Exception as e:
         return web.json_response({"ok": False, "error": err_text(e)}, status=400)
     files = [d.pop("undo") for d in done if d.get("undo")]
-    add_history("control", str(body.get("wish") or ""), str(body.get("erklaerung") or "Reparatur ausgeführt."), steps=done,
+    erkl = re.sub(r"[;,]?\s*[^.;]*(bestätig|bestaetig)[^.]*\.?", ".", str(body.get("erklaerung") or "")).strip(" .")
+    add_history("control", str(body.get("wish") or ""), (erkl + ".") if erkl else "Reparatur ausgeführt.", steps=done,
                 undo={"type": "yaml_file", "items": files} if files else None)
     # Hat ein Schritt nicht geklappt, sagt die Oberfläche das deutlich statt still den Verlauf zu zeigen
     failed = [d for d in done if d.get("failed")]

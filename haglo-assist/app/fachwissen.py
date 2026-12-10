@@ -48,6 +48,7 @@ P_BACKUP = re.compile(r"backup|sicherung|gesichert|sichern", re.I)
 P_BACKUP_FRAGE = re.compile(r"wo\s+(liegen|sind|werden|liegt)|cloud|kündig|kuendig|wie\s+viel\s+(platz|speicher)|wie\s+gro(ß|ss)|"
                             r"verschlüssel|verschluessel|was\s+passiert|automatisch|wie\s+oft|wiederherstell", re.I)
 P_DATEN = re.compile(r"datenschutz|dsgvo|welche\s+daten|meine\s+daten|daten\s+(schick|send|übertrag|uebertrag|speicher)|was\s+(schickst|sendest)", re.I)
+P_NABU = re.compile(r"nabu\s?casa|home\s?assistant\s+(cloud|link)\b|\bha[\s-]cloud", re.I)
 P_WAECHTER = re.compile(r"\bwächter|\bwaechter", re.I)
 P_KOENNEN = re.compile(r"^\s*(was\s+(kannst|machst)\s+du|wer\s+bist\s+du|was\s+ist\s+haglo\s+assist|wofür\s+bist\s+du|wofuer\s+bist\s+du|"
                        r"was\s+kann\s+(ich\s+mit\s+dir|haglo\s+assist)|hilfe\s*$)", re.I)
@@ -56,7 +57,7 @@ P_HUB_LED = re.compile(r"(?=.*\b(mein\s+gerät|mein\s+geraet|das\s+gerät|das\s+
 
 
 def produkt(wish: str) -> str | None:
-    """Fragen zu Haglo Assist selbst: "sprache", "fern", "abo", "backup", "daten", "waechter", "koennen", "hub" oder None.
+    """Fragen zu Haglo Assist selbst: "sprache", "fern", "abo", "backup", "daten", "waechter", "koennen", "hub", "nabu" oder None.
     Nur echte Fragen – ein Befehl wie „Schalte die Alexa-Steckdose aus“ bleibt beim Schnellweg."""
     w = wish.strip()
     if P_KOENNEN.search(w):
@@ -65,6 +66,8 @@ def produkt(wish: str) -> str | None:
         return None
     if P_HUB_LED.search(w):
         return "hub"
+    if P_NABU.search(w):
+        return "nabu"
     if P_WAECHTER.search(w):
         return "waechter"
     if P_SPRACHE.search(w):
@@ -147,6 +150,14 @@ def produkt_text(thema: str, m: dict) -> str:
                 "\n\nAuf Wunsch schickt er dir eine Push-Nachricht aufs Handy bei Wasser-, Rauch-, Gas- oder CO-Alarm. "
                 "App-Updates spielt er sicher ein: vorher gesichert, und geht danach etwas kaputt, wird automatisch zurückgesetzt."
                 "\n\n[Wächter öffnen](#karte:waechter)")
+    if thema == "nabu":
+        fern = "ist bei dir schon dabei" if r.get("allowed") else f"gibt es ab PRO (du hast gerade {pname})"
+        return ("Nein, ein Abo bei Home Assistant Cloud (Nabu Casa) brauchst du nicht. Was es dort gibt, bringt Haglo Assist mit:"
+                f"\n\n- **Fernzugriff** von unterwegs über unseren Server in Deutschland – {fern}"
+                "\n- **Cloud-Backup**, verschlüsselt in der EU (Lite 1 GB, PRO 10 GB, MAX 25 GB)"
+                "\n- **Sprachsteuerung** für Alexa, Google Home und Apple Home über Matter, lokal und ohne Abo"
+                "\n\nDazu kommen der KI-Assistent auf Deutsch und ab PRO der Wächter, der nachts nach deinem System schaut."
+                "\n\n[Plan & Abo öffnen](#karte:plan)")
     if thema == "hub":
         return ("Blinkt oder leuchtet etwas am Haglo-Hub selbst, ist das meist kein Defekt: Beim Start dauert es etwa eine Minute, "
                 "bis Home Assistant da ist – in der Zeit bitte nicht den Strom ziehen. Geht danach http://homeassistant.local nicht "
