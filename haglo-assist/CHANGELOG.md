@@ -1,5 +1,18 @@
 # Änderungen
 
+## 1.2.0
+
+- Neu: Haglo Assist ist jetzt eine eigene App mit Übersicht und Karten für Fernzugriff, Backups, Sprache, Updates, Reparaturen, Wächter und Abo. Der Chat ist ein Teil davon
+- Neu in Assist PRO: Fernzugriff. Dein Home Assistant ist unterwegs unter einer eigenen Adresse erreichbar (ID.home.haglotech.com), verschlüsselt über unseren Server in Deutschland. Ein- und ausschalten in der Karte Fernzugriff
+- Neu: Cloud-Backup. Deine Sicherungen landen auf Wunsch zusätzlich verschlüsselt in der Cloud (EU). Lite 1 GB, PRO 10 GB, MAX 25 GB. Wird der Platz knapp, fällt die älteste Sicherung weg. Das Cloud-Backup schaltest du selbst ein, es geht nie von allein an. Nach dem Ende eines Plans bleiben die Sicherungen 30 Tage zum Herunterladen
+- Neu in Assist PRO: der Wächter. Er schaut nachts nach deinem System, startet hängende Integrationen neu und meldet nur, was neu ist. Auf Wunsch kommt eine Push-Nachricht bei Wasser-, Rauch-, Gas- oder CO-Alarm. App-Updates laufen sicher: Vorher wird gesichert, und geht danach etwas kaputt, wird automatisch zurückgesetzt
+- Reparaturen und „Prüfe mein System“ zeigen jetzt dieselbe Liste. Jeder Punkt hat einen eigenen Knopf „Beheben“
+- „Neu laden“ meldet nur noch Erfolg, wenn die Integration danach wirklich läuft. Sonst steht da ehrlich, was fehlt und was du tun kannst
+- Wetter: „Wie wird das Wetter morgen?“ beantwortet Haglo Assist direkt auf deinem Gerät
+- Größenangaben bei Backups wie in Home Assistant
+- Behoben: Nach einem Neustart konnte die Sprachsteuerung (Matter) in einer Startschleife hängen bleiben
+- Behoben: Bereits installierte Updates wurden noch einmal angeboten, und manche Fehler hießen nur „Unbekannter Fehler“
+
 ## 1.1.2
 
 - Mehr Sicherheit: Jede Anfrage an den Haglo-Server wird vor dem Senden gegen dessen Grenzen geprüft und notfalls angepasst. Ein Fehler wie in 1.1.0 („Ungültige Anfrage“ bei jeder Cloud-Anfrage) kann so nicht mehr bei dir ankommen

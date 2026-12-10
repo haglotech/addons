@@ -49,7 +49,7 @@ def frpc_config(relay: dict, hub_id: str, token: str, subdomain: str, local_port
         "transport.heartbeatTimeout = 900",
         "transport.poolCount = 2",
         'log.to = "console"',
-        'log.level = "warn"',
+        'log.level = "error"',
         "",
         "[[proxies]]",
         'name = "homeassistant"',

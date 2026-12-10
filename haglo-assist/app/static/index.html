@@ -607,6 +607,7 @@
 .wn .pop{opacity:0;animation:wnpop 3s ease infinite} .wn .pop.b{animation-delay:.4s} .wn .pop.c{animation-delay:.8s} .wn .pop.d{animation-delay:1.2s}
 @keyframes wnpop{0%{opacity:0;transform:translateY(4px)}15%,85%{opacity:1;transform:none}100%{opacity:0}}
 .wn .pulse{animation:wnpulse 2s ease-in-out infinite;transform-origin:center;transform-box:fill-box} @keyframes wnpulse{50%{transform:scale(1.08)}}
+.wn .wave{animation:wnwave 1.8s ease-in-out infinite;opacity:.2} .wn .wave.b{animation-delay:.3s} @keyframes wnwave{40%{opacity:1}100%{opacity:.2}}
 @media (prefers-reduced-motion:reduce){.wn *{animation:none!important;opacity:1!important;stroke-dashoffset:0!important}}
 .wlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .wlist li{padding:10px 0;border-top:1px solid var(--line)}
@@ -2348,6 +2349,8 @@ function openMod(id, refresh) {
 const WHATSNEW = { version: "1.2.0", slides: [
   { k: "Assist PRO", t: "Dein Zuhause, auch von unterwegs", p: "Eine feste Adresse für Home Assistant und die App. Ohne Portfreigabe, über unseren Server in Deutschland.", pro: true,
     art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M30 70 60 46l30 24v32H30z"/><path d="M52 102V82h16v20"/><rect x="160" y="40" width="34" height="62" rx="6"/><path d="M172 94h10"/><path class="dash" d="M96 72c22-26 44-26 60-8"/><circle class="pulse" cx="110" cy="30" r="5" fill="currentColor"/></svg>' },
+  { k: "Sprachsteuerung", t: "Alexa, Google Home und Apple Home", p: "Sag einfach „Alexa, Licht im Wohnzimmer an“. Deine Geräte erscheinen über Matter direkt im Heimnetz, ohne Umweg über fremde Clouds. Eingerichtet mit einem QR-Code in der Karte Sprache.",
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="92" y="44" width="36" height="52" rx="18"/><path d="M110 60v18" opacity=".5"/><path class="wave" d="M78 52c-8 10-8 26 0 36"/><path class="wave b" d="M66 42c-14 16-14 40 0 56"/><path class="wave" d="M142 52c8 10 8 26 0 36"/><path class="wave b" d="M154 42c14 16 14 40 0 56"/><circle class="pop" cx="34" cy="70" r="9" fill="currentColor" stroke="none"/><circle class="pop b" cx="186" cy="40" r="9" fill="currentColor" stroke="none"/><circle class="pop c" cx="186" cy="100" r="9" fill="currentColor" stroke="none"/></svg>' },
   { k: "Backups", t: "Sicherungen in der Haglo Cloud", p: "Verschlüsselt außer Haus, Speicher in der EU. Du entscheidest, ob, wie oft und wie viele. Beim Hochladen siehst du Prozent und Restzeit.",
     art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M70 84a20 20 0 1 1 4-39 26 26 0 0 1 50-4 18 18 0 0 1 22 18 16 16 0 0 1-6 25z"/><g class="up"><path d="M108 78V54M98 64l10-10 10 10"/></g><rect x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="currentColor" opacity=".2"/><rect class="fill" x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="#fff"/></svg>' },
   { k: "Assist PRO", t: "Der Wächter passt nachts auf", p: "Er prüft jede Nacht Geräte, Batterien und Integrationen. Was sich sicher beheben lässt, behebt er, und du siehst morgens, was war.", pro: true,
