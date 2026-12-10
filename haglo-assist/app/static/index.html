@@ -584,6 +584,9 @@
   .blist li button:hover { color: var(--brand); border-color: var(--brand); }
 .bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
 .bprog.err{color:#b45309}
+.wlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.wlist li{padding:10px 0;border-top:1px solid var(--line)} .wlist li b{color:var(--heading);font-weight:600}
+.st.m{color:var(--muted);font-size:13px}
 .blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px -10px}
 .blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
 .blist li.upl span.st{color:var(--text)}
@@ -2003,6 +2006,7 @@ function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&am
 
 // ---------------------------------------------------------------- Übersicht (Karten je Modul)
 const ICON = {
+  guard: '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/>',
   remote: '<path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/><circle cx="12" cy="12" r="10"/>',
   backup: '<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9a4.5 4.5 0 0 1-1 9z"/><path d="M12 12v6M9.5 14.5 12 12l2.5 2.5"/>',
   voice: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/>',
@@ -2101,6 +2105,16 @@ function ovModel(d) {
   // Reparaturen
   mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} offene ${nRep === 1 ? "Meldung" : "Meldungen"}` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
   if (nRep) todos.push({ warn: true, title: `${nRep} ${nRep === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Prüfen lassen" });
+  // Wächter (ab PRO)
+  const wa = d.waechter || {}, wl = wa.last;
+  let ws, wd = "";
+  if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
+  else if (wa.running) ws = "Prüft gerade …";
+  else if (!wa.enabled) { ws = "Aus"; wd = "o"; }
+  else if (!wl) { ws = "Prüft heute Nacht zum ersten Mal"; wd = "o"; }
+  else if (wl.findings.length) { ws = `${wl.findings.length} ${wl.findings.length === 1 ? "Hinweis" : "Hinweise"} · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
+  else ws = `Alles in Ordnung · ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
+  mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed });
   // Plan
   const pro = r.allowed || bp.allowed;
   mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: pro ? "KI, Fernzugriff, Backup" : "Fernzugriff & Backup mit PRO", dot: "" , plain: true });
@@ -2238,6 +2252,25 @@ function modDetail(id, d) {
       + (ups.length ? '<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Einspielen</button>' : "")
       + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>');
   }
+  if (id === "waechter") {
+    const w = d.waechter || {}, l = w.last;
+    if (!w.allowed) return card("waechter", "guard", "Wächter", proBadge,
+      '<div class="st">Der Wächter prüft dein Zuhause jede Nacht von selbst: Geräte ohne Verbindung, fast leere Batterien, Integrationen, die nicht starten. Was sich sicher beheben lässt, behebt er, und du siehst morgens, was war.</div>',
+      '<button class="primary" data-act="plans">In Assist PRO freischalten</button>');
+    let wb = "";
+    if (w.running) wb += '<div class="bprog"><span class="spin"></span>Prüft gerade dein System …</div>';
+    else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
+    else {
+      wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}${l.findings.length ? "" : " · alles in Ordnung"}</div>`;
+      if (l.fixed && l.fixed.length) wb += `<div class="st"><b>Erledigt:</b> ${l.fixed.map(esc).join(", ")} neu gestartet, läuft wieder.</div>`;
+      if (l.failed && l.failed.length) wb += `<div class="st"><b>Nicht geklappt:</b> ${l.failed.map(esc).join(", ")} startet auch nach dem Neuladen nicht.</div>`;
+      if (l.findings.length) wb += '<ul class="wlist">' + l.findings.map((f) => `<li><b>${esc(f.title)}</b><div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div><div class="st m">${esc(f.hint)}</div></li>`).join("") + "</ul>";
+    }
+    wb += '<div class="st m">Der Wächter liest nur und lädt höchstens eine Integration neu, die nicht startet. Geräte, Skripte und Automationen schaltet er nie.</div>';
+    return card("waechter", "guard", "Wächter", "", wb,
+      `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`
+      + `<button class="btn2" data-act="waechter-toggle" data-on="${w.enabled ? "" : "1"}">${w.enabled ? "Nachts nicht mehr prüfen" : "Jede Nacht prüfen"}</button>`);
+  }
   if (id === "repair") {
     const n = (d.repairs || {}).open;
     return card("repair", "repair", "Reparaturen", n ? `<span class="badge warn">${n}</span>` : "",
@@ -2280,6 +2313,8 @@ async function ovAction(e) {
       await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
       const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
       await loadOverview(); return; }
+    if (act === "waechter-run") { el.textContent = "Prüft …"; await api("api/waechter/run", {}); await loadOverview(); return; }
+    if (act === "waechter-toggle") { await api("api/waechter", { on: !!el.dataset.on }); await loadOverview(); return; }
     if (act === "cloud-on") { await api("api/backup/cloud", { on: true }); await loadOverview(); return; }
     if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
     if (act === "key-saved") await api("api/backup/key-saved", {});

@@ -32,6 +32,7 @@ import backend_vertrag as vertrag
 import cloud
 import local_ai
 import voice
+import waechter
 
 OPTIONS_FILE = Path("/data/options.json")
 BACKUP_DIR = Path("/data/backups")
@@ -4594,6 +4595,7 @@ async def modules(request):
         out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status", base=cloud_url()))["backup"]
     except BackendError as e:
         out["backup"]["plan"] = {"available": False, "allowed": False, "error": str(e)}
+    out["waechter"] = waechter_info((out.get("plan") or {}).get("plan"))
     out["version"] = ADDON_VERSION
     return web.json_response(out)
 
@@ -4664,6 +4666,78 @@ async def backup_settings(request):
             await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
     except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True})
+
+
+# ---------------------------------------------------------------- Wächter (ab Assist PRO)
+async def plan_key(session) -> str | None:
+    try:
+        return (await backend(session, "GET", "/v1/status"))["status"].get("plan")
+    except BackendError:
+        return None
+
+
+def waechter_info(plan: str | None) -> dict:
+    st = waechter.load_state()
+    return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
+            "running": bool(st.get("running")), "last": st.get("last")}
+
+
+async def waechter_run(app) -> dict:
+    session = app["session"]
+    st = waechter.load_state()
+    st["running"] = True
+    waechter.save_state(st)
+    try:
+        async with HAClient(session) as ha:
+            return await waechter.run(ha.call, lambda m, path: core(session, m, path))
+    finally:
+        st = waechter.load_state()
+        st.pop("running", None)
+        waechter.save_state(st)
+
+
+async def waechter_loop(app):
+    """Prüft einmal pro Nacht (ab 04:40 Ortszeit von Home Assistant) – nur mit Assist PRO und wenn nicht ausgeschaltet."""
+    from zoneinfo import ZoneInfo
+    st = waechter.load_state()
+    if st.pop("running", None):          # nach Neustart mitten in einer Prüfung
+        waechter.save_state(st)
+    await asyncio.sleep(120)
+    tz = None
+    while True:
+        try:
+            if tz is None:
+                async with HAClient(app["session"]) as ha:
+                    tz = ZoneInfo((await ha.call("get_config") or {}).get("time_zone") or "Europe/Berlin")
+            from datetime import datetime
+            if waechter.due(waechter.load_state(), datetime.now(tz).replace(tzinfo=None)) \
+                    and waechter.allowed(await plan_key(app["session"])):
+                r = await waechter_run(app)
+                print(f"[Wächter] {len(r['findings'])} Hinweise, neu geladen: {r['fixed']}, ohne Erfolg: {r['failed']}", flush=True)
+        except Exception as e:
+            print(f"[Wächter] {type(e).__name__}: {e}", flush=True)
+        await asyncio.sleep(600)
+
+
+@routes.post("/api/waechter/run")
+async def waechter_run_now(request):
+    if not waechter.allowed(await plan_key(request.app["session"])):
+        return web.json_response({"ok": False, "error": "Der Wächter ist in Assist PRO enthalten."}, status=403)
+    if waechter.load_state().get("running"):
+        return web.json_response({"ok": False, "error": "Prüfung läuft schon."}, status=409)
+    try:
+        return web.json_response({"ok": True, "last": await waechter_run(request.app)})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+@routes.post("/api/waechter")
+async def waechter_set(request):
+    body = await request.json()
+    st = waechter.load_state()
+    st["enabled"] = bool(body.get("on"))
+    waechter.save_state(st)
     return web.json_response({"ok": True})
 
 
@@ -5208,6 +5282,7 @@ async def on_startup(app):
     resume_timers(app)
     asyncio.create_task(install_agent(app))
     asyncio.create_task(install_mangfall(app))
+    app["waechter_task"] = asyncio.create_task(waechter_loop(app))
     asyncio.create_task(area_map(app))          # Raumliste vorab laden – der erste Befehl ist dann schon schnell
     app["voice"] = voice.Voice(app["session"])
     app["cloud"] = make_cloud(app)
