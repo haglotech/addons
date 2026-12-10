@@ -88,7 +88,7 @@
   .bub .undo:hover { color: var(--text); }
   .bub .gone { font-size: 13px; color: var(--muted); }
   .msg.was .bub { opacity: .6; }
-  .mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; margin-right: 6px; }
+  .mode { display: none !important; border: 1px solid var(--line); border-radius: 999px; padding: 2px; margin-right: 6px; }
   .mode button { border: 0; background: transparent; padding: 4px 11px; border-radius: 999px; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer; }
   .mode button.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
   .msg.tiny .bub { padding: 4px 12px; font-size: 13px; color: var(--muted); background: transparent; border: 1px dashed var(--line); box-shadow: none; }
@@ -216,10 +216,21 @@
   .minilogo { width: 92px; aspect-ratio: 897 / 145; background: var(--logo); flex: none; visibility: hidden;
               -webkit-mask: url("static/logo-mask.png") center / contain no-repeat; mask: url("static/logo-mask.png") center / contain no-repeat; }
   body.has-thread .minilogo { visibility: visible; }
+  /* Übersicht: großes Logo gibt es dort nicht, also immer HAGLO + ASSIST oben; im leeren Chat stehen beide groß in der Mitte */
+  body.view-ov .minilogo { visibility: visible; }
+  body:not(.has-thread):not(.view-ov) .wordmark { visibility: hidden; }
   body.has-thread .brand { display: none; }
-  .devbar { display: flex; align-items: center; gap: 8px; font-size: 12px;
-            background: var(--surface); border: 1px dashed var(--line); border-radius: 12px; padding: 5px 9px; color: var(--muted); }
-  @media (max-width: 760px) { .devbar span { display: none; } .minilogo { width: 70px; } }
+  /* „ASSIST“ neben dem HAGLO-Logo, gleiche Farbe, Höhe passend zur Wortmarke */
+  .wordmark { font-weight: 800; font-size: 15px; letter-spacing: .14em; color: var(--sub); line-height: 1; margin-left: -6px; flex: none; }
+  /* Entwickler-Plan und Versionen stehen im „⋯“-Menü, nicht mehr im Kopf */
+  .menu .devbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+                  border-top: 1px dashed var(--line); margin-top: 4px; padding: 8px 10px 4px; }
+  .menu .devbar.hidden { display: none; }
+  .menu .devbar .dl { flex: 1 1 100%; }
+  .menu .devbar select { flex: 1; min-width: 0; }
+  .mmeta { font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; padding: 8px 10px 4px; white-space: normal; }
+  .mmeta:empty { display: none; }
+  @media (max-width: 760px) { .minilogo { width: 70px; } .wordmark { font-size: 12px; } }
   .devbar select, .devbar button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
             border-radius: 8px; padding: 4px 8px; cursor: pointer; }
   .owner { margin: 0 auto 12px; max-width: 520px; font-size: 13px; color: var(--text); position: relative;
@@ -275,6 +286,44 @@
   .track i.high { background: var(--warn); } .track i.full { background: var(--err); }
   #meters { margin-bottom: 16px; }
   .tag2.inc { color: var(--brand); font-weight: 600; }
+  #planCards.plans { display: block; }
+  .cmpwrap { overflow-x: auto; margin: 4px -4px 0; }
+  .cmp { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  .cmp th, .cmp td { padding: 9px 10px; text-align: center; border-bottom: 1px solid var(--line); }
+  .cmp th:first-child, .cmp td:first-child { text-align: left; position: sticky; left: 0; background: var(--bg); min-width: 170px; }
+  .cmp th { vertical-align: bottom; font-weight: 400; }
+  .cmp .pn { font-weight: 600; color: var(--heading); } .cmp .pp { font-size: 17px; font-weight: 600; color: var(--heading); } .cmp .pp small { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .cmp .rec { background: var(--brand-soft); } .cmp th.rec { border-radius: 12px 12px 0 0; } .cmp tr.act td.rec { border-radius: 0 0 12px 12px; }
+  .cmp .cur { box-shadow: inset 2px 0 0 var(--brand), inset -2px 0 0 var(--brand); }
+  .cmp .pbadge { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; margin-bottom: 4px; background: var(--brand); color: var(--brand-ink); }
+  .cmp .pbadge.cur { background: var(--heading); color: var(--bg); }
+  .cmp .grp td { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; text-align: left; background: var(--surface); }
+  .cmp .grp td:first-child { background: var(--surface); }
+  .cmp .yes { color: var(--brand); font-weight: 600; font-size: 16px; } .cmp .no { color: var(--muted); opacity: .6; }
+  /* Handy: Merkmal als eigene Zeile, darunter die 4 Pläne nebeneinander – alles sichtbar, nichts zum Seitwärts-Wischen */
+  @media (max-width: 600px) {
+    .cmpwrap { overflow: visible; margin: 4px 0 0; }
+    .cmp { min-width: 0; font-size: 13px; display: block; }
+    .cmp thead, .cmp tbody { display: block; }
+    .cmp thead { position: sticky; top: -24px; z-index: 2; background: var(--bg); }
+    .cmp tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .cmp thead th { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: 92px; }
+    .cmp .pp small { display: block; font-size: 11px; } .cmp .pp { line-height: 1.2; }
+    .cmp td, .cmp th { min-width: 0; overflow-wrap: anywhere; }
+    .cmp tr.act td { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; }
+    .cmp tr.act td .tag2 { font-size: 11.5px; line-height: 1.3; }
+    .cmp tr.act .primary, .cmp tr.act .btn2 { padding: 7px 4px !important; font-size: 12px !important; width: 100%; white-space: normal; }
+    .cmp th, .cmp td { padding: 6px 3px; border-bottom: 0; }
+    .cmp th:first-child, .cmp td:first-child { position: static; min-width: 0; grid-column: 1 / -1; text-align: left; background: none; }
+    .cmp thead th:first-child, .cmp tr.act td:first-child { display: none; }
+    .cmp tbody tr:not(.grp):not(.act) td:first-child { padding: 10px 2px 0; font-weight: 600; color: var(--heading); border-top: 1px solid var(--line); }
+    .cmp tbody tr:not(.grp):not(.act) td:not(:first-child) { padding-bottom: 8px; font-size: 12.5px; }
+    .cmp .grp td { padding: 6px 8px; border-radius: 6px; margin-top: 10px; }
+    .cmp th.rec { border-radius: 10px 10px 0 0; } .cmp .pp { font-size: 15px; } .cmp .pbadge { font-size: 10px; padding: 1px 6px; }
+    .cmp tr.act td.rec { border-radius: 0 0 10px 10px; }
+    .cmp tr.act td { padding: 8px 3px; } .cmp tr.act .primary, .cmp tr.act .btn2 { padding: 7px 6px; font-size: 12px; width: 100%; }
+  }
+  .cmp tr.act td { border-bottom: 0; } .cmp tr.act .primary, .cmp tr.act .btn2 { padding: 7px 12px; font-size: 13px; }
   .plan { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
   .plan.cur { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
   .plan b { font-size: 16px; color: var(--heading); }
@@ -299,6 +348,47 @@
   .vitem .n { font-weight: 600; color: var(--heading); font-size: 15px; }
   .vitem .d { color: var(--muted); font-size: 13px; }
   .vpair { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 14px; }
+  .vpair .vdone { display: flex; gap: 16px; align-items: center; }
+  .vpair .vtitle { font-size: 18px; color: var(--heading); }
+  .vpair .vok { position: relative; width: 64px; height: 64px; flex: none; border: 0; padding: 6px; border-radius: 50%; background: var(--brand-soft); cursor: pointer; }
+  .vpair .vok svg { width: 52px; height: 52px; display: block; }
+  .vpair .vok .ring { stroke: var(--brand); stroke-dasharray: 145; stroke-dashoffset: 0; }
+  .vpair .vok .tick { stroke: var(--brand); stroke-dasharray: 40; stroke-dashoffset: 0; }
+  .vpair .confetti { position: absolute; inset: 50% auto auto 50%; pointer-events: none; }
+  .vpair .confetti i { position: absolute; width: 7px; height: 7px; border-radius: 2px; opacity: 0; background: var(--brand); }
+  .vpair .confetti i:nth-child(3n) { background: var(--warn); } .vpair .confetti i:nth-child(4n) { background: var(--heading); border-radius: 50%; }
+  .vpair .vdone.play .ring { animation: vRing .6s ease-out both; }
+  .vpair .vdone.play .tick { animation: vTick .35s .5s ease-out both; }
+  .vpair .vdone.play .vok { animation: vPulse 1.2s .75s ease-out; }
+  .vpair .vdone.play .vtitle { animation: vIn .4s .7s ease-out both; }
+  .vpair .vdone.play .confetti i { animation: vBurst 1s .8s cubic-bezier(.2,.7,.3,1) both; }
+  .vpair .confetti i:nth-child(1) { --x: 44px; --y: 14px; --r: 0deg; }
+  .vpair .confetti i:nth-child(2) { --x: 44px; --y: 41px; --r: 53deg; }
+  .vpair .confetti i:nth-child(3) { --x: 27px; --y: 69px; --r: 106deg; }
+  .vpair .confetti i:nth-child(4) { --x: -3px; --y: 46px; --r: 159deg; }
+  .vpair .confetti i:nth-child(5) { --x: -30px; --y: 52px; --r: 212deg; }
+  .vpair .confetti i:nth-child(6) { --x: -61px; --y: 42px; --r: 265deg; }
+  .vpair .confetti i:nth-child(7) { --x: -45px; --y: 7px; --r: 318deg; }
+  .vpair .confetti i:nth-child(8) { --x: -57px; --y: -18px; --r: 11deg; }
+  .vpair .confetti i:nth-child(9) { --x: -54px; --y: -50px; --r: 64deg; }
+  .vpair .confetti i:nth-child(10) { --x: -17px; --y: -43px; --r: 117deg; }
+  .vpair .confetti i:nth-child(11) { --x: 5px; --y: -60px; --r: 170deg; }
+  .vpair .confetti i:nth-child(12) { --x: 37px; --y: -64px; --r: 223deg; }
+  .vpair .confetti i:nth-child(13) { --x: 38px; --y: -26px; --r: 276deg; }
+  .vpair .confetti i:nth-child(14) { --x: 59px; --y: -9px; --r: 329deg; }
+  @keyframes vRing { from { stroke-dashoffset: 145; } to { stroke-dashoffset: 0; } }
+  @keyframes vTick { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+  @keyframes vPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 55%, transparent); } 100% { box-shadow: 0 0 0 22px transparent; } }
+  @keyframes vIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes vBurst { 0% { opacity: 1; transform: translate(-50%, -50%) rotate(0) scale(1); } 100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(.6); } }
+  @media (prefers-reduced-motion: reduce) { .vpair .vdone.play * { animation: none !important; } }
+  .vpair .vqr { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .vpair .qr { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 4px; flex: none; }
+  .vpair .qr svg { width: 100%; height: 100%; display: block; }
+  .vpair .vtabs { display: flex; gap: 6px; margin: 10px 0 2px; flex-wrap: wrap; }
+  .vpair .vtabs button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .vpair .vtabs button[aria-selected="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
+  .vpair .vother { margin-top: 8px; } .vpair .vother p { font-size: inherit; margin: 6px 0; } .vpair .vother summary { cursor: pointer; font-weight: 600; }
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
   #vFilter { width: 100%; margin: 0 0 10px; box-sizing: border-box; }
@@ -360,8 +450,7 @@
     .pill { font-size: 12px; padding: 5px 10px; }
     #feedback { padding: 6px 8px; }
     #feedback > span { display: none; }
-    .devbar { order: 5; flex: 1 1 100%; min-width: 0; padding: 4px 8px; }
-    .devbar select { flex: 1; min-width: 0; }
+    .wordmark { font-size: 11px; margin-left: -4px; }
     main { padding: 6px 12px 4px; }
     .brand { margin-bottom: 14px; }
     .logo { width: 150px; }
@@ -402,23 +491,199 @@
   @media (max-width: 380px) { .btn2 .long { display: none; } }
   .spin { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* Übersicht: eine Karte je Modul; der Chat ist ein Reiter daneben */
+  /* Unten immer die Eingabe; wer etwas fragt, landet im Verlauf – „‹ Übersicht“ führt zurück zu den Karten */
+  .back { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; font: inherit; font-size: 14px; font-weight: 600; color: var(--brand);
+          background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px 7px 8px; cursor: pointer; }
+  .back:hover { border-color: var(--brand); }
+  body.view-ov .back { display: none; }
+  body.view-ov .tl { margin-right: auto; }
+  body.view-ov main { display: none; }
+  body.view-ov .composer { padding-bottom: 4px; }
+  body:not(.view-ov) #overview { display: none; }
+  #overview { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+  .ovwrap { max-width: 1000px; margin: 0 auto; }
+  .ovgrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: stretch; }
+  .hero { display: flex; gap: 18px; align-items: center; border-radius: 18px; padding: 20px 22px; margin-top: 6px;
+          background: linear-gradient(135deg, var(--brand-soft), var(--surface)); border: 1px solid var(--line); }
+  .hero.warn { background: linear-gradient(135deg, var(--warn-soft), var(--surface)); }
+  .hero .hdot { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--brand); color: var(--brand-ink);
+                box-shadow: 0 0 0 7px color-mix(in srgb, var(--brand) 18%, transparent); }
+  .hero.warn .hdot { background: var(--warn); box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn) 18%, transparent); }
+  .hero h1 { margin: 0; font-size: 24px; font-weight: 600; color: var(--heading); line-height: 1.2; }
+  .hero p { margin: 3px 0 0; color: var(--muted); font-size: 14.5px; }
+  .hero .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .hero .pills span { font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; }
+  .hero .pills i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; }
+  .hero .pills i.w { background: var(--warn); } .hero .pills i.o { background: var(--muted); opacity: .5; }
+  body:not(.view-ov) #ovChips { display: none; }
+  body.view-ov .composer .search { border: 2px solid var(--brand); }
+  .ovchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; justify-content: center; }
+  .ovchips button { font: inherit; font-size: 13.5px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .ovchips button:hover { border-color: var(--brand); color: var(--brand); }
+  .ovh { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 22px 0 10px; font-weight: 600; }
+  .todo { display: flex; align-items: center; gap: 14px; border-radius: 14px; padding: 14px 16px; margin-top: 10px; border: 1px solid var(--line); background: var(--surface); }
+  .todo.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+  .todo .ti { width: 36px; height: 36px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; color: var(--warn); font-weight: 600; flex: none; }
+  .todo .tt { flex: 1; min-width: 0; } .todo .tt b { color: var(--heading); } .todo .tt div { color: var(--muted); font-size: 14px; }
+  .todo .tb { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .todo .primary, .todo .btn2 { padding: 8px 14px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  .mod { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--bg);
+         font: inherit; text-align: left; color: inherit; cursor: pointer; width: 100%; min-height: 76px; }
+  .mod:hover { border-color: var(--brand); }
+  .mod .mi { width: 42px; height: 42px; border-radius: 12px; background: var(--surface); display: grid; place-items: center; flex: none; color: var(--brand); }
+  .mod .mt { flex: 1; min-width: 0; } .mod .mt b { color: var(--heading); font-weight: 600; }
+  .mod .ms { display: block; color: var(--muted); font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .mod .ms i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; vertical-align: 1px; }
+  .mod .ms i.w { background: var(--warn); } .mod .ms i.o { background: var(--muted); opacity: .5; }
+  .mod .chev { color: var(--muted); font-size: 22px; opacity: .6; }
+  .sheet .card { background: none; border: 0; padding: 0; min-height: 0; }
+  .blist li .bm { grid-column: 2; grid-row: 1 / span 2; position: relative; }
+  .blist .tag3 { font-size: 11px; border-radius: 6px; padding: 1px 6px; background: var(--surface); color: var(--muted); margin-right: 4px; }
+  .blist .tag3.c { background: var(--brand-soft); color: var(--brand); }
+  @media (max-width: 560px) { .hero { padding: 16px; gap: 12px; } .hero h1 { font-size: 20px; } .hero .hdot { width: 42px; height: 42px; } .todo { flex-wrap: wrap; } .todo .tb { width: 100%; justify-content: flex-start; } }
+  /* Handy: Kacheln zweispaltig wie in einer App, Vorschläge in einer wischbaren Zeile, Kopf kompakt */
+  @media (max-width: 600px) {
+    #overview { padding: 2px 12px 12px; }
+    .hero { padding: 14px; gap: 12px; border-radius: 16px; align-items: flex-start; }
+    .hero h1 { font-size: 19px; } .hero p { font-size: 13px; }
+    .hero .hdot { width: 36px; height: 36px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 18%, transparent); }
+    .hero .hdot svg { width: 18px; height: 18px; }
+    .hero .pills { gap: 6px; margin-top: 8px; } .hero .pills span { font-size: 12px; padding: 2px 9px; }
+    .ovh { margin: 16px 0 8px; }
+    .todo { padding: 12px; gap: 10px; } .todo .ti { width: 30px; height: 30px; } .todo .tt div { font-size: 13px; }
+    .ovgrid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mod { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; min-height: 118px; border-radius: 16px; }
+    .mod .mi { width: 36px; height: 36px; border-radius: 10px; }
+    .mod .mt b { font-size: 15px; }
+    .mod .ms { font-size: 12.5px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 2px; }
+    .mod .chev { display: none; }
+    .ovchips { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; margin: 0 -16px 8px; padding: 0 16px; scrollbar-width: none;
+               -webkit-mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent); mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent); }
+    .ovchips::-webkit-scrollbar { display: none; }
+    .ovchips button { flex: none; white-space: nowrap; font-size: 13px; }
+    body.view-ov .composer { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 150px; }
+  .card h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--heading); display: flex; align-items: center; gap: 8px; }
+  .card h2 svg { color: var(--brand); flex: none; }
+  .card .st { font-size: 14px; color: var(--muted); }
+  .card .st b { color: var(--text); font-weight: 600; }
+  .card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+  .card .primary, .card .btn2 { padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .badge.on { background: var(--brand-soft); color: var(--brand); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.pro { background: var(--brand); color: var(--brand-ink); }
+  .ask-ext { font-size: 14px; color: var(--text); background: var(--brand-soft); border-radius: 12px; padding: 12px 14px; line-height: 1.5; }
+  .ask-ext .row { margin-top: 10px; }
+  .card a.url { font-weight: 600; color: var(--brand); word-break: break-all; }
+  .blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+  .blist li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .blist li span.n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .blist li span.st { grid-column: 1; font-size: 12.5px; }
+  .bmenu summary { list-style: none; cursor: pointer; padding: 2px 8px; color: var(--muted); font-size: 18px; border-radius: 8px; }
+  .bmenu summary::-webkit-details-marker { display: none; }
+  .bmenu[open] summary { background: var(--surface); }
+  .bmenu > div { position: absolute; right: 0; top: 100%; z-index: 5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--shadow); white-space: nowrap; }
+  .blist li button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
+  .blist li button:hover { color: var(--brand); border-color: var(--brand); }
+.bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
+.bprog.err{color:#b45309}
+#wnSheet{z-index:11} .sheet.wn{max-width:460px;position:relative;text-align:center}
+.wn .wnart{height:150px;display:grid;place-items:center;margin:4px 0 14px;border-radius:14px;background:var(--surface);overflow:hidden}
+.wn .wnart svg{width:220px;height:130px;color:var(--brand)}
+.wn .wnk{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.wn h2{margin:0 0 8px;font-size:21px;color:var(--heading)} .wn p{margin:0 auto;color:var(--muted);max-width:360px;line-height:1.5}
+.wn .wndots{display:flex;gap:6px;justify-content:center;margin:18px 0 14px} .wn .wndots i{width:6px;height:6px;border-radius:3px;background:var(--line);transition:width .3s,background .3s}
+.wn .wndots i.on{width:18px;background:var(--brand)}
+.wn .row{justify-content:center} .wn .pro{display:inline-block;margin-left:6px;vertical-align:2px}
+.wn .slide{animation:wnin .35s ease}
+@keyframes wnin{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+.wn .dash{stroke-dasharray:4 6;animation:wndash 1.2s linear infinite} @keyframes wndash{to{stroke-dashoffset:-20}}
+.wn .fill{animation:wnfill 2.4s ease-in-out infinite;transform-origin:left} @keyframes wnfill{0%{transform:scaleX(.05)}70%,100%{transform:scaleX(1)}}
+.wn .up{animation:wnup 1.6s ease-in-out infinite} @keyframes wnup{0%{transform:translateY(8px);opacity:0}40%{opacity:1}100%{transform:translateY(-8px);opacity:0}}
+.wn .draw{stroke-dasharray:40;stroke-dashoffset:40;animation:wndraw 2.4s ease forwards infinite} @keyframes wndraw{0%,15%{stroke-dashoffset:40}45%,100%{stroke-dashoffset:0}}
+.wn .pop{opacity:0;animation:wnpop 3s ease infinite} .wn .pop.b{animation-delay:.4s} .wn .pop.c{animation-delay:.8s} .wn .pop.d{animation-delay:1.2s}
+@keyframes wnpop{0%{opacity:0;transform:translateY(4px)}15%,85%{opacity:1;transform:none}100%{opacity:0}}
+.wn .pulse{animation:wnpulse 2s ease-in-out infinite;transform-origin:center;transform-box:fill-box} @keyframes wnpulse{50%{transform:scale(1.08)}}
+.wn .wave{animation:wnwave 1.8s ease-in-out infinite;opacity:.2} .wn .wave.b{animation-delay:.3s} @keyframes wnwave{40%{opacity:1}100%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.wn *{animation:none!important;opacity:1!important;stroke-dashoffset:0!important}}
+.wlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.wlist li{padding:10px 0;border-top:1px solid var(--line)}
+.wlist .ri{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0;font-size:14px}
+.wlist .ri .btn2{padding:5px 10px;font-size:13px;white-space:nowrap} .wlist li b{color:var(--heading);font-weight:600}
+.st.m{color:var(--muted);font-size:13px}
+.blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px -10px}
+.blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
+.blist li.upl span.st{color:var(--text)}
+.blist li.upl .rbar{grid-column:1 / -1;height:3px;border-radius:2px;background:rgba(127,127,127,.25);margin-top:8px;overflow:hidden}
+.blist li.upl .rbar i{display:block;height:100%;background:#fff;border-radius:2px;transition:width .6s}
+.bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin:8px 0 0;max-width:none;overflow:hidden}
+.bprog .bar i{display:block;height:100%;background:#fff;border-radius:3px;animation:none;transition:width .6s}
+.bmenu .del{color:#dc2626}
+.ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
+.week{margin:18px 2px 0;color:var(--muted);font-size:14px;text-align:center}
+.blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
+.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
+.bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+
+/* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
+.todo { border: 0; background: var(--surface); border-radius: 16px; padding: 14px 16px 14px 18px; margin-top: 22px; }
+.todo.warn { border: 0; }
+.todo.tip .tt b { font-weight: 600; }
+.todo .btn2 { border: 0; background: none; color: var(--muted); }
+.todo .btn2:hover { color: var(--text); }
+.ovgrid { margin-top: 22px; gap: 10px; }
+.mod { border: 0; background: var(--surface); border-radius: 16px; padding: 16px 18px; min-height: 0; transition: background .15s; }
+.mod:hover { border: 0; background: color-mix(in srgb, var(--surface) 80%, var(--text) 6%); }
+.mod .mi { background: none; width: 24px; height: 24px; border-radius: 0; color: var(--muted); }
+.mod .mt b { font-size: 15.5px; }
+.mod .ms { font-size: 13.5px; margin-top: 2px; }
+.mod .ms i { width: 6px; height: 6px; vertical-align: 2px; }
+.mod .chev { font-size: 18px; opacity: .35; }
+.week { text-align: left; margin: 20px 2px 0; font-size: 13.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+.week span { color: var(--text); font-weight: 600; }
+.ovchips button { border: 0; background: var(--surface); color: var(--muted); }
+.ovchips button:hover { color: var(--text); border: 0; }
+@media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
+.bkey{font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.5px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--bg);user-select:all;overflow-wrap:anywhere}
+.stp.fail small{color:var(--warn)} .stp.fail .ic{color:var(--warn)}
+.bset{margin-top:12px;padding:10px 0 0;border-top:1px solid var(--line)} .bset summary{cursor:pointer;color:var(--muted);font-size:14px}
+.bset label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.bset select{font:inherit;background:var(--surface);color:var(--text);border:0;border-radius:8px;padding:6px 10px}
 </style>
 </head>
 <body>
-  <div class="top"><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
-    <div class="devbar hidden" id="devbar"><span>Entwickler</span>
-    <select id="devPlan" aria-label="Plan zum Testen">
-      <option value="">Automatisch</option><option value="free">Free (fremde Hardware)</option>
-      <option value="lite">Lite inklusive (Haglo-Gerät)</option><option value="pro">Pro</option><option value="max">Max</option>
-    </select>
-    <button id="devReset">Limits zurücksetzen</button></div></div><a id="pill" class="pill hidden" role="button" tabindex="0"></a>
+  <div class="top"><button type="button" class="back" id="backOv" aria-label="Zurück zur Übersicht"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Übersicht</button><div class="tl"><div class="minilogo" role="img" aria-label="HAGLO Assist"></div>
+<span class="wordmark" aria-hidden="true">ASSIST</span></div><a id="pill" class="pill hidden" role="button" tabindex="0"></a>
     <button class="btn2" id="feedback" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Feedback</span></button>
     <div class="more"><button class="btn2" id="moreBtn" type="button" aria-label="Mehr" aria-haspopup="true" aria-expanded="false" title="Mehr"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
       <div class="menu hidden" id="moreMenu" role="menu">
-        <button type="button" class="tool mi" id="voiceLink" title="Sprachsteuerung (Alexa)" aria-label="Sprachsteuerung"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/></svg>Sprachsteuerung (Alexa)</button>
+        <button type="button" class="tool mi hidden" id="voiceLink" title="Sprachsteuerung" aria-label="Sprachsteuerung"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/></svg>Sprachsteuerung</button>
         <button type="button" class="tool mi hidden" id="localLink" title="Haglo Local – KI direkt auf dem Hub" aria-label="Haglo Local"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>Lokal</button>
+        <div class="devbar hidden" id="devbar" role="group" aria-label="Entwickler"><span class="dl">Entwickler · Plan zum Testen</span>
+          <select id="devPlan" aria-label="Plan zum Testen">
+            <option value="">Automatisch</option><option value="free">Free (fremde Hardware)</option>
+            <option value="lite">Lite inklusive (Haglo-Gerät)</option><option value="pro">Pro</option><option value="max">Max</option>
+          </select>
+          <button type="button" id="devReset">Limits zurücksetzen</button></div>
+        <button type="button" class="tool mi" id="whatsNewLink" title="Was ist neu" aria-label="Was ist neu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z"/></svg>Was ist neu</button>
         <button type="button" class="tool mi" id="versionsLink" title="Versionen" aria-label="Versionen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Versionen</button>
+        <div class="mmeta" id="ovMeta"></div>
       </div></div></div>
+
+  <section id="overview" aria-label="Übersicht">
+    <div class="ovwrap">
+      <div class="hero" id="ovHero"><div class="st"><span class="spin"></span>Lade …</div></div>
+      <div id="ovTodo"></div>
+      <div class="ovgrid" id="ovGrid"></div>
+      <div class="week" id="ovWeek"></div>
+    </div>
+  </section>
+
+  <div class="sheet-bg hidden" id="wnSheet" role="dialog" aria-modal="true" aria-labelledby="wnTitle"><div class="sheet wn"><button class="close" id="wnClose" aria-label="Schließen">×</button><div id="wnBody"></div></div></div>
+  <div class="sheet-bg hidden" id="modSheet"><div class="sheet"><button class="close" id="modClose" aria-label="Schließen">×</button><div id="modBody"></div></div></div>
 
   <main id="main">
     <div class="brand">
@@ -431,6 +696,12 @@
   </main>
 
   <div class="composer">
+    <div class="ovchips" id="ovChips">
+        <button type="button" data-ask="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">System prüfen</button>
+        <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">Strom sparen</button>
+        <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">Dashboard bauen</button>
+        <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">Ideen für Automationen</button>
+      </div>
     <form class="search" id="form">
       <input id="wish" autocomplete="off" placeholder="Was soll ich bauen, ändern oder schalten?">
       <button class="send" id="send" aria-label="Los">
@@ -442,7 +713,7 @@
       <div class="tools">
         <div class="mode" role="group" aria-label="Antwortart">
           <button type="button" data-mode="auto" title="Auto: erst direkt auf dem Hub (Schnellweg, Haglo Local), was dort nicht geht, über die Cloud. Empfohlen.">Auto</button>
-          <button type="button" data-mode="lokal" title="Lokal: nur direkt auf deinem Hub – ohne Internet, ohne Kontingent. Die Cloud wird nie gefragt.">⚡ Lokal</button>
+          <button type="button" data-mode="lokal" title="Lokal: nur direkt auf deinem Hub – ohne Internet, ohne Kontingent. Die Cloud wird nie gefragt.">Lokal</button>
           <button type="button" data-mode="cloud" title="Cloud: alles über die Cloud-KI. Haglo Assist wählt selbst, ob schnell oder gründlich – große Aufgaben bekommen mehr Denkzeit.">☁ Cloud</button>
         </div>
         <button type="button" class="tool" id="histLink" title="Verlauf" aria-label="Verlauf"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>Verlauf</button>
@@ -489,9 +760,9 @@
   <div class="sheet-bg hidden" id="voice">
     <div class="sheet wide">
       <button class="close" id="voiceClose" aria-label="Schließen">×</button>
-      <h3>Sprachsteuerung <span class="kind">Beta</span></h3>
+      <h3>Sprachsteuerung</h3>
       <p class="now">Schalte ausgewählte Geräte per Sprache mit Alexa – auch Google Home und Apple Home funktionieren. Die Verbindung läuft direkt in deinem Heimnetz über Matter, ohne Haglo-Server und ohne Cloud-Konto bei uns.</p>
-      <label class="vtoggle"><input type="checkbox" id="vOn"><span><b>Sprachsteuerung einschalten</b><br>Nur die Geräte, die du unten anhakst, sind für Alexa sichtbar.</span></label>
+      <label class="vtoggle"><input type="checkbox" id="vOn"><span><b>Sprachsteuerung einschalten</b><br>Nur die Geräte, die du unten anhakst, sind für Alexa, Google und Apple sichtbar.</span></label>
       <div id="vPair" class="vpair hidden"></div>
       <div id="vBody" class="hidden">
         <input id="vFilter" class="fld" placeholder="Gerät suchen …" autocomplete="off">
@@ -564,10 +835,9 @@
         <button class="btn2" id="portal">Abo verwalten</button>
         <button class="btn2" id="cancel">Verträge hier kündigen</button>
       </div>
-      <p class="hint">Die Limits füllen sich laufend wieder auf. Große Dashboards und lange Wünsche verbrauchen mehr als kleine Änderungen.</p>
+      <p class="now"><b>Schalten, Dimmen und einfache Fragen sind in jedem Plan unbegrenzt.</b> Das läuft direkt auf deinem Hub, ohne Internet. Der Plan bestimmt nur, wie viel Cloud-KI du für große Aufgaben hast, etwa Dashboards und Automationen. Sie füllt sich laufend wieder auf.</p>
+      <p class="hint" id="planHint">Bezahlung, Rechnungen und Kündigung laufen über Stripe.</p>
       <p class="hint" id="hubId"></p>
-      <p class="now">⚡ <b>Schnellweg und Haglo Local sind in jedem Plan unbegrenzt</b> – Schalten, Dimmen und einfache Fragen laufen direkt auf deinem Hub, ohne Internet. Dein Plan bestimmt, wie viel Cloud-KI du für große Aufgaben nutzen kannst: Dashboards, Automationen, Reparaturen.</p>
-      <p class="hint" id="planHint">Bezahlung, Rechnungen und Kündigung laufen sicher über unseren Zahlungsdienst Stripe.</p>
       <details class="ask">
         <summary>Integration anfragen</summary>
         <form id="askForm">
@@ -606,12 +876,12 @@ async function api(path, body) {
   if (data.prefs) { ownerHidden = !!data.prefs.owner_hint_dismissed; showMode(data.prefs.mode); }
   if (data.features) {                     // schlanke Ausgabe: ohne Sprachmodell bzw. ohne Alexa-Sprachsteuerung
     features = data.features;
-    $("voiceLink").classList.toggle("hidden", data.features.voice === false);
+    $("voiceLink").classList.add("hidden");          // Sprachsteuerung hat ihre Kachel in der Übersicht
   }
   if (data.trial) setTrial(data.trial);
   if ("terms_update" in data) showTermsUpdate(data.terms_update);
   if ("update" in data) showUpdate(data.update);
-  if (!data.ok) { const e = new Error(data.error || "Unbekannter Fehler"); e.code = data.error; throw e; }
+  if (!data.ok) { const e = new Error(data.error || "Etwas ist schiefgelaufen. Bitte noch einmal versuchen."); e.code = data.error; throw e; }
   return data;
 }
 
@@ -699,6 +969,7 @@ function setTrial(t) {
   } else {
     p.innerHTML = `${esc(t.plan_name)}${gift ? " inklusive" : ""} · ${used}`;
     if (pct >= 80) p.classList.add("warn");
+    else p.classList.add("hidden");        // Kontingent nur zeigen, wenn es knapp wird
   }
   if (!t.expired && wasExpired) { dismiss(); setInputs(true); }
   wasExpired = !!t.expired;
@@ -904,16 +1175,17 @@ function upsell(h) {
 
 function historyMsg(h) {
   const title = h.kind === "dashboard" && h.target ? (h.created ? `Neues Dashboard „${h.target}“ in der Seitenleiste` : h.target === "Startseite" ? "Startseite geändert" : `„${h.target}“ geändert`) : KIND[h.kind], undone = h.undone ? `<div class="gone">↩ Rückgängig gemacht</div>` : "";
+  const nFail = (h.steps || []).filter((s) => s.failed).length;
   const body = h.kind === "answer" ? md(h.text)
-    : `${title ? `<h2>${h.undone ? "" : "✓ "}${esc(title)}</h2>` : ""}${h.text ? md(h.text) : ""}`;
+    : `${title ? `<h2>${h.undone || nFail ? "" : "✓ "}${esc(nFail ? (nFail === (h.steps || []).length ? "Hat nicht geklappt" : "Nicht alles hat geklappt") : title)}</h2>` : ""}${h.text ? md(h.text) : ""}`;
   const open = h.url && !h.undone ? `<a class="btn2" href="${esc(h.url)}" target="_top">Öffnen</a>` : "";
   // Was genau passiert ist: je Gerät eine Zeile mit Symbol und Link zum Gerät
-  const steps = (h.steps || []).length ? `<div class="steps">${h.steps.map((s) => `<a class="stp ${esc(s.icon)}"${s.url ? ` href="${esc(s.url)}" target="_top"` : ""}>
+  const steps = (h.steps || []).length ? `<div class="steps">${h.steps.map((s) => `<a class="stp ${esc(s.icon)}${s.failed ? " fail" : ""}"${s.url ? ` href="${esc(s.url)}" target="_top"` : ""}>
       <span class="ic">${STEP_ICON[s.icon] || STEP_ICON.action}</span>
       <span class="tx"><b>${esc(s.title)}</b>${s.sub ? `<small>${esc(s.sub)}</small>` : ""}</span>
       ${s.url ? '<span class="go2" aria-hidden="true">›</span>' : ""}</a>`).join("")}</div>` : "";
   const undo = h.can_undo ? `<div class="links"><button class="undo" data-undo="${esc(h.id)}">Rückgängig</button></div>` : "";
-  const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">⚡ Lokal</div>`
+  const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">Lokal</div>`
     : h.route ? `<div class="lok cloud">☁ Cloud${upsell(h)}</div>` : "";
   return (h.wish ? `<div class="msg user"><div class="bub">${esc(h.wish)}</div></div>` : "")
     + `<div class="msg bot${h.undone ? " was" : ""}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
@@ -959,7 +1231,11 @@ $("result").addEventListener("click", async (e) => {
   try { await api("api/history/undo", { id: b.dataset.undo }); await loadHistory(); }
   catch (err) { b.disabled = false; b.textContent = "Rückgängig"; alert(err.message); }
 });
-$("histLink").addEventListener("click", () => { started = true; loadHistory(true); });
+// „Verlauf“ unten: immer ins Gespräch wechseln und den bisherigen Verlauf aufgeklappt zeigen
+$("histLink").addEventListener("click", async () => {
+  setView("chat"); started = true; await loadHistory(true);
+  const f = $("foldOld"); if (f) { f.open = true; f.scrollIntoView({ block: "start" }); }
+});
 document.addEventListener("click", async (e) => {
   if (!e.target.closest("[data-clear]")) return;
   if (!confirm("Den Gesprächsverlauf leeren? Deine Dashboards, Automationen und Versionen bleiben erhalten.")) return;
@@ -999,7 +1275,7 @@ async function init() {
     let m = `${s.entities} ${s.entities === 1 ? "Gerät" : "Geräte"} in ${s.areas.length} ${s.areas.length === 1 ? "Raum" : "Räumen"} erkannt`;
     if (!s.api_key) m += " · ⚠ API-Schlüssel fehlt";
     $("meta").textContent = m;
-    if (s.hub_id) $("hubId").textContent = "Hub-ID (für Anfragen zu deinen Daten): " + s.hub_id;
+    if (s.hub_id) $("hubId").textContent = "Deine Hub-ID, falls du Fragen zu deinen Daten hast: " + s.hub_id;
   } catch (e) {
     $("meta").textContent = "Geräte konnten nicht gelesen werden: " + e.message;
   }
@@ -1011,7 +1287,8 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); run($("wish").
 $("moreBtn").addEventListener("click", (e) => { e.stopPropagation(); const m = $("moreMenu"); m.classList.toggle("hidden");
   $("moreBtn").setAttribute("aria-expanded", String(!m.classList.contains("hidden"))); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".more")) $("moreMenu").classList.add("hidden"); });
-$("moreMenu").addEventListener("click", () => setTimeout(() => $("moreMenu").classList.add("hidden"), 0));
+$("moreMenu").addEventListener("click", (e) => { if (e.target.closest("#devbar")) return;   // Plan-Auswahl/Limits: Menü offen lassen
+  setTimeout(() => $("moreMenu").classList.add("hidden"), 0); });
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => run(c.dataset.w, c.textContent)));
 
 function run(wish, label) {
@@ -1161,7 +1438,7 @@ async function openPlans() {
 
 function planHint(text, err) {
   const h = $("planHint");
-  h.textContent = text || "Bezahlung, Rechnungen und Kündigung laufen sicher über unseren Zahlungsdienst Stripe.";
+  h.textContent = text || "Bezahlung, Rechnungen und Kündigung laufen über Stripe.";
   h.classList.toggle("err", !!err);
 }
 
@@ -1178,25 +1455,46 @@ function renderPlans() {
   $("planNow").innerHTML = !trial.plan ? "" :
     `Aktuell: <b>${esc(trial.plan_name)}</b>` + (trial.plan === "trial"
       ? ` – ${trial.days_left} ${trial.days_left === 1 ? "Tag" : "Tage"} lang die Limits von ${esc(catalog.plans[trial.level].name)}`
-      : sub.cancel_at_period_end ? " · gekündigt zum Ende der Laufzeit" : "");
+      : sub.cancel_at_period_end ? " · gekündigt zum Ende der Laufzeit"
+      : !sub.active && trial.plan_override ? (trial.dev ? " · in der Entwickler-Leiste gewählt" : " · freigeschaltet") : "");
   $("meters").innerHTML = meter(`${hours}-Stunden-Limit`, trial.window) + meter("Wochenlimit", trial.week);
   $("manage").classList.toggle("hidden", !sub.active);
-  $("planCards").innerHTML = Object.entries(catalog.plans).map(([key, p]) => {
-    const cur = (trial.level || trial.plan) === key, included = trial.included_plan === key;
-    let price = "0 €", action = `<span class="tag2">${cur ? "Dein aktueller Plan" : "Für alle"}</span>`;
-    if (key !== "free") {
-      price = interval === "year" ? `${money(p.price_year_eur)} <small>/ Jahr</small>` : `${money(p.price_month_eur)} <small>/ Monat</small>`;
-      const bookable = (catalog.bookable[key] || []).includes(interval);
-      if (included) action = `<span class="tag2 inc">Inklusive, weil du bei Haglo gekauft hast${trial.included_until ? ` – mindestens bis ${new Date(trial.included_until * 1000).toLocaleDateString("de-DE")}` : ""}</span>`;
-      else if (sub.plan === key) action = `<span class="tag2">Dein Abo</span>`;
-      else if (sub.active) action = `<button class="btn2" data-portal>Wechseln</button>`;
-      else if (bookable) action = `<button class="primary" data-plan="${esc(key)}">${trial && trial.trial_offer_days
-        ? `${trial.trial_offer_days} Tage gratis testen` : `${esc(p.name)} wählen`}</button>`;
-      else action = `<span class="tag2">Bald verfügbar</span>`;
-    }
-    return `<div class="plan${cur ? " cur" : ""}"><b>${esc(p.name)}</b><div class="price">${included ? "inklusive" : price}</div>
-      <div class="what">${key === "free" ? "Zum Ausprobieren" : `${p.usage_factor}× mehr Nutzung als Free`}</div>${action}</div>`;
-  }).join("");
+  // Vergleich: Spalten = Pläne, Zeilen = Funktionen (Jonas 09.12.2026: „muss vergleichend sein“)
+  const keys = Object.keys(catalog.plans), Y = '<span class="yes" aria-label="enthalten">✓</span>', N = '<span class="no" aria-label="nicht enthalten">–</span>';
+  const rec = keys.includes("pro") ? "pro" : "";
+  const curKey = (sub.active && sub.plan) || trial.plan_override || trial.level || trial.plan;
+  const cell = (k) => {
+    const p = catalog.plans[k], included = trial.included_plan === k;
+    if (k === "free") return `<span class="tag2">${curKey === k ? "Dein Plan" : "Für alle"}</span>`;
+    const bookable = (catalog.bookable[k] || []).includes(interval);
+    if (included) return `<span class="tag2 inc">Mit deinem Hub inklusive${trial.included_until ? ` bis ${new Date(trial.included_until * 1000).toLocaleDateString("de-DE")}` : ""}</span>`;
+    if (sub.plan === k) return `<span class="tag2">Dein Abo</span>`;
+    if (!sub.active && trial.plan_override === k) return `<span class="tag2">Dein Plan${trial.dev ? " (Entwickler)" : ""}</span>`;
+    if (sub.active) return `<button class="btn2" data-portal>Wechseln</button>`;
+    if (bookable) return `<button class="${k === rec ? "primary" : "btn2"}" data-plan="${esc(k)}">${trial.trial_offer_days && k === rec ? `${trial.trial_offer_days} Tage gratis testen` : `${esc(p.name)} wählen`}</button>`;
+    return `<span class="tag2">Bald verfügbar</span>`;
+  };
+  const price = (k) => k === "free" ? "0 €" : interval === "year" ? `${money(catalog.plans[k].price_year_eur)} <small>/ Jahr</small>` : `${money(catalog.plans[k].price_month_eur)} <small>/ Monat</small>`;
+  const by = (o) => keys.map((k) => o[k] ?? N);
+  const backup = { lite: "1 GB", pro: "10 GB", max: "25 GB" };
+  const rows = [
+    ["KI-Assistent"],
+    ["Cloud-KI (Dashboards, Automationen, Fragen)", keys.map((k) => k === "free" ? "Zum Testen" : `${catalog.plans[k].usage_factor}× mehr`)],
+    ["Schnellweg im Hub (lokal, ohne Cloud)", keys.map(() => "unbegrenzt")],
+    ["System prüfen & reparieren", keys.map(() => Y)],
+    ["Dein Zuhause"],
+    ["Sprachsteuerung Alexa, Google, Apple (lokal)", keys.map(() => Y)],
+    ["Updates mit Sicherung davor", keys.map(() => Y)],
+    ["Backup in der Haglo Cloud (EU, verschlüsselt)", by(backup)],
+    ["Fernzugriff von unterwegs (eigene Adresse)", by({ pro: Y, max: Y })],
+  ];
+  const cls = (k) => [k === rec ? "rec" : "", k === curKey ? "cur" : ""].filter(Boolean).join(" ");
+  $("planCards").innerHTML = `<div class="cmpwrap"><table class="cmp"><thead><tr><th></th>${keys.map((k) =>
+      `<th class="${cls(k)}">${k === curKey ? '<span class="pbadge cur">Dein Plan</span>' : k === rec ? '<span class="pbadge">Empfohlen</span>' : ""}<div class="pn">${esc(catalog.plans[k].name)}</div><div class="pp">${trial.included_plan === k ? "inklusive" : price(k)}</div></th>`).join("")}</tr></thead><tbody>${
+    rows.map((r) => r.length === 1 ? `<tr class="grp"><td colspan="${keys.length + 1}">${r[0]}</td></tr>`
+      : `<tr><td>${r[0]}</td>${r[1].map((v, i) => `<td class="${cls(keys[i])}">${v}</td>`).join("")}</tr>`).join("")}
+    <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>
+    <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat und hat keine KI.</p>`;
 }
 
 // Stripe-Seite in neuem Tab öffnen. Der Tab wird sofort beim Klick geöffnet,
@@ -1215,7 +1513,7 @@ async function toStripe(path, body) {
 }
 
 async function devSet(body) {
-  try { await api("api/dev", body); if (!trial.expired) { dismiss(); setInputs(true); } renderPlans(); }
+  try { await api("api/dev", body); if (!trial.expired) { dismiss(); setInputs(true); } renderPlans(); loadOverview(); }
   catch (e) { alert(e.message); }
 }
 $("devPlan").addEventListener("change", () => devSet({ plan: $("devPlan").value || null }));
@@ -1553,15 +1851,71 @@ function vRender() {
   const before = new Set(vItems.filter((i) => i.on).map((i) => i.id));
   $("vSave").disabled = before.size === vChosen.size && [...vChosen].every((x) => before.has(x));
 }
+const PAIR_SVG = '<svg viewBox="0 0 52 52" width="52" height="52"><circle class="ring" cx="26" cy="26" r="23" fill="none" stroke-width="3"/><path class="tick" d="M15 27l7 7 15-16" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let qrLib = null;
+function drawQr(el, payload) {
+  // Matter-QR (MT:…) lokal zeichnen, ohne fremden Dienst; Bibliothek erst bei Bedarf laden
+  const draw = () => { const q = qrcode(0, "M"); q.addData(payload, "Alphanumeric"); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); };
+  if (window.qrcode) return draw();
+  qrLib = qrLib || new Promise((ok, fail) => { const sc = document.createElement("script"); sc.src = "static/vendor/qrcode.js"; sc.onload = ok; sc.onerror = fail; document.head.append(sc); });
+  qrLib.then(draw).catch(() => { el.remove(); });
+}
 function vPair(r) {
   const box = $("vPair");
   if (!r.enabled) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
-  if (r.paired) box.innerHTML = `<b>✓ Gekoppelt.</b> Sag zum Beispiel: „Alexa, schalte ${esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose")} ein.“<br><span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der Alexa-App.</span>`;
-  else if (r.manual) box.innerHTML = `<b>Jetzt in der Alexa-App koppeln</b><div class="code">${esc(r.manual)}</div>
-      <ol><li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
-      <li>Beim QR-Code die Option für den <b>Zahlencode</b> wählen (Alexa nennt es z. B. „Code eingeben“)</li>
-      <li>Diesen Code eingeben. Danach erscheinen die angehakten Geräte.</li></ol>`;
+  const justPaired = r.paired && !!box.dataset.k;     // eben noch Code gezeigt, jetzt gekoppelt → feiern
+  if (!r.manual || r.paired) box.dataset.k = "";
+  if (r.paired) {
+    if (box.dataset.p === "1" + (r.apps || []).join() && !justPaired) return;  // schon angezeigt, nicht alle 4 s neu zeichnen
+    box.dataset.p = "1" + (r.apps || []).join();
+    const dev = esc((vItems.find((i) => i.on) || {}).alexa || "die Steckdose");
+    const apps = r.apps || [];
+    const call = { "Alexa": "Alexa", "Apple Home": "Hey Siri", "Google Home": "Hey Google" }[apps[0]] || "";
+    const title = apps.length ? `Verbunden mit ${apps.map(esc).join(" und ")}` : "Gekoppelt";
+    box.innerHTML = `<div class="vdone"><button class="vok" type="button" aria-label="Animation nochmal zeigen">${PAIR_SVG}<span class="confetti" aria-hidden="true">${"<i></i>".repeat(14)}</span></button>
+      <div><b class="vtitle">${title}</b><div>${call ? `Sag zum Beispiel: „${call}, schalte ${dev} ein.“` : `Schalte die freigegebenen Geräte jetzt per Sprache, z. B. ${dev}.`}</div>
+      <span class="hint">Neu angehakte Geräte erscheinen nach etwa einer Minute in der App.${apps.length < 3 ? " Ein weiteres System dazunehmen: in der ersten App das Gerät teilen bzw. „Mit anderen Apps verknüpfen“." : ""}</span></div></div>`;
+    const done = box.querySelector(".vdone");
+    const play = () => { done.classList.remove("play"); void done.offsetWidth; done.classList.add("play"); };
+    box.querySelector(".vok").onclick = play;
+    if (justPaired) play(); else done.classList.add("still");
+    return;
+  }
+  box.dataset.p = "";
+  if (r.manual) {
+    if (box.dataset.k === r.manual + r.qr) return;   // alle 4 s neu geladen: nicht neu zeichnen (offene Details bleiben offen)
+    box.dataset.k = r.manual + r.qr;
+    const common = `<li>Dein Handy muss im <b>selben WLAN</b> wie der Hub sein. Die Kopplung läuft über WLAN/LAN (Matter über IP), Thread brauchst du dafür nicht.</li>`;
+    const tail = `<li>Fragt die App nach dem <b>Kopplungsmodus</b> oder ob du das Gerät zurücksetzen sollst: einfach <b>Ja</b> bzw. <b>Weiter</b>. Der Hub ist bereit, solange hier der Code steht.</li>
+      <li>Kommt der Hinweis <b>„nicht zertifiziert“</b>: Das ist normal (die Brücke im Hub ist kein gekauftes Markengerät). <b>Trotzdem hinzufügen</b> wählen.</li>
+      <li>Nur falls das Scannen nicht klappt: „Code eingeben“ bzw. „Mehr Optionen“ wählen und die Zahl oben eintippen.</li>`;
+    const steps = {
+      alexa: `<ol>${common}<li>Ein <b>Echo-Gerät mit Matter</b> muss im Heimnetz sein.</li>
+        <li>Alexa-App → <b>Geräte</b> → <b>+</b> → <b>Gerät hinzufügen</b> → <b>Andere</b> → <b>Matter</b></li>
+        <li>Fragt Alexa nach einem <b>Matter-Logo bzw. QR-Code</b>: <b>Ja</b> wählen und den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in der Alexa-App.</li></ol>`,
+      google: `<ol>${common}<li>Ein <b>Google-Lautsprecher oder Nest-Display</b> mit Matter muss im Heimnetz sein.</li>
+        <li>Google-Home-App → <b>Geräte</b> → <b>Gerät hinzufügen</b> → <b>Matter-fähiges Gerät</b></li>
+        <li>Den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in Google Home.</li></ol>`,
+      apple: `<ol>${common}<li>Home-App → <b>+</b> → <b>Gerät hinzufügen</b></li>
+        <li>Den QR-Code oben scannen.</li>${tail}
+        <li>Danach erscheinen die angehakten Geräte in der Home-App. Für die Steuerung von unterwegs braucht Apple einen HomePod oder ein Apple TV.</li></ol>`,
+    };
+    box.innerHTML = `<b>Jetzt koppeln – mit Alexa, Google Home oder Apple Home</b>
+      <div class="vqr">${r.qr ? '<div class="qr" id="vQr" role="img" aria-label="Matter-QR-Code zum Koppeln"></div>' : ""}
+        <div><div class="hint">Ein Code für alle drei Apps. Zahlencode, falls Scannen nicht klappt:</div><div class="code">${esc(r.manual)}</div></div></div>
+      <div class="vtabs" role="tablist">${[["alexa", "Alexa"], ["google", "Google Home"], ["apple", "Apple Home"]].map(([k, n], i) =>
+        `<button type="button" role="tab" data-vt="${k}" aria-selected="${i === 0}">${n}</button>`).join("")}</div>
+      <div id="vSteps">${steps.alexa}</div>
+      <p class="hint">Später ein zweites System dazunehmen: in der ersten App das Gerät teilen bzw. „Mit anderen Apps verknüpfen“.</p>`;
+    box.querySelectorAll("[data-vt]").forEach((t) => t.onclick = () => {
+      box.querySelectorAll("[data-vt]").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+      $("vSteps").innerHTML = steps[t.dataset.vt];
+    });
+    if (r.qr) drawQr($("vQr"), r.qr);
+  }
   else box.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : `Sprach-Modul startet … das dauert beim ersten Mal bis zu zwei Minuten.`;
 }
 async function openVoice(keep) {
@@ -1587,6 +1941,9 @@ $("vItems").addEventListener("change", (e) => {
   e.target.checked ? vChosen.add(id) : vChosen.delete(id); vRender();
 });
 $("vOn").addEventListener("change", async (e) => {
+  if (!e.target.checked && !confirm("Sprachsteuerung wirklich ausschalten?\n\nAlexa, Google Home und Apple Home können deine Geräte dann nicht mehr schalten. Die Kopplung bleibt erhalten und geht beim Wiedereinschalten weiter.")) {
+    e.target.checked = true; return;
+  }
   e.target.disabled = true;
   try { await api("api/voice", { enabled: e.target.checked }); await openVoice(true); }
   catch (err) { $("vMsg").textContent = err.message; $("vMsg").classList.add("err"); e.target.checked = !e.target.checked; }
@@ -1676,6 +2033,420 @@ function setInputs(on) {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
+// ---------------------------------------------------------------- Übersicht (Karten je Modul)
+const ICON = {
+  guard: '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/>',
+  remote: '<path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/><circle cx="12" cy="12" r="10"/>',
+  backup: '<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9a4.5 4.5 0 0 1-1 9z"/><path d="M12 12v6M9.5 14.5 12 12l2.5 2.5"/>',
+  voice: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/>',
+  update: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+  repair: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  plan: '<path d="M12 2l3 6.5 7 .9-5 4.9 1.2 7L12 18l-6.2 3.3L7 14.3 2 9.4l7-.9z"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+};
+// Größen genau wie Home Assistant (Einstellungen → Backups): 1024er-Schritte, bis zu 2 Nachkommastellen
+const gb = (b) => { b = b || 0; if (!b) return "0 MB"; const u = ["Bytes", "KB", "MB", "GB", "TB"]; let i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  let v = parseFloat((b / 1024 ** i).toFixed(2)); if (v >= 1024 && i < u.length - 1) { i++; v = parseFloat((b / 1024 ** i).toFixed(2)); }
+  return `${String(v).replace(".", ",")} ${u[i]}`; };
+const whenIso = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+function card(id, icon, title, badge, body, actions) {
+  return `<div class="card" id="card-${id}"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[icon]}</svg>${title}${badge ? " " + badge : ""}</h2>
+    ${body}<div class="row">${actions || ""}</div></div>`;
+}
+const svg = (k, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
+const proBadge = '<span class="badge pro">PRO</span>', liteBadge = '<span class="badge pro">Ab Lite</span>';
+let ovData = null, ovTimer = null, ovOpen = "";
+
+function setView(v) {
+  document.body.classList.toggle("view-ov", v === "ov");
+  try { localStorage.setItem("haglo.view", v); } catch (e) {}
+  clearTimeout(ovTimer);
+  if (v === "ov") loadOverview();
+}
+$("backOv").addEventListener("click", () => setView("ov"));
+// Abschicken auf der Übersicht öffnet den Verlauf
+$("form").addEventListener("submit", () => { if (document.body.classList.contains("view-ov")) setView("chat"); }, true);
+$("ovChips").addEventListener("click", (e) => { const b = e.target.closest("[data-ask]"); if (b) { setView("chat"); run(b.dataset.ask); } });
+
+async function loadOverview() {
+  try { ovData = await api("api/modules"); renderOverview(ovData); maybeWhatsNew(ovData); }
+  catch (e) { $("ovHero").innerHTML = `<div class="st">Übersicht nicht ladbar: ${esc(e.message)}</div>`; }
+  clearTimeout(ovTimer);
+  if (document.body.classList.contains("view-ov")) { const g = ovData && ovData.backup && backupProgress(ovData.backup); ovTimer = setTimeout(loadOverview, g && g.busy ? 3000 : 20000); }
+}
+
+// Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
+function backupLabel(x) {
+  if (x.automatic || /^automatic backup/i.test(x.name || "")) return { kind: "Automatisch", title: "" };
+  const m = /^(.+?) (v?\d[\w.\-]*)$/.exec(x.name || "");
+  if (m && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
+  return { kind: "Von Hand", title: /^Haglo \d/.test(x.name || "") ? "" : x.name || "" };
+}
+function niceDay(d) {
+  if (!d) return "";
+  const t = new Date(d), now = new Date(), day = 864e5;
+  const diff = Math.floor((new Date(now.toDateString()) - new Date(t.toDateString())) / day);
+  const hm = t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (diff === 0) return `Heute, ${hm}`;
+  if (diff === 1) return `Gestern, ${hm}`;
+  if (diff < 7) return `${t.toLocaleDateString("de-DE", { weekday: "long" })}, ${hm}`;
+  return `${t.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}, ${hm}`;
+}
+
+// Zustand aller Module → Status oben, „Braucht dich“, Zeilen, Details
+function ovModel(d) {
+  const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
+  const rows = b.backups || [], last = rows[0], lastCloud = rows.find((x) => x.cloud);
+  const nIss = (d.repairs || {}).open, probs = d.problems;
+  const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
+  const todos = [], pills = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
+  const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
+  // Fernzugriff
+  let rs, rd = "o";
+  if (!r.available) rs = "Kommt bald";
+  else if (!r.allowed) rs = "In Assist PRO enthalten";
+  else if (!r.on) rs = "Aus";
+  else if (r.connected) { rs = "Von unterwegs erreichbar"; rd = ""; pills.push(["", "Von unterwegs erreichbar"]); }
+  else { rs = "Verbindet …"; rd = "w"; pills.push(["w", "Fernzugriff verbindet"]); }
+  mods.push({ id: "remote", icon: "remote", title: "Fernzugriff", sub: rs, dot: rd, pro: r.available && !r.allowed });
+  if (r.allowed && r.on && r.available && !r.connected && r.note) todos.push({ warn: true, title: "Fernzugriff verbindet nicht", text: r.note, act: "remote-on", btn: "Neu verbinden" });
+  // Backups
+  let bs, bd = "";
+  if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
+  else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
+  else {
+    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} ${(b.count || rows.length) === 1 ? "Sicherung" : "Sicherungen"} auf dem Hub`);
+    if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
+  }
+  if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
+  else if (bp.allowed && b.agent && cloudOn && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede automatische Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
+  else if (bp.allowed && b.agent && !cloudOn && !localStorage.getItem("haglo.tipcloud")) todos.push({ tip: true, title: "Empfehlung: Sicherungen auch in die Haglo Cloud", text: "Verschlüsselt außer Haus, falls dem Hub etwas passiert. Lässt sich jederzeit wieder ausschalten.", act: "cloud-on", btn: "Einschalten", done: "tipcloud" });
+  pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
+  if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
+  mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed ? "lite" : false });
+  // Sprache
+  const apps = v.apps || [];
+  const vs = !v.enabled ? "Aus · Alexa, Google, Apple" : v.paired ? (apps.length ? apps.join(", ") : "Gekoppelt") + (v.count != null ? ` · ${v.count} Geräte` : "") : "An · noch nicht gekoppelt";
+  mods.push({ id: "voice", icon: "voice", title: "Sprachsteuerung", sub: vs, dot: v.enabled ? (v.paired ? "" : "w") : "o" });
+  if (v.enabled && v.paired) pills.push(["", (apps[0] || "Sprachsteuerung") + " verbunden"]);
+  // Updates
+  const ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id)), nUp = ups.length + (u ? 1 : 0);
+  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : "" });
+  if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Ich spiele sie ein und prüfe danach jede Version.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Einspielen" });
+  if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
+  pills.push(u ? ["w", "Update verfügbar"] : ["", "Alles aktuell"]);
+  // Reparaturen
+  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
+  if (nIss) todos.push({ warn: true, title: `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Prüfen lassen" });
+  // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
+  const wa = d.waechter || {}, wl = wa.last;
+  let ws, wd = "";
+  if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
+  else if (wa.running) ws = "Prüft gerade …";
+  else if (!wa.enabled) { ws = "Aus"; wd = "o"; }
+  else if (!wl) { ws = "Passt ab heute Nacht auf"; wd = "o"; }
+  else if ((wl.new || []).length) { ws = `${wl.new.length} neu entdeckt · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
+  else ws = `Passt auf · zuletzt ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
+  mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed });
+  // Plan
+  const pro = r.allowed || bp.allowed;
+  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: r.allowed ? "KI, Fernzugriff, Backup, Wächter" : bp.allowed ? "KI, Backup · Fernzugriff mit PRO" : "Backup ab Lite, Fernzugriff ab PRO", dot: "" , plain: true });
+  // Empfehlung, wenn sonst nichts offen ist
+  if (!todos.length && r.on && r.connected && !localStorage.getItem("haglo.tip2fa")) todos.push({ tip: true, title: "Tipp: Zwei-Faktor-Anmeldung einschalten", text: "Dein Fernzugriff ist an. Mit 2FA kommt niemand nur mit deinem Passwort hinein.", href: "/profile/security", btn: "Einrichten", done: "tip2fa" });
+  const warn = todos.filter((t) => t.warn).length;
+  // Eine ehrliche Zeile statt Chips: was ist gesichert, und wo
+  let line = last ? `Zuletzt gesichert: ${niceDay(last.date)}.` : "Noch keine Sicherung.";
+  if (bg && bg.busy) line = bg.pct != null ? `Sicherung lädt in die Haglo Cloud (${bg.pct} %).` : "Sicherung läuft …";
+  else if (bp.allowed && b.agent && cloudOn) line = lastCloud ? `In der Haglo Cloud gesichert: ${niceDay(lastCloud.date)}.` : last ? `Lokal gesichert: ${niceDay(last.date)} · noch nicht in der Cloud.` : line;
+  // 6: Wochenbilanz
+  const wk = Date.now() - 7 * 864e5, recent = rows.filter((x) => x.date && new Date(x.date) > wk);
+  const nUpd = recent.filter((x) => backupLabel(x).kind === "Vor Update").length, nBak = recent.length - nUpd;
+  const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} erstellt · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} offen · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"} eingespielt`;
+  return { todos, pills, mods, warn, last, line, week };
+}
+
+function renderOverview(d) {
+  const m = ovModel(d);
+  const name = (d.user || "").split(" ")[0];
+  const ok = !m.warn;
+  $("ovHero").className = "hero" + (ok ? "" : " warn");
+  $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
+    <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
+    <p>${esc(ok ? m.line : m.todos.filter((t) => t.warn).map((t) => t.title).join(" · ") + ".")}</p></div>`;
+  $("ovTodo").innerHTML = m.todos.length ? m.todos.slice(0, 3).map((t, i) =>
+    `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
+     <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
+  $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
+    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + (x.pro === "lite" ? liteBadge : proBadge) : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+  $("ovWeek").innerHTML = `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`;
+  $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
+  if (ovOpen) openMod(ovOpen, true);
+}
+
+// Details eines Moduls im Fenster
+// Fortschritt einer laufenden Sicherung in Klartext (Erstellen → Hochladen → Prüfen)
+const BK_STAGE = { home_assistant: "Sichert Einstellungen", addons: "Sichert Apps", folders: "Sichert Ordner", docker_config: "Sichert Einstellungen", finishing_file: "Packt die Sicherung", upload_to_agents: "Übergibt an Speicherorte", await_addon_restarts: "Startet Apps wieder" };
+const bkRate = { last: null, v: 0 };
+function backupProgress(b) {
+  const p = b.progress, mb = (x) => Math.round((x || 0) / 1048576).toLocaleString("de-DE");
+  if (p && p.state === "upload") { const pc = p.total ? Math.min(99, Math.floor(p.done * 100 / p.total)) : 0;
+    // Restzeit aus der Geschwindigkeit zwischen zwei Abfragen (geglättet)
+    const q = bkRate.last;
+    if (q && q.id === p.backup_id && p.ts > q.ts && p.done > q.done) { const r = (p.done - q.done) / (p.ts - q.ts); bkRate.v = bkRate.v ? bkRate.v * 0.7 + r * 0.3 : r; }
+    if (!q || q.ts !== p.ts) bkRate.last = { id: p.backup_id, ts: p.ts, done: p.done };
+    let eta = "";
+    if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · 1 Min." : ` · ${Math.round(sec / 60)} Min.`; }
+    return { busy: true, pct: pc, eta, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
+  if (p && p.state === "check") return { busy: true, pct: 100, short: "Cloud · wird geprüft", text: "Hochgeladen · wird geprüft" };
+  if (b.busy) return { busy: true, pct: null, text: BK_STAGE[b.stage] || "Sicherung wird erstellt" };
+  if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
+  if (p && p.state === "error") return { busy: false, pct: null, err: true, text: "Hochladen fehlgeschlagen – nächster Versuch bei der nächsten Sicherung" };
+  return null;
+}
+function progressHtml(g) {
+  if (!g) return "";
+  return `<div class="bprog${g.err ? " err" : ""}">${g.busy ? '<span class="spin"></span>' : g.ok ? "✓ " : ""}${esc(g.text)}`
+    + (g.busy && g.pct != null ? `<div class="bar"><i style="width:${g.pct}%"></i></div>` : "") + "</div>";
+}
+
+const nRepOf = (d) => d.problems ? d.problems.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : (d.repairs || {}).open;
+function modDetail(id, d) {
+  const p = d.plan || {}, r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {};
+  if (id === "remote") {
+    let rb, ra;
+    if (!r.available) { rb = '<div class="st">Kommt bald: dein Zuhause von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland.</div>'; ra = ""; }
+    else if (!r.allowed) { rb = '<div class="st">Erreiche Home Assistant von unterwegs unter einer festen Adresse – ohne Portfreigabe, Server in Deutschland.</div>';
+      ra = '<button class="primary" data-act="plans">In Assist PRO freischalten</button>'; }
+    else if (!r.on) { rb = '<div class="st"><span class="badge">Aus</span> Schalte ihn ein, dann bekommst du eine feste Adresse. Ich trage sie in Home Assistant als „Adresse im Internet“ ein, damit die App sie unterwegs nutzt. Steht dort schon eine eigene Adresse, frage ich dich vorher.</div>';
+      ra = '<button class="primary" data-act="remote-on">Einschalten</button>'; }
+    else { rb = `<div class="st">${r.connected ? '<span class="badge on">Verbunden</span>' : '<span class="badge warn">Verbinde …</span>'}</div>
+        ${r.url ? `<a class="url" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url.replace(/^https?:\/\//, ""))}</a>` : ""}
+        ${r.ha_url ? '<div class="st">✓ In Home Assistant als „Adresse im Internet“ eingetragen. Wer die Home-Assistant-App neu einrichtet, bekommt sie automatisch.</div><div class="st">App schon verbunden? Einmal „Link kopieren“ und in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen.</div>'
+          : r.own_url && !r.own_keep ? `<div class="ask-ext"><b>In Home Assistant ist schon eine eigene Adresse im Internet eingetragen:</b><br>${esc(r.own_url.replace(/^https?:\/\//, ""))}<br>Soll stattdessen die Haglo-Adresse eingetragen werden? Dann nutzt die Home-Assistant-App sie unterwegs automatisch. Schaltest du den Fernzugriff später aus, kommt deine Adresse zurück.
+              <div class="row"><button class="primary" data-act="ext-replace">Haglo-Adresse eintragen</button><button class="btn2" data-act="ext-keep">Meine behalten</button></div></div>`
+          : r.own_url ? `<div class="st">Deine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) bleibt eingetragen. Willst du unterwegs die Haglo-Adresse nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen. </div><div class="row"><button class="btn2" data-act="ext-replace">Doch Haglo-Adresse eintragen</button></div>`
+          : '<div class="st">Sobald die feste Adresse steht, trage ich sie selbst in Home Assistant ein. Bis dahin in der App: Einstellungen → Begleit-App → Server → „Adresse im Internet“ → diese Adresse einfügen.</div>'}
+        <div class="st">Tipp: Zwei-Faktor-Anmeldung einschalten (Profil → Sicherheit).</div>`;
+      ra = (r.url ? '<button class="primary" data-act="copy-url">Link kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
+    if (r.note) rb += `<div class="st">${esc(r.note)}</div>`;
+    return card("remote", "remote", "Fernzugriff", r.available && !r.allowed ? proBadge : "", rb, ra);
+  }
+  if (id === "backup") {
+    const rows = b.backups || [], lastCloud = rows.find((x) => x.cloud), busyNow = !!(backupProgress(b) || {}).busy;
+    let bb = "";
+    if (b.error) bb = `<div class="st">${esc(b.error)}</div>`;
+    else {
+      if (busyNow) { /* während der Sicherung nur der Fortschritt */ }
+      else if (bp.allowed && b.agent && !(b.settings && b.settings.cloud_target)) bb += `<div class="st">Cloud-Sicherung ist aus. Deine Sicherungen liegen nur auf dem Hub.</div><div class="row"><button class="primary" data-act="cloud-on">In die Haglo Cloud sichern</button></div>`
+        + (bp.max_total_bytes ? `<div class="st">Dein Plan enthält ${gb(bp.max_total_bytes)} verschlüsselten Speicher (EU).</div>` : "");
+      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
+        + (bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes
+            ? `<div class="st">Belegt: ${gb(bp.used_bytes)}, dein Plan hat ${gb(bp.max_total_bytes)}. Die Sicherungen bleiben erhalten. Beim nächsten Backup entferne ich die älteste Cloud-Sicherung, damit es wieder passt.</div>`
+            : `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}</div>`) : "");
+      else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
+      else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
+      else if (!busyNow) bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
+      const main = rows.filter((x) => backupLabel(x).kind !== "Vor Update").slice(0, 6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
+      const g0 = backupProgress(b), upId = g0 && g0.busy && b.progress && b.progress.backup_id;
+      const li = (x) => { const l = backupLabel(x);
+        if (x.id === upId) return `<li class="upl"><span class="n"><span class="where" aria-hidden="true"><span class="spin"></span></span><b>${esc(niceDay(x.date))}</b></span><span class="st">${g0.pct != null && g0.pct < 100 ? `Wird hochgeladen · ${g0.pct} %${g0.eta || ""}` : "Hochgeladen · wird geprüft"}</span><span class="bm"></span><span class="rbar"><i style="width:${g0.pct || 0}%"></i></span></li>`;
+        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${gb(x.size)}</span>
+          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
+      // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
+      if (upId && !main.some((x) => x.id === upId)) { const hit = upd.find((x) => x.id === upId); if (hit) main.unshift(hit); }
+      b._inRow = !!(upId && main.some((x) => x.id === upId));
+      if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
+      const upd2 = upd.filter((x) => !(b._inRow && x.id === upId));
+      if (upd2.length) bb += `<details class="bupd"><summary>Vor Updates (${upd2.length})</summary><ul class="blist">${upd2.map(li).join("")}</ul></details>`;
+    }
+    const bg = backupProgress(b), busy = bg && bg.busy;
+    if (!b._inRow) bb = progressHtml(bg) + bb;
+    if (b.key_new) bb = `<div class="ask-ext"><b>Dein Backup-Schlüssel</b><br>Damit sind deine Sicherungen verschlüsselt. Du brauchst ihn, um eine Sicherung auf einem neuen Gerät wiederherzustellen. Bewahre ihn sicher auf, z. B. im Passwort-Manager. Du findest ihn auch in Home Assistant unter Einstellungen → System → Backups.
+      <div class="bkey">${esc(b.key_new)}</div><div class="row"><button class="primary" data-act="copy-key" data-k="${esc(b.key_new)}">Kopieren</button><button class="btn2" data-act="key-saved">Habe ich gespeichert</button></div></div>` + bb;
+    // Einstellungen: wie oft, wann, wie viele behalten (gilt für Hub und Haglo Cloud)
+    const se = b.settings;
+    if (se && !b.error) { const rec = se.recurrence === "custom_days" ? "weekly" : se.recurrence;
+      const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`;
+      bb += `<details class="bset"><summary>Einstellungen · ${rec === "never" ? "automatisch aus" : rec === "weekly" ? "jeden Sonntag" : "täglich"}${se.time ? " um " + esc(se.time) : rec !== "never" ? " nachts" : ""} · ${se.copies ? se.copies + " behalten" : "alle behalten, solange Platz ist"}</summary>
+        <label>Wie oft<select id="bsRec">${o("daily", "Täglich", rec)}${o("weekly", "Jeden Sonntag", rec)}${o("never", "Nur von Hand", rec)}</select></label>
+        <label>Uhrzeit<select id="bsTime">${o("", "Automatisch nachts", se.time || "")}${["01:00","02:00","03:00","04:00","05:00","06:00","22:00","23:00"].map((t) => o(t, t + " Uhr", se.time || "")).join("")}</select></label>
+        <label>Behalten<select id="bsCopies">${[3, 7, 14, 30].map((n) => o(n, `die letzten ${n}`, se.copies || "")).join("")}${o("", "Alle, solange Platz ist", se.copies || "")}</select></label>
+        ${bp.allowed && b.agent ? `<label>In die Haglo Cloud<select id="bsCloud">${o("1", "Ja", se.cloud_target ? "1" : "0")}${o("0", "Nein, nur auf dem Hub", se.cloud_target ? "1" : "0")}</select></label>` : ""}
+        <div class="row"><button class="primary" data-act="backup-settings">Speichern</button></div>
+        <div class="st">Gilt für den Hub und die Haglo Cloud. In der Cloud fliegt die älteste Sicherung außerdem raus, wenn der Platz deines Plans voll ist.</div></details>`; }
+    const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
+       + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
+       + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
+    return card("backup", "backup", "Backups", bp.available && !bp.allowed ? liteBadge : "", bb, ba);
+  }
+  if (id === "update") {
+    const u = d.update, ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id));
+    return card("update", "update", "Updates", u ? '<span class="badge warn">Neu</span>' : "",
+      `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`
+      + (ups.length ? '<ul class="blist">' + ups.map((x) => `<li><span class="n"><b>${esc(x.name)}</b></span><span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? " · wird installiert" : ""}</span></li>`).join("") + "</ul>" : ""),
+      (u ? '<button class="primary" data-act="update">Neuerungen ansehen</button>' : "")
+      + (ups.length ? '<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Einspielen</button>' : "")
+      + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>');
+  }
+  if (id === "waechter") {
+    const w = d.waechter || {}, l = w.last;
+    if (!w.allowed) return card("waechter", "guard", "Wächter", proBadge,
+      '<div class="st">Der Wächter prüft dein Zuhause jede Nacht von selbst: Geräte ohne Verbindung, fast leere Batterien, Integrationen, die nicht starten. Was sich sicher beheben lässt, behebt er, und du siehst morgens, was war.</div>',
+      '<button class="primary" data-act="plans">In Assist PRO freischalten</button>');
+    let wb = "";
+    if (w.running) wb += '<div class="bprog"><span class="spin"></span>Prüft gerade dein System …</div>';
+    else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
+    else {
+      const n = l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
+      wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}. ${nw.length ? `Neu entdeckt: ${nw.map(esc).join(", ")}.` : n ? "Nichts Neues seit der letzten Prüfung." : "Alles in Ordnung."}</div>`;
+      if (l.fixed && l.fixed.length) wb += `<div class="st"><b>Erledigt:</b> ${l.fixed.map(esc).join(", ")} neu gestartet, läuft wieder.</div>`;
+      if (n) wb += `<div class="row"><button class="btn2" data-act="open-repair">${n} ${n === 1 ? "Sache" : "Sachen"} unter Reparaturen ansehen</button></div>`;
+    }
+    const when = (t) => niceDay(new Date(t * 1000).toISOString());
+    if ((w.updates || []).length) wb += `<div class="st" style="margin-top:10px"><b>Updates:</b></div><ul class="wlist">${w.updates.map((u) => `<li><div class="st m">${esc(when(u.ts))}</div><div class="st">${esc(u.text)}</div></li>`).join("")}</ul>`;
+    if ((w.pushed || []).length) wb += `<div class="st" style="margin-top:10px"><b>Zuletzt aufs Handy geschickt:</b></div><ul class="wlist">${w.pushed.map((x) => `<li><div class="st m">${esc(when(x.ts))}</div><b>${esc(x.title)}</b><div class="st">${esc(x.message)}</div></li>`).join("")}</ul>`;
+    const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`, pm = !w.push ? "off" : w.push_extra ? "extra" : "alarm";
+    wb += `<details class="bset"><summary>Einstellungen · ${w.enabled ? "jede Nacht" : "nachts aus"} · Mitteilungen ${pm === "off" ? "aus" : pm === "extra" ? "erweitert" : "nur Alarme"} · sichere Updates ${w.safe_updates ? "an" : "aus"}</summary>
+      <label>Nachts prüfen<select id="waOn">${o("1", "Ja", w.enabled ? "1" : "0")}${o("0", "Nein", w.enabled ? "1" : "0")}</select></label>
+      <label>Mitteilungen aufs Handy<select id="waPush">${o("alarm", "Nur Alarme der Melder", pm)}${o("extra", "Auch Heizung, PV, Kühlgeräte", pm)}${o("off", "Keine", pm)}</select></label>
+      <label>Sichere Updates<select id="waSafe">${o("1", "Ja", w.safe_updates ? "1" : "0")}${o("0", "Nein", w.safe_updates ? "1" : "0")}</select></label>
+      <div class="row"><button class="primary" data-act="waechter-save">Speichern</button></div>
+      <div class="st m">Alarme: Wasser-, Rauch-, Gas- und CO-Melder schlagen an. Erweitert: zusätzlich Heizung, die 3 Stunden nicht auf Soll kommt, PV ohne Strom bei Sonne, Gefrier- oder Kühlschrank zu warm (erkannt am Namen). Jede Mitteilung höchstens alle 12 Stunden, an alle Handys mit der Home-Assistant-App.<br>Sichere Updates: Läuft nach dem Update einer App eine Integration nicht mehr, die vorher lief, hole ich die App aus der Sicherung von vor dem Update zurück und spiele diese Version nicht erneut ein. Bei Home Assistant selbst und Marketplace-Integrationen sage ich nur Bescheid.</div></details>`;
+    wb = '<div class="st m" style="margin-bottom:8px">Läuft von selbst im Hintergrund: prüft jede Nacht, meldet nur Neues und nimmt fehlgeschlagene App-Updates zurück. Was du selbst angehen kannst, steht unter Reparaturen.</div>' + wb;
+    wb += '<div class="st m">Der Wächter liest nur. Er lädt höchstens eine Integration neu, schickt Mitteilungen und nimmt ein fehlgeschlagenes App-Update zurück. Geräte, Skripte und Automationen schaltet er nie.</div>';
+    return card("waechter", "guard", "Wächter", "", wb,
+      `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`);
+  }
+  if (id === "repair") {
+    const probs = d.problems, nIss = (d.repairs || {}).open;
+    let rb = "";
+    if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
+    else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
+    else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
+      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
+          : `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Repariere: ${e.label}`)}">Beheben</button>`}</div>`).join("")
+        : `<div class="st">${esc(f.kind === "repairs" ? `Siehe Einstellungen → Reparaturen` : f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
+      return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
+    // konkreter Auftrag statt allgemeiner Prüfung: genau die Punkte aus der Liste
+    const fixable = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale).map((e) => `Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht`)
+      : f.kind === "repairs" ? [`${f.title} unter Reparaturen`] : []);
+    const w = fixable.length ? `Repariere diese Punkte und biete mir die Schritte an: ${fixable.join("; ")}.` : "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt";
+    return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
+      `<button class="primary" data-act="ask" data-w="${esc(w)}" ${fixable.length ? `data-l="${esc("Repariere: " + (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale).map((e) => e.label) : f.kind === "repairs" ? [f.title] : []).join(", "))}"` : ""}>${fixable.length > 1 ? "Alle beheben lassen" : fixable.length ? "Beheben lassen" : "Genauer prüfen lassen"}</button>`);
+  }
+  return "";
+}
+function openMod(id, refresh) {
+  if (id === "voice") return openVoice();
+  if (id === "plan") return openPlans();
+  if (!ovData) return;
+  ovOpen = id;
+  if (refresh && $("modBody").querySelector(".bset[open], select:focus")) return;   // Einstellungen offen: nicht überschreiben
+  $("modBody").innerHTML = modDetail(id, ovData);
+  if (!refresh) $("modSheet").classList.remove("hidden");
+}
+// ------------------------------------------------ Was ist neu (einmal je Version, danach im ⋯-Menü)
+const WHATSNEW = { version: "1.2.0", slides: [
+  { k: "Assist PRO", t: "Dein Zuhause, auch von unterwegs", p: "Eine feste Adresse für Home Assistant und die App. Ohne Portfreigabe, über unseren Server in Deutschland.", pro: true,
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M30 70 60 46l30 24v32H30z"/><path d="M52 102V82h16v20"/><rect x="160" y="40" width="34" height="62" rx="6"/><path d="M172 94h10"/><path class="dash" d="M96 72c22-26 44-26 60-8"/><circle class="pulse" cx="110" cy="30" r="5" fill="currentColor"/></svg>' },
+  { k: "Sprachsteuerung", t: "Alexa, Google Home und Apple Home", p: "Sag einfach „Alexa, Licht im Wohnzimmer an“. Deine Geräte erscheinen über Matter direkt im Heimnetz, ohne Umweg über fremde Clouds. Eingerichtet mit einem QR-Code in der Karte Sprache.",
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="92" y="44" width="36" height="52" rx="18"/><path d="M110 60v18" opacity=".5"/><path class="wave" d="M78 52c-8 10-8 26 0 36"/><path class="wave b" d="M66 42c-14 16-14 40 0 56"/><path class="wave" d="M142 52c8 10 8 26 0 36"/><path class="wave b" d="M154 42c14 16 14 40 0 56"/><circle class="pop" cx="34" cy="70" r="9" fill="currentColor" stroke="none"/><circle class="pop b" cx="186" cy="40" r="9" fill="currentColor" stroke="none"/><circle class="pop c" cx="186" cy="100" r="9" fill="currentColor" stroke="none"/></svg>' },
+  { k: "Backups", t: "Sicherungen in der Haglo Cloud", p: "Verschlüsselt außer Haus, Speicher in der EU. Du entscheidest, ob, wie oft und wie viele. Beim Hochladen siehst du Prozent und Restzeit.",
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M70 84a20 20 0 1 1 4-39 26 26 0 0 1 50-4 18 18 0 0 1 22 18 16 16 0 0 1-6 25z"/><g class="up"><path d="M108 78V54M98 64l10-10 10 10"/></g><rect x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="currentColor" opacity=".2"/><rect class="fill" x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="#fff"/></svg>' },
+  { k: "Assist PRO", t: "Der Wächter passt nachts auf", p: "Er prüft jede Nacht Geräte, Batterien und Integrationen. Was sich sicher beheben lässt, behebt er, und du siehst morgens, was war.", pro: true,
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M110 14 74 28v28c0 24 15 44 36 52 21-8 36-28 36-52V28z"/><path class="draw" d="m94 62 11 11 22-22"/><circle cx="170" cy="30" r="10" opacity=".5"/><path d="M166 22a8 8 0 0 0 8 12" opacity=".5"/></svg>' },
+  { k: "Updates", t: "Updates, die wirklich ankommen", p: "Ich spiele offene Updates ein und prüfe danach jede Version. Klappt etwas nicht, sage ich es dir, statt nur einen Haken zu setzen.",
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><g class="pop"><path d="m52 34 6 6 10-12"/><path d="M80 34h86" opacity=".4"/></g><g class="pop b"><path d="m52 62 6 6 10-12"/><path d="M80 62h70" opacity=".4"/></g><g class="pop c"><path d="m52 90 6 6 10-12"/><path d="M80 90h80" opacity=".4"/></g></svg>' },
+  { k: "Übersicht", t: "Alles auf einen Blick", p: "Fernzugriff, Backups, Sprachsteuerung, Updates, Reparaturen und Wächter als ruhige Kacheln. Oben steht, ob alles in Ordnung ist.",
+    art: '<svg viewBox="0 0 220 130" fill="currentColor" stroke="none"><rect class="pop" x="40" y="22" width="64" height="38" rx="8" opacity=".9"/><rect class="pop b" x="116" y="22" width="64" height="38" rx="8" opacity=".55"/><rect class="pop c" x="40" y="70" width="64" height="38" rx="8" opacity=".55"/><rect class="pop d" x="116" y="70" width="64" height="38" rx="8" opacity=".35"/></svg>' },
+] };
+let wnIdx = 0;
+const verNum = (v) => String(v || "0").split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0).reduce((a, x) => a * 1000 + x, 0);
+function renderWhatsNew() {
+  const sl = WHATSNEW.slides, x = sl[wnIdx], last = wnIdx === sl.length - 1;
+  $("wnBody").innerHTML = `<div class="slide"><div class="wnart" aria-hidden="true">${x.art}</div><div class="wnk">${esc(x.k)}</div>
+    <h2 id="wnTitle">${esc(x.t)}${x.pro ? ' <span class="badge pro">PRO</span>' : ""}</h2><p>${esc(x.p)}</p></div>
+    <div class="wndots" aria-label="Seite ${wnIdx + 1} von ${sl.length}">${sl.map((_, i) => `<i class="${i === wnIdx ? "on" : ""}"></i>`).join("")}</div>
+    <div class="row">${wnIdx ? '<button class="btn2" data-wn="-1">Zurück</button>' : '<button class="btn2" data-wn="x">Überspringen</button>'}<button class="primary" data-wn="${last ? "x" : "1"}">${last ? "Los geht’s" : "Weiter"}</button></div>`;
+}
+function openWhatsNew() { wnIdx = 0; renderWhatsNew(); $("wnSheet").classList.remove("hidden"); }
+function closeWhatsNew() { $("wnSheet").classList.add("hidden"); try { localStorage.setItem("haglo.whatsnew", WHATSNEW.version); } catch (x) {} }
+function maybeWhatsNew(d) {
+  let seen = null; try { seen = localStorage.getItem("haglo.whatsnew"); } catch (x) {}
+  const dev = trial && trial.dev;
+  if (seen === WHATSNEW.version || !$("wnSheet").classList.contains("hidden")) return;
+  if (dev || verNum(d.version) >= verNum(WHATSNEW.version)) openWhatsNew();
+}
+$("wnBody").addEventListener("click", (e) => { const b = e.target.closest("[data-wn]"); if (!b) return;
+  if (b.dataset.wn === "x") return closeWhatsNew();
+  wnIdx = Math.max(0, Math.min(WHATSNEW.slides.length - 1, wnIdx + Number(b.dataset.wn))); renderWhatsNew(); });
+$("wnClose").addEventListener("click", closeWhatsNew);
+$("wnSheet").addEventListener("click", (e) => { if (e.target === $("wnSheet")) closeWhatsNew(); });
+document.addEventListener("keydown", (e) => { if ($("wnSheet").classList.contains("hidden")) return;
+  if (e.key === "Escape") closeWhatsNew(); if (e.key === "ArrowRight" && wnIdx < WHATSNEW.slides.length - 1) { wnIdx++; renderWhatsNew(); } if (e.key === "ArrowLeft" && wnIdx) { wnIdx--; renderWhatsNew(); } });
+$("whatsNewLink").addEventListener("click", () => { $("moreMenu").classList.add("hidden"); openWhatsNew(); });
+
+function closeMod() { ovOpen = ""; $("modSheet").classList.add("hidden"); }
+$("modClose").addEventListener("click", closeMod);
+$("modSheet").addEventListener("click", (e) => { if (e.target === $("modSheet")) closeMod(); });
+$("ovGrid").addEventListener("click", (e) => { const m = e.target.closest("[data-mod]"); if (m) openMod(m.dataset.mod); });
+
+async function ovAction(e) {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act;
+  if (act === "plans") { closeMod(); return openPlans(); }
+  if (act === "voice") return openVoice();
+  if (act === "chat") return setView("chat");
+  if (act === "done") { try { localStorage.setItem("haglo." + el.dataset.k, "1"); } catch (x) {} return renderOverview(ovData); }
+  if (act === "update" && ovData && ovData.update) { try { localStorage.removeItem("haglo.updateLater"); } catch (x) {} closeMod(); return showUpdate(ovData.update); }
+  if (act === "ask") { closeMod(); setView("chat"); return run(el.dataset.w, el.dataset.l || undefined); }
+  if (act === "copy-url") { try { await navigator.clipboard.writeText(ovData.remote.url); el.textContent = "Kopiert ✓"; } catch (x) { prompt("Adresse:", ovData.remote.url); } return; }
+  el.disabled = true;
+  try {
+    if (act === "remote-off" && !confirm("Fernzugriff wirklich ausschalten?\n\nDu erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.")) { el.disabled = false; return; }
+    if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
+    if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
+    if (act === "backup-now") await api("api/backup/now", {});
+    if (act === "backup-settings") { const c = $("bsCopies").value;
+      await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
+      const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
+      await loadOverview(); return; }
+    if (act === "open-repair") { el.disabled = false; return openMod("repair"); }
+    if (act === "int-remove") {
+      if (!confirm(`„${el.dataset.name}“ entfernen?\n\nDie Integration startet nicht und gehört nicht zu diesem Hub. Sie wird aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.`)) { el.disabled = false; return; }
+      await api("api/integration/remove", { id: el.dataset.id, confirm: "entfernen" }); await loadOverview(); return; }
+    if (act === "waechter-run") { el.textContent = "Prüft …"; await api("api/waechter/run", {}); await loadOverview(); return; }
+    if (act === "waechter-save") { const pm = $("waPush").value;
+      await api("api/waechter", { on: $("waOn").value === "1", push: pm !== "off", push_extra: pm === "extra", safe_updates: $("waSafe").value === "1" });
+      await loadOverview(); return; }
+    if (act === "cloud-on") { await api("api/backup/cloud", { on: true }); await loadOverview(); return; }
+    if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
+    if (act === "key-saved") await api("api/backup/key-saved", {});
+    if (act === "backup-del") {
+      const ok = confirm(`Sicherung „${el.dataset.name}“ löschen?\n\nSie wird auf dem Hub${el.dataset.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`);
+      if (!ok) { el.disabled = false; return; }
+      await api("api/backup/delete", { id: el.dataset.id, confirm: "loeschen" });
+      await loadOverview();
+      return;
+    }
+    if (act === "restore") {
+      const ok = confirm(`Sicherung „${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
+      if (!ok) { el.disabled = false; return; }
+      await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
+      el.closest(".card").querySelector(".st").innerHTML = '<span class="badge warn">Wiederherstellung läuft</span> Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.';
+    }
+  } catch (x) {
+    if (x.code === "consent_required") { $("consent").classList.remove("hidden"); el.disabled = false; return; }
+    const c = el.closest(".card, .todo"), n = document.createElement("div");
+    n.className = "st"; n.style.color = "var(--err)"; n.textContent = x.message;
+    c.append(n); el.disabled = false; return;
+  }
+  setTimeout(loadOverview, 1500);
+}
+$("modBody").addEventListener("click", ovAction);
+$("ovTodo").addEventListener("click", ovAction);
+
+setView(mem.get("question") || mem.get("automations") ? "chat" : "ov");
 init();
 </script>
 </body>

@@ -42,6 +42,10 @@ DOMAIN_NAMES = {"light": "Licht", "switch": "Schalter", "fan": "Ventilator", "co
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 RE_MANUAL = re.compile(r"Manual pairing code (\d{4}-\d{3}-\d{4}|\d{11}|\d{4}-\d{3}-\d{4}-\d{4}-\d{3}-\d{4})")
 RE_QR = re.compile(r"data=(MT:[A-Z0-9.\-]+)")
+RE_FABRIC = re.compile(r"Commissioned fabric index (\d+) (?:added|updated).*?rootVendorId: (\d+)")
+RE_FABRIC_GONE = re.compile(r"fabric index (\d+) (?:removed|deleted)", re.I)
+# Matter-Hersteller-IDs der Apps, die koppeln (aus den Matter-Fabrics)
+VENDORS = {4937: "Apple Home", 4996: "Apple Home", 4631: "Alexa", 24582: "Google Home", 4362: "SmartThings"}
 RE_SHOW = re.compile(r"\[(notice|warn|error|fatal)\]|Creating device|pairing code|commissioned", re.I)
 
 
@@ -54,6 +58,16 @@ def load_state() -> dict:
 
 def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state))
+
+
+def paired_apps() -> list[str]:
+    """Mit welchen Apps gekoppelt ist (Reihenfolge der Kopplung, ohne Doppelte)."""
+    out = []
+    for _, vid in sorted(load_state().get("fabrics", {}).items(), key=lambda kv: int(kv[0])):
+        name = VENDORS.get(vid, "")
+        if name and name not in out:
+            out.append(name)
+    return out
 
 
 class Voice:
@@ -176,10 +190,51 @@ class Voice:
         m = RE_QR.search(line)
         if m:
             self.qr = m.group(1)
+        m = RE_FABRIC.search(line)
+        if m:
+            fab = {**load_state().get("fabrics", {}), m.group(1): int(m.group(2))}
+            save_state({**load_state(), "fabrics": fab})
+            self.paired = True
+        m = RE_FABRIC_GONE.search(line)
+        if m:
+            fab = dict(load_state().get("fabrics", {}))
+            fab.pop(m.group(1), None)
+            save_state({**load_state(), "fabrics": fab})
         if "is already commissioned" in line or "commissioned successfully" in line:
             self.paired = True
         if "fully decommissioned" in line or "is not commissioned" in line:
             self.paired = False
+
+    def clear_stale_locks(self) -> int:
+        """matter.js sperrt seinen Speicher mit matter.lock + matter.pid („<pid> <token>“). Nach einem Neustart
+        des Add-ons (neuer Container) gehört die PID oft einem ganz anderen Prozess – dann startet Matterbridge
+        nie wieder („Storage is locked by another process“). Verwaiste Sperren löschen; ein übrig gebliebener
+        fremder Matterbridge-Prozess wird beendet."""
+        n = 0
+        own = self.proc.pid if self.proc and self.proc.returncode is None else None
+        for pidf in list(VOICE_DIR.rglob("matter.pid")) if VOICE_DIR.exists() else []:
+            first = (pidf.read_text(errors="ignore").split() or [""])[0]
+            pid = int(first) if first.isdigit() else None
+            if pid and pid == own:
+                continue
+            if pid and pid != os.getpid():
+                try:
+                    cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+                except OSError:
+                    cmd = ""
+                if "matterbridge" in cmd:
+                    try:
+                        os.kill(pid, 15)
+                    except OSError:
+                        pass
+            for f in (pidf.with_name("matter.lock"), pidf):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            n += 1
+            print(f"[Sprache] verwaiste Speichersperre entfernt ({pidf.parent.name}, PID {pid})", flush=True)
+        return n
 
     async def _run(self):
         delay = 5
@@ -187,6 +242,7 @@ class Voice:
             try:
                 await self.ensure_plugin()
                 self.write_config()
+                self.clear_stale_locks()
                 self.proc = await asyncio.create_subprocess_exec(
                     "matterbridge", "--bridge", "--homedir", str(VOICE_DIR), "--frontend", str(FRONTEND_PORT), "--port", str(MATTER_PORT),
                     "--bind", "127.0.0.1", "--novirtual", "--no-ansi",
@@ -244,12 +300,13 @@ class Voice:
             for f in (VOICE_DIR / ".plugin-registered",):
                 f.unlink(missing_ok=True)
         self.manual, self.qr, self.paired = "", "", False
+        save_state({**load_state(), "fabrics": {}})
         if load_state().get("enabled"):
             await self.start()
 
     def info(self) -> dict:
         return {"enabled": bool(load_state().get("enabled")), "running": self.running, "paired": self.paired,
-                "manual": self.manual, "qr": self.qr, "error": self.error}
+                "manual": self.manual, "qr": self.qr, "error": self.error, "apps": paired_apps()}
 
 
 # ---------------------------------------------------------------- Geräte auswählen (Label in Home Assistant)
