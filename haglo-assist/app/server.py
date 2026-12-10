@@ -50,7 +50,7 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.2.0"
+ADDON_VERSION = "1.2.3"
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -234,6 +234,8 @@ def load_prefs() -> dict:
 
 MARKER_FILE = Path("/data/haglo_device.json")   # legt die Haglo-Einrichtung ab: {"sn": …, "mac": …}
 WELCOME_ID = "haglo_assist_welcome"
+ACTIVATE_ID = "haglo_assist_activate"
+ACTIVATE_AFTER_DAYS = 10        # so lange nach dem ersten Start wird einmal an die Aktivierung erinnert
 
 
 def load_marker() -> dict:
@@ -321,6 +323,42 @@ async def welcome_setup(session, prefs: dict) -> None:
             "message": (f"Auf deinem Gerät ist **Haglo Assist** schon eingerichtet. Sag in einem Satz, was du brauchst – "
                         f"Haglo Assist baut Dashboards und Automationen und schaltet deine Geräte.\n\n"
                         f"[Haglo Assist öffnen](/{slug})")})
+
+
+async def activation_reminder(app) -> None:
+    """Haglo-Geräte, auf denen Haglo Assist nach ACTIVATE_AFTER_DAYS Tagen noch nicht aktiviert ist, bekommen
+    einmal eine Erinnerung in Home Assistant: Lite ist inklusive, die Laufzeit beginnt aber spätestens einen Monat
+    nach dem Kauf, auch ohne Aktivierung. Läuft im Hintergrund, weil diese Kunden die App ja gerade nicht öffnen."""
+    while True:
+        try:
+            prefs = load_prefs()
+            if prefs.get("activate_reminded"):
+                return
+            if not (prefs.get("preinstalled") or load_marker()):
+                if "preinstalled" in prefs:     # kein Haglo-Gerät: nichts zu erinnern
+                    return
+                raise RuntimeError("Ersteinrichtung noch nicht fertig")
+            if "first_seen" not in prefs:      # ältere Installationen: ab dem Update zählen
+                prefs["first_seen"] = int(time.time())
+                write_prefs(prefs)
+            if time.time() - prefs["first_seen"] >= ACTIVATE_AFTER_DAYS * 86400:
+                st = (await backend(app["session"], "GET", "/v1/status"))["status"]
+                if not st.get("accepted"):
+                    slug = (await supervisor_get(app["session"], "/addons/self/info")).get("slug")
+                    status, _ = await core(app["session"], "POST", "/services/persistent_notification/create", {
+                        "notification_id": ACTIVATE_ID, "title": "Haglo Assist ist noch nicht aktiviert",
+                        "message": ("Bei deinem Gerät ist **Haglo Assist Lite** inklusive. Die Laufzeit beginnt mit der "
+                                    "Aktivierung, spätestens aber einen Monat nach dem Kauf. Aktiviere es jetzt, damit dir "
+                                    "keine Zeit verloren geht. Sag dann einfach in einem Satz, was du brauchst: "
+                                    "ein Dashboard, eine Automation oder „Mach im Wohnzimmer das Licht aus“.\n\n"
+                                    f"[Haglo Assist öffnen](/{slug})")})
+                    if status >= 400:
+                        raise RuntimeError(f"Home Assistant antwortet mit HTTP {status}")
+                write_prefs({**load_prefs(), "activate_reminded": True})
+                return
+        except Exception as e:
+            print(f"[Aktivierung] Erinnerung später: {str(e)[:80]}")
+        await asyncio.sleep(6 * 3600)
 
 
 async def welcome_done(session) -> str:
@@ -3924,6 +3962,7 @@ async def status(request):
         trial = trial_info(await identify(request.app, st))
     except BackendError:
         trial = trial_info(None)
+    request.app["accepted"] = bool(trial.get("accepted"))
     return web.json_response({
         "ok": True,
         "terms_update": bool(load_prefs().get("terms_update")),
@@ -3967,6 +4006,7 @@ async def consent(request):
     except BackendError as e:
         return backend_failure(e)
     await welcome_done(request.app["session"])
+    request.app["accepted"] = bool(st.get("accepted"))
     return web.json_response({"ok": True, "trial": trial_info(st)})
 
 
@@ -4764,6 +4804,36 @@ async def checkout(request):
 async def portal(request):
     """Abo verwalten oder kündigen -> {url} (Stripe-Kundenportal)."""
     return await forward(request, "/v1/billing/portal")
+
+
+# Zählpunkte auf dem Weg zum Abo. Nur feste Ereignisnamen und kurze Kennungen, nie Inhalte von Wünschen.
+FUNNEL_EVENTS = {"plans_opened", "upsell_shown", "limit_shown", "checkout_started"}
+FUNNEL_FIELDS = ("source", "reason", "plan", "interval")
+
+
+@routes.post("/api/event")
+async def funnel_event(request):
+    """{event, source?, reason?, plan?, interval?} -> ans Backend (/v1/events). Immer ok: Messen darf nie stören.
+    Gesendet wird erst nach der Zustimmung zu den Bedingungen."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    event = str(body.get("event") or "")
+    if event not in FUNNEL_EVENTS or not request.app.get("accepted"):
+        return web.json_response({"ok": True, "sent": False})
+    data = {"event": event, "addon_version": ADDON_VERSION}
+    for k in FUNNEL_FIELDS:
+        v = body.get(k)
+        if isinstance(v, str) and re.fullmatch(r"[a-z0-9_-]{1,32}", v):
+            data[k] = v
+    async def send():
+        try:
+            await backend(request.app["session"], "POST", "/v1/events", data, timeout=10)
+        except Exception as e:          # Backend kennt /v1/events noch nicht: still ignorieren
+            print(f"[Funnel] {event} nicht gemeldet: {str(e)[:80]}")
+    asyncio.create_task(send())
+    return web.json_response({"ok": True, "sent": True})
 
 
 
@@ -5593,6 +5663,7 @@ async def on_startup(app):
     if app["bar_enabled"]:
         app["bar_task"] = asyncio.create_task(bar_listener(app))
     asyncio.create_task(selftest(app))
+    app["reminder_task"] = asyncio.create_task(activation_reminder(app))
     app["local"] = local_ai.LocalAI(app["session"])
     resume_timers(app)
     asyncio.create_task(install_agent(app))
@@ -5625,6 +5696,8 @@ async def on_startup(app):
 
 
 async def on_cleanup(app):
+    if app.get("reminder_task"):
+        app["reminder_task"].cancel()
     if app.get("cloud"):
         await app["cloud"].stop()
     if app.get("later_task"):

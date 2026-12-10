@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.3
+
+- „Plan & Abo“ ist leichter zu finden: Oben neben deinem Plan steht jetzt „Mehr mit Pro“ (bzw. „Pro … Tage gratis“, wenn ein Test angeboten wird). Mit eigenem Abo oder ab Pro erscheint der Knopf nicht
+- Nach einem neuen Dashboard oder einer neuen Automation über die Cloud steht ein kurzer Hinweis, was mit Pro geht – nur ohne eigenes Abo, nie bei lokalen Antworten
+- Hast du Haglo Assist auf deinem Haglo-Gerät nach zehn Tagen noch nicht aktiviert, erinnert dich Home Assistant einmal daran – damit von deinem inklusiven Lite keine Zeit verloren geht
+- Für die Verbesserung der App zählt Haglo Assist nach deiner Zustimmung, wie oft die Planübersicht geöffnet, ein Hinweis gezeigt oder die Kasse aufgerufen wird. Übertragen werden nur diese Ereignisse, nie deine Wünsche oder Gerätedaten
+
 ## 1.2.2
 
 - „Brauche ich Nabu Casa?“ beantwortet Haglo Assist jetzt selbst: was es davon schon mitbringt (Fernzugriff, Cloud-Backup, Sprachsteuerung)
