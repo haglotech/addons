@@ -232,3 +232,25 @@ def test_backup_setup_does_not_switch_on_cloud_backup():
     import inspect
     src = inspect.getsource(cloud.Cloud.backup_setup) if hasattr(cloud, "Cloud") else open(cloud.__file__).read()
     assert "set_cloud_backup" not in src and "ensure_auto_backup" not in src
+
+
+def test_remote_info_after_upgrade_clears_plan_note_and_starts(tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud, "STATE_FILE", tmp_path / "s.json")
+    cloud.save_state({"remote_on": True})
+
+    async def backend(method, path, body=None):
+        return {"remote": {"available": True, "allowed": True, "url": "https://x.home.haglotech.com"}}
+
+    async def go():
+        c = cloud.Cloud(backend, None, lambda: {"hub_id": "h"}, lambda: "")
+        c.note = cloud.NOTE_PLAN
+        started = []
+
+        async def fake_start():
+            started.append(1)
+        c._start = fake_start
+        info = await c.remote_info()
+        await c._kick
+        return info, started
+    info, started = asyncio.run(go())
+    assert info["note"] == "" and started == [1]

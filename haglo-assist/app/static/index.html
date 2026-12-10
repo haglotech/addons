@@ -2159,8 +2159,8 @@ function renderOverview(d) {
   $("ovHero").className = "hero" + (ok ? "" : " warn");
   $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
     <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
-    <p>${esc(m.line)}</p></div>`;
-  $("ovTodo").innerHTML = m.todos.length ? (m.warn ? `<h2 class="ovh">Braucht dich</h2>` : "") + m.todos.slice(0, 3).map((t, i) =>
+    <p>${esc(ok ? m.line : m.todos.filter((t) => t.warn).map((t) => t.title).join(" · ") + ".")}</p></div>`;
+  $("ovTodo").innerHTML = m.todos.length ? m.todos.slice(0, 3).map((t, i) =>
     `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
      <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
   $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>

@@ -4321,7 +4321,7 @@ async def dev_settings(request):
             await backend(request.app["session"], "POST", "/v1/dev/settings", body, base=cloud_url())
         except BackendError as e:
             print(f"[Dev] Plan am Cloud-Server nicht umgeschaltet: {e}", flush=True)
-        await request.app["cloud"].recheck()
+    await request.app["cloud"].recheck()        # Fernzugriff/Backup sofort an den neuen Plan anpassen
     return web.json_response({"ok": True, "trial": trial_info(data["status"])})
 
 

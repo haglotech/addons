@@ -155,6 +155,10 @@ def save_state(state: dict):
     STATE_FILE.write_text(json.dumps(state, indent=2))
 
 
+NOTE_PLAN = "Der Fernzugriff ist in Assist PRO enthalten."
+NOTE_NOT_YET = "Der Fernzugriff ist noch nicht freigeschaltet."
+
+
 # ------------------------------------------------------------------ Laufzeit
 class Cloud:
     """backend(method, path, body=None) → dict (wirft bei Fehler), supervisor(method, path, body=None) → dict,
@@ -186,9 +190,24 @@ class Cloud:
                     "connected": False, "url": self.url, "error": str(e)}
         st = load_state()
         url = self.url or r.get("url") or ""
+        if r.get("available") and r.get("allowed"):
+            if self.note in (NOTE_PLAN, NOTE_NOT_YET):
+                self.note = ""                  # Plan erlaubt ihn wieder: alte Sperr-Meldung gilt nicht mehr
+            # gewünscht, erlaubt, aber nicht verbunden (z. B. gerade auf PRO gewechselt): sofort starten,
+            # nicht erst beim nächsten Durchlauf in bis zu 5 Minuten
+            if st.get("remote_on") and not (self.frpc and self.frpc.returncode is None) and not self.lock.locked():
+                self._kick = asyncio.create_task(self._start_locked())
         return {**r, "on": bool(st.get("remote_on")), "connected": self.connected(),
                 "url": url, "note": self.note, "ha_url": bool(url) and st.get("external_set") == url,
                 "own_url": st.get("external_own") or "", "own_keep": bool(st.get("external_keep"))}
+
+    async def _start_locked(self):
+        async with self.lock:
+            if not (self.frpc and self.frpc.returncode is None):
+                try:
+                    await self._start()
+                except Exception as e:
+                    self.note = str(e)
 
     async def remote_set(self, on: bool) -> dict:
         save_state({**load_state(), "remote_on": bool(on)})
@@ -208,10 +227,10 @@ class Cloud:
     async def _start(self):
         r = (await self.backend("GET", "/v1/remote/status"))["remote"]
         if not r.get("available"):
-            self.note = "Der Fernzugriff ist noch nicht freigeschaltet."
+            self.note = NOTE_NOT_YET
             return
         if not r.get("allowed"):
-            self.note = "Der Fernzugriff ist in Assist PRO enthalten."
+            self.note = NOTE_PLAN
             return
         d = await self.backend("POST", "/v1/remote/enable")
         try:
@@ -394,7 +413,7 @@ class Cloud:
             if running and not (r.get("available") and r.get("allowed")):
                 await self._stop()
                 await self.restore_external_url()
-                self.note = "Der Fernzugriff ist in Assist PRO enthalten."
+                self.note = NOTE_PLAN
             elif load_state().get("remote_on") and not running and r.get("allowed"):
                 await self._start()
         # Plan oder Server gewechselt: Backup-Integration sofort auf den aktuellen Stand bringen
