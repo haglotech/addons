@@ -2,6 +2,7 @@
 
 ## 1.2.2
 
+- „Brauche ich Nabu Casa?“ beantwortet Haglo Assist jetzt selbst: was es davon schon mitbringt (Fernzugriff, Cloud-Backup, Sprachsteuerung)
 - „Wann ist Strom heute am günstigsten?“ nennt jetzt die günstigste Stunde aus deinem dynamischen Tarif (heute und, wenn schon bekannt, morgen), direkt auf deinem Gerät
 - „Wie voll ist mein Speicher?“ klappt auch, wenn der Speicher zwei Ladestand-Werte meldet, und verwechselt ihn nicht mehr mit den Batterien der Heizungsthermostate
 - Reparaturen: Schlägt das Neuladen einer Integration fehl, werden die übrigen Punkte trotzdem erledigt (vorher brach alles beim ersten Fehler ab)

@@ -350,3 +350,10 @@ def test_strompreis_nordpool_rohdaten():
     st = [{"entity_id": "sensor.nordpool", "state": "30.0", "attributes": {"unit_of_measurement": "ct/kWh", "raw_today": raw}}]
     a = local_ai.price_answer("Wann ist Strom heute am günstigsten?", st, now=time.mktime((2026, 12, 10, 1, 0, 0, 0, 0, -1)))
     assert a.startswith("Heute ist Strom am günstigsten um 3 Uhr mit 20,0 ct/kWh")
+
+
+def test_nabu_casa_frage_lokal():
+    for w in ("Brauche ich Nabu Casa?", "Ist Home Assistant Cloud besser?", "Brauche ich die HA Cloud noch?"):
+        assert _fw.produkt(w) == "nabu", w
+    t = _fw.produkt_text("nabu", {"plan": {"plan_name": "Lite"}, "remote": {"allowed": False}})
+    assert t.startswith("Nein") and "ab PRO (du hast gerade Lite)" in t and "#karte:plan" in t
