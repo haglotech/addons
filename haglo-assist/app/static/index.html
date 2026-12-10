@@ -798,10 +798,9 @@
         <button class="btn2" id="portal">Abo verwalten</button>
         <button class="btn2" id="cancel">Verträge hier kündigen</button>
       </div>
-      <p class="hint">Die Limits füllen sich laufend wieder auf. Große Dashboards und lange Wünsche verbrauchen mehr als kleine Änderungen.</p>
+      <p class="now"><b>Schalten, Dimmen und einfache Fragen sind in jedem Plan unbegrenzt.</b> Das läuft direkt auf deinem Hub, ohne Internet. Der Plan bestimmt nur, wie viel Cloud-KI du für große Aufgaben hast, etwa Dashboards und Automationen. Sie füllt sich laufend wieder auf.</p>
+      <p class="hint" id="planHint">Bezahlung, Rechnungen und Kündigung laufen über Stripe.</p>
       <p class="hint" id="hubId"></p>
-      <p class="now"><b>Schnellweg und Haglo Local sind in jedem Plan unbegrenzt</b> – Schalten, Dimmen und einfache Fragen laufen direkt auf deinem Hub, ohne Internet. Dein Plan bestimmt, wie viel Cloud-KI du für große Aufgaben nutzen kannst: Dashboards, Automationen, Reparaturen.</p>
-      <p class="hint" id="planHint">Bezahlung, Rechnungen und Kündigung laufen sicher über unseren Zahlungsdienst Stripe.</p>
       <details class="ask">
         <summary>Integration anfragen</summary>
         <form id="askForm">
@@ -1239,7 +1238,7 @@ async function init() {
     let m = `${s.entities} ${s.entities === 1 ? "Gerät" : "Geräte"} in ${s.areas.length} ${s.areas.length === 1 ? "Raum" : "Räumen"} erkannt`;
     if (!s.api_key) m += " · ⚠ API-Schlüssel fehlt";
     $("meta").textContent = m;
-    if (s.hub_id) $("hubId").textContent = "Hub-ID (für Anfragen zu deinen Daten): " + s.hub_id;
+    if (s.hub_id) $("hubId").textContent = "Deine Hub-ID, falls du Fragen zu deinen Daten hast: " + s.hub_id;
   } catch (e) {
     $("meta").textContent = "Geräte konnten nicht gelesen werden: " + e.message;
   }
@@ -1402,7 +1401,7 @@ async function openPlans() {
 
 function planHint(text, err) {
   const h = $("planHint");
-  h.textContent = text || "Bezahlung, Rechnungen und Kündigung laufen sicher über unseren Zahlungsdienst Stripe.";
+  h.textContent = text || "Bezahlung, Rechnungen und Kündigung laufen über Stripe.";
   h.classList.toggle("err", !!err);
 }
 
@@ -1431,7 +1430,7 @@ function renderPlans() {
     const p = catalog.plans[k], included = trial.included_plan === k;
     if (k === "free") return `<span class="tag2">${curKey === k ? "Dein Plan" : "Für alle"}</span>`;
     const bookable = (catalog.bookable[k] || []).includes(interval);
-    if (included) return `<span class="tag2 inc">Inklusive, weil du bei Haglo gekauft hast${trial.included_until ? ` – bis ${new Date(trial.included_until * 1000).toLocaleDateString("de-DE")}` : ""}</span>`;
+    if (included) return `<span class="tag2 inc">Mit deinem Hub inklusive${trial.included_until ? ` bis ${new Date(trial.included_until * 1000).toLocaleDateString("de-DE")}` : ""}</span>`;
     if (sub.plan === k) return `<span class="tag2">Dein Abo</span>`;
     if (!sub.active && trial.plan_override === k) return `<span class="tag2">Dein Plan${trial.dev ? " (Entwickler)" : ""}</span>`;
     if (sub.active) return `<button class="btn2" data-portal>Wechseln</button>`;
@@ -1440,7 +1439,7 @@ function renderPlans() {
   };
   const price = (k) => k === "free" ? "0 €" : interval === "year" ? `${money(catalog.plans[k].price_year_eur)} <small>/ Jahr</small>` : `${money(catalog.plans[k].price_month_eur)} <small>/ Monat</small>`;
   const by = (o) => keys.map((k) => o[k] ?? N);
-  const backup = { lite: "1 GB · 1 Stand", pro: "10 GB · 3 Stände", max: "25 GB · 7 Stände*" };
+  const backup = { lite: "1 GB", pro: "10 GB", max: "25 GB" };
   const rows = [
     ["KI-Assistent"],
     ["Cloud-KI (Dashboards, Automationen, Fragen)", keys.map((k) => k === "free" ? "Zum Testen" : `${catalog.plans[k].usage_factor}× mehr`)],
@@ -1458,7 +1457,7 @@ function renderPlans() {
     rows.map((r) => r.length === 1 ? `<tr class="grp"><td colspan="${keys.length + 1}">${r[0]}</td></tr>`
       : `<tr><td>${r[0]}</td>${r[1].map((v, i) => `<td class="${cls(keys[i])}">${v}</td>`).join("")}</tr>`).join("")}
     <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>
-    <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat, ohne KI.</p>`;
+    <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat und hat keine KI.</p>`;
 }
 
 // Stripe-Seite in neuem Tab öffnen. Der Tab wird sofort beim Klick geöffnet,
@@ -2188,7 +2187,7 @@ function modDetail(id, d) {
       else if (bp.allowed && b.agent && !(b.settings && b.settings.cloud_target)) bb += `<div class="st">Cloud-Sicherung ist aus. Deine Sicherungen liegen nur auf dem Hub.</div><div class="row"><button class="primary" data-act="cloud-on">In die Haglo Cloud sichern</button></div>`
         + (bp.max_total_bytes ? `<div class="st">Dein Plan enthält ${gb(bp.max_total_bytes)} verschlüsselten Speicher (EU).</div>` : "");
       else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
-        + (bp.max_total_bytes ? `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}${bp.keep ? ` · bis zu ${bp.keep} ${bp.keep === 1 ? "Stand" : "Stände"}` : ""}</div>` : "");
+        + (bp.max_total_bytes ? `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}</div>` : "");
       else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
       else if (!busyNow) bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
