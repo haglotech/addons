@@ -336,43 +336,43 @@ class Cloud:
             return "neustart"
         if r.get("type") == "create_entry" or r.get("reason") == "already_configured":
             self.backup_restart = False
-            try:
-                await self.ensure_auto_backup()
-            except Exception as e:
-                print(f"[Backup] automatische Sicherung nicht eingerichtet: {e}", flush=True)
             return "bereit"
         return "fehler"
 
-    async def ensure_auto_backup(self) -> bool:
-        """Assist PRO: die nächtliche Sicherung von Home Assistant einschalten und die Haglo Cloud als Ziel
-        eintragen – einmalig (nimmt der Kunde sie später wieder raus, bleibt das so). Fehlt ein Schlüssel,
-        wird einer angelegt: Ohne Schlüssel ginge die Sicherung unverschlüsselt in die Cloud und ließe sich
-        nicht sicher wiederherstellen. Der neue Schlüssel wird dem Kunden einmal in der Karte gezeigt."""
-        st = load_state()
-        if not self.ha or st.get("auto_backup_set"):
+    async def set_cloud_backup(self, on: bool) -> bool:
+        """Cloud-Sicherung nur auf Wunsch des Kunden (nie automatisch, auch nicht mit Assist PRO).
+        an: Haglo Cloud als Ziel eintragen. Fehlt ein Schlüssel, wird einer angelegt (ohne Schlüssel ginge
+        die Sicherung unverschlüsselt außer Haus) und dem Kunden einmal gezeigt. Ist noch gar keine
+        automatische Sicherung eingestellt, wird die nächtliche eingeschaltet – sonst bleibt sein Zeitplan.
+        aus: Haglo Cloud als Ziel entfernen, Zeitplan und lokale Sicherungen bleiben."""
+        if not self.ha:
             return False
+        st = load_state()
         cfg = (await self.ha("backup/config/info") or {}).get("config") or {}
         cb = cfg.get("create_backup") or {}
         agents = list(cb.get("agent_ids") or [])
         create: dict = {}
-        if AGENT_ID not in agents:
-            create["agent_ids"] = (agents or ["hassio.local"]) + [AGENT_ID]
-        if not cb.get("password"):
-            key = new_backup_key()
-            create["password"] = key
-            st["backup_key_new"] = key
         upd: dict = {}
-        if (cfg.get("schedule") or {}).get("recurrence") in (None, "never"):
-            upd["schedule"] = {"recurrence": "daily", "time": None}
-            create.setdefault("include_database", True)
-            create.setdefault("include_all_addons", True)
+        if not on:
+            if AGENT_ID in agents:
+                create["agent_ids"] = [a for a in agents if a != AGENT_ID] or ["hassio.local"]
+        else:
+            if AGENT_ID not in agents:
+                create["agent_ids"] = (agents or ["hassio.local"]) + [AGENT_ID]
+            if not cb.get("password"):
+                key = new_backup_key()
+                create["password"] = key
+                st["backup_key_new"] = key
+            if (cfg.get("schedule") or {}).get("recurrence") in (None, "never"):
+                upd["schedule"] = {"recurrence": "daily", "time": None}
+                create.setdefault("include_database", True)
+                create.setdefault("include_all_addons", True)
         if create:
             upd["create_backup"] = create
         if upd:
             await self.ha("backup/config/update", **upd)
-        st["auto_backup_set"] = True
         save_state(st)
-        print(f"[Backup] automatische Sicherung eingerichtet ({', '.join(upd) or 'war schon da'})", flush=True)
+        print(f"[Backup] Cloud-Sicherung {'an' if on else 'aus'} ({', '.join(upd) or 'unverändert'})", flush=True)
         return True
 
     def backup_key_saved(self):

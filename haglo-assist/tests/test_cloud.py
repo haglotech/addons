@@ -198,31 +198,37 @@ class FakeBackupHA:
         raise AssertionError(typ)
 
 
-def test_auto_backup_fresh_hub_gets_schedule_cloud_and_key(tmp_path, monkeypatch):
+def test_cloud_backup_on_fresh_hub_gets_schedule_cloud_and_key(tmp_path, monkeypatch):
     ha = FakeBackupHA({"create_backup": {"agent_ids": [], "password": None}, "schedule": {"recurrence": "never"}})
     c = _cloud_with(ha, tmp_path, monkeypatch)
-    assert asyncio.run(c.ensure_auto_backup()) is True
+    assert asyncio.run(c.set_cloud_backup(True)) is True
     u = ha.updates[0]
     assert u["schedule"]["recurrence"] == "daily"
     assert u["create_backup"]["agent_ids"] == ["hassio.local", cloud.AGENT_ID]
     key = u["create_backup"]["password"]
     assert len(key) == 34 and key.count("-") == 6 and cloud.load_state()["backup_key_new"] == key
-    assert asyncio.run(c.ensure_auto_backup()) is False and len(ha.updates) == 1   # nur einmal
     c.backup_key_saved()
     assert "backup_key_new" not in cloud.load_state()
 
 
-def test_auto_backup_keeps_existing_settings_and_key(tmp_path, monkeypatch):
+def test_cloud_backup_on_keeps_existing_settings_and_key(tmp_path, monkeypatch):
     ha = FakeBackupHA({"create_backup": {"agent_ids": ["hassio.local"], "password": "MEIN-KEY"},
                        "schedule": {"recurrence": "daily", "time": "03:00"}})
     c = _cloud_with(ha, tmp_path, monkeypatch)
-    asyncio.run(c.ensure_auto_backup())
+    asyncio.run(c.set_cloud_backup(True))
     assert ha.updates == [{"create_backup": {"agent_ids": ["hassio.local", cloud.AGENT_ID]}}]
     assert "backup_key_new" not in cloud.load_state()
 
 
-def test_auto_backup_nothing_to_do(tmp_path, monkeypatch):
+def test_cloud_backup_off_removes_only_cloud(tmp_path, monkeypatch):
     ha = FakeBackupHA({"create_backup": {"agent_ids": ["hassio.local", cloud.AGENT_ID], "password": "K"},
                        "schedule": {"recurrence": "daily"}})
     c = _cloud_with(ha, tmp_path, monkeypatch)
-    assert asyncio.run(c.ensure_auto_backup()) is True and ha.updates == []
+    assert asyncio.run(c.set_cloud_backup(False)) is True
+    assert ha.updates == [{"create_backup": {"agent_ids": ["hassio.local"]}}]
+
+
+def test_backup_setup_does_not_switch_on_cloud_backup():
+    import inspect
+    src = inspect.getsource(cloud.Cloud.backup_setup) if hasattr(cloud, "Cloud") else open(cloud.__file__).read()
+    assert "set_cloud_backup" not in src and "ensure_auto_backup" not in src

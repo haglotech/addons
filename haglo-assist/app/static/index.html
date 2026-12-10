@@ -2058,7 +2058,7 @@ function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
   const rows = b.backups || [], last = rows[0], lastCloud = rows.find((x) => x.cloud);
   const nRep = (d.repairs || {}).open;
-  const todos = [], pills = [], mods = [], bg = backupProgress(b);
+  const todos = [], pills = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
   // Fernzugriff
   let rs, rd = "o";
@@ -2078,7 +2078,8 @@ function ovModel(d) {
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
-  else if (bp.allowed && b.agent && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede nächtliche Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
+  else if (bp.allowed && b.agent && cloudOn && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede automatische Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
+  else if (bp.allowed && b.agent && !cloudOn && !localStorage.getItem("haglo.tipcloud")) todos.push({ tip: true, title: "Empfehlung: Sicherungen auch in die Haglo Cloud", text: "Verschlüsselt außer Haus, falls dem Hub etwas passiert. Lässt sich jederzeit wieder ausschalten.", act: "cloud-on", btn: "Einschalten", done: "tipcloud" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
   if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
   mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed });
@@ -2105,11 +2106,11 @@ function ovModel(d) {
   // Eine ehrliche Zeile statt Chips: was ist gesichert, und wo
   let line = last ? `Zuletzt gesichert: ${niceDay(last.date)}.` : "Noch keine Sicherung.";
   if (bg && bg.busy) line = bg.pct != null ? `Sicherung lädt in die Haglo Cloud (${bg.pct} %).` : "Sicherung läuft …";
-  else if (bp.allowed && b.agent) line = lastCloud ? `In der Haglo Cloud gesichert: ${niceDay(lastCloud.date)}.` : last ? `Lokal gesichert: ${niceDay(last.date)} · noch nicht in der Cloud.` : line;
+  else if (bp.allowed && b.agent && cloudOn) line = lastCloud ? `In der Haglo Cloud gesichert: ${niceDay(lastCloud.date)}.` : last ? `Lokal gesichert: ${niceDay(last.date)} · noch nicht in der Cloud.` : line;
   // 6: Wochenbilanz
   const wk = Date.now() - 7 * 864e5, recent = rows.filter((x) => x.date && new Date(x.date) > wk);
   const nUpd = recent.filter((x) => backupLabel(x).kind === "Vor Update").length, nBak = recent.length - nUpd;
-  const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"}`;
+  const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} erstellt · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} offen · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"} eingespielt`;
   return { todos, pills, mods, warn, last, line, week };
 }
 
@@ -2184,7 +2185,9 @@ function modDetail(id, d) {
     if (b.error) bb = `<div class="st">${esc(b.error)}</div>`;
     else {
       if (busyNow) { /* während der Sicherung nur der Fortschritt */ }
-      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet automatisch dort."}</div>`
+      else if (bp.allowed && b.agent && !(b.settings && b.settings.cloud_target)) bb += `<div class="st">Cloud-Sicherung ist aus. Deine Sicherungen liegen nur auf dem Hub.</div><div class="row"><button class="primary" data-act="cloud-on">In die Haglo Cloud sichern</button></div>`
+        + (bp.max_total_bytes ? `<div class="st">Dein Plan enthält ${gb(bp.max_total_bytes)} verschlüsselten Speicher (EU).</div>` : "");
+      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
         + (bp.max_total_bytes ? `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}${bp.keep ? ` · bis zu ${bp.keep} ${bp.keep === 1 ? "Stand" : "Stände"}` : ""}</div>` : "");
       else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
@@ -2208,6 +2211,7 @@ function modDetail(id, d) {
         <label>Wie oft<select id="bsRec">${o("daily", "Täglich", rec)}${o("weekly", "Jeden Sonntag", rec)}${o("never", "Nur von Hand", rec)}</select></label>
         <label>Uhrzeit<select id="bsTime">${o("", "Automatisch nachts", se.time || "")}${["01:00","02:00","03:00","04:00","05:00","06:00","22:00","23:00"].map((t) => o(t, t + " Uhr", se.time || "")).join("")}</select></label>
         <label>Behalten<select id="bsCopies">${[3, 7, 14, 30].map((n) => o(n, `die letzten ${n}`, se.copies || "")).join("")}${o("", "Alle, solange Platz ist", se.copies || "")}</select></label>
+        ${bp.allowed && b.agent ? `<label>In die Haglo Cloud<select id="bsCloud">${o("1", "Ja", se.cloud_target ? "1" : "0")}${o("0", "Nein, nur auf dem Hub", se.cloud_target ? "1" : "0")}</select></label>` : ""}
         <div class="row"><button class="primary" data-act="backup-settings">Speichern</button></div>
         <div class="st">Gilt für den Hub und die Haglo Cloud. In der Cloud fliegt die älteste Sicherung außerdem raus, wenn der Platz deines Plans voll ist.</div></details>`; }
     const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
@@ -2264,7 +2268,9 @@ async function ovAction(e) {
     if (act === "backup-now") await api("api/backup/now", {});
     if (act === "backup-settings") { const c = $("bsCopies").value;
       await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
+      const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
       await loadOverview(); return; }
+    if (act === "cloud-on") { await api("api/backup/cloud", { on: true }); await loadOverview(); return; }
     if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
     if (act === "key-saved") await api("api/backup/key-saved", {});
     if (act === "backup-del") {

@@ -4632,7 +4632,9 @@ async def backup_now(request):
         async with HAClient(request.app["session"]) as ha:
             agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
             cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
-            ids = [a for a in agents if a == cloud.AGENT_ID or a.endswith(".local")]
+            # in die Haglo Cloud nur, wenn der Kunde die Cloud-Sicherung eingeschaltet hat
+            ids = [a for a in agents if a.endswith(".local")
+                   or (a == cloud.AGENT_ID and cloud.AGENT_ID in (cfg.get("agent_ids") or []))]
             r = await ha.call("backup/generate", agent_ids=ids, include_homeassistant=True, include_database=True,
                               include_all_addons=True, include_folders=["media", "share", "ssl"],
                               name=f"Haglo {time.strftime('%d.%m.%Y %H:%M')}",
@@ -4662,6 +4664,19 @@ async def backup_settings(request):
             await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
     except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True})
+
+
+@routes.post("/api/backup/cloud")
+async def backup_cloud(request):
+    """Cloud-Sicherung ein- oder ausschalten – nur auf Knopfdruck des Kunden."""
+    body = await request.json()
+    try:
+        ok = await request.app["cloud"].set_cloud_backup(bool(body.get("on")))
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    if not ok:
+        return web.json_response({"ok": False, "error": "Home Assistant ist gerade nicht erreichbar."}, status=503)
     return web.json_response({"ok": True})
 
 
