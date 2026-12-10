@@ -32,6 +32,136 @@ IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 NUR_ADRESSE = re.compile(r"^\s*(?:https?://)?(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?::\d+)?(?:/\S*)?\s*$", re.I)
 
 
+# ---------------------------------------------------------------- Fragen zu Haglo Assist selbst (Persona-Test 10.12.2026)
+# Die Cloud-KI kannte die eigenen Funktionen nicht und schickte Kunden zu Home Assistant Cloud (fremdes Abo).
+# Diese Fragen beantwortet Haglo Assist deshalb selbst – aus dem echten Zustand der Module, ohne Kontingent.
+FRAGE = re.compile(r"\?|^\s*(wie|wo|was|wann|warum|wieso|weshalb|kann|geht|gibt|ist|sind|hab|habe|brauch|muss|soll|welche|wer)\b|"
+                   r"erklär|erklaer|zeig mir wie|hilf", re.I)
+P_SPRACHE = re.compile(r"\b(in|mit|über|ueber|zu|für|fuer)\s+(die\s+|der\s+)?(alexa|google\s?home|google\s+assistant|apple\s?home|homekit|siri|echo)\b|"
+                       r"(alexa|google\s?home|apple\s?home|homekit|siri)\s*(verbind|einricht|kopp|anbind|steuer|hinzufüg|hinzufueg|einbind|nutzen|sprech|sagen)|"
+                       r"sprachsteuerung|sprachassistent|per\s+sprache", re.I)
+P_FERN = re.compile(r"von\s+unterwegs|fernzugriff|fernzugang|von\s+au(ß|ss)en|aus\s+der\s+ferne|unterwegs\s+(zugreif|steuer|sehen|nutzen|erreich)|"
+                    r"außerhalb\s+(des|vom)\s+(wlan|heimnetz|hause)|ausserhalb\s+(des|vom)\s+(wlan|heimnetz|hause)|home\.haglotech|remote[\s-]?zugriff", re.I)
+P_ABO = re.compile(r"kündig|kuendig|abo\b|abonnement|was\s+kostet|kosten\s+(von|für|fuer)|preis\s+(von|für|fuer)|assist\s+pro|\bpro\s+plan|"
+                   r"upgrade|vertrag|rechnung|zahlung|bezahl", re.I)
+P_BACKUP = re.compile(r"backup|sicherung|gesichert|sichern", re.I)
+P_BACKUP_FRAGE = re.compile(r"wo\s+(liegen|sind|werden|liegt)|cloud|kündig|kuendig|wie\s+viel\s+(platz|speicher)|wie\s+gro(ß|ss)|"
+                            r"verschlüssel|verschluessel|was\s+passiert|automatisch|wie\s+oft|wiederherstell", re.I)
+P_DATEN = re.compile(r"datenschutz|dsgvo|welche\s+daten|meine\s+daten|daten\s+(schick|send|übertrag|uebertrag|speicher)|was\s+(schickst|sendest)", re.I)
+P_WAECHTER = re.compile(r"\bwächter|\bwaechter", re.I)
+P_KOENNEN = re.compile(r"^\s*(was\s+(kannst|machst)\s+du|wer\s+bist\s+du|was\s+ist\s+haglo\s+assist|wofür\s+bist\s+du|wofuer\s+bist\s+du|"
+                       r"was\s+kann\s+(ich\s+mit\s+dir|haglo\s+assist)|hilfe\s*$)", re.I)
+P_HUB_LED = re.compile(r"(?=.*\b(mein\s+gerät|mein\s+geraet|das\s+gerät|das\s+geraet|hub|haglo|box|kasten|server|thin\s?client|mini[\s-]?pc)\b)"
+                       r"(?=.*(blinkt|leuchtet|lämpchen|laempchen|\bled\b|kaputt|defekt|startet\s+nicht|geht\s+nicht\s+(mehr\s+)?an|tot\b))", re.I | re.S)
+
+
+def produkt(wish: str) -> str | None:
+    """Fragen zu Haglo Assist selbst: "sprache", "fern", "abo", "backup", "daten", "waechter", "koennen", "hub" oder None.
+    Nur echte Fragen – ein Befehl wie „Schalte die Alexa-Steckdose aus“ bleibt beim Schnellweg."""
+    w = wish.strip()
+    if P_KOENNEN.search(w):
+        return "koennen"
+    if not FRAGE.search(w):
+        return None
+    if P_HUB_LED.search(w):
+        return "hub"
+    if P_WAECHTER.search(w):
+        return "waechter"
+    if P_SPRACHE.search(w):
+        return "sprache"
+    if P_FERN.search(w):
+        return "fern"
+    if P_DATEN.search(w):
+        return "daten"
+    if P_BACKUP.search(w) and P_BACKUP_FRAGE.search(w):
+        return "backup"
+    if P_ABO.search(w):
+        return "abo"
+    return None
+
+
+PREISE = "Lite 2,99 € im Monat (29 € im Jahr), PRO 6,99 € (69 €), MAX 12,99 € (129 €)"
+KUENDIGEN_URL = "https://api.haglotech.com/kuendigen"
+
+
+def produkt_text(thema: str, m: dict) -> str:
+    """Antwort aus dem echten Zustand der Module (m wie /api/modules). Links „#karte:<id>“ öffnen die Karte in der App."""
+    plan = (m.get("plan") or {})
+    pname = plan.get("plan_name") or "Free"
+    r, v, b = m.get("remote") or {}, m.get("voice") or {}, m.get("backup") or {}
+    if thema == "sprache":
+        if v.get("paired"):
+            apps = ", ".join(v.get("apps") or []) or "deiner Sprach-App"
+            st = f"Die Sprachsteuerung ist schon mit {apps} gekoppelt. Welche Geräte Alexa & Co. sehen, wählst du in der Karte aus."
+        elif v.get("enabled"):
+            st = "Die Sprachsteuerung ist eingeschaltet, aber noch nicht gekoppelt. Öffne die Karte und scanne den QR-Code mit deiner App."
+        else:
+            st = "Schalte sie in der Karte Sprachsteuerung ein und scanne danach den QR-Code mit deiner App."
+        return ("Das geht direkt mit Haglo Assist, ohne zusätzliches Abo: Alexa, Google Home und Apple Home verbinden sich über "
+                "**Matter** lokal in deinem Heimnetz. " + st +
+                "\n\nSo geht es: In der Alexa-, Google-Home- oder Apple-Home-App „Gerät hinzufügen“ → „Matter“ wählen und den QR-Code "
+                "aus der Karte scannen. Danach zum Beispiel: „Alexa, schalte das Licht im Wohnzimmer an“."
+                "\n\n[Sprachsteuerung öffnen](#karte:voice)")
+    if thema == "fern":
+        if r.get("allowed") and r.get("connected") and r.get("url"):
+            st = f"Bei dir ist er eingeschaltet und verbunden. Deine Adresse: {r['url']} – im Browser oder in der Home-Assistant-App eintragen."
+        elif r.get("allowed"):
+            st = "Er ist in deinem Plan enthalten. Schalte ihn in der Karte Fernzugriff ein, dann bekommst du deine feste Adresse."
+        else:
+            st = f"Er ist in Assist PRO und MAX enthalten (du hast gerade {pname}). In der Karte siehst du, wie du ihn freischaltest."
+        return ("Von unterwegs kommst du mit dem **Fernzugriff von Haglo Assist** an dein Zuhause: eine feste Adresse "
+                "(…home.haglotech.com), verschlüsselt über unseren Server in Deutschland, ohne Portfreigabe am Router. " + st +
+                "\n\n[Fernzugriff öffnen](#karte:remote)")
+    if thema == "backup":
+        lim = {"lite": "1 GB", "pro": "10 GB", "max": "25 GB"}.get(str(plan.get("level") or ""), "")
+        cloud_on = bool((b.get("settings") or {}).get("cloud_target"))
+        st = ("Bei dir ist das Cloud-Backup eingeschaltet." if cloud_on else
+              "Bei dir landen die Sicherungen gerade nur auf dem Hub. Das Cloud-Backup schaltest du in der Karte Backups ein – "
+              "es geht nie von allein an.")
+        return ("Deine Sicherungen liegen immer auf dem Hub. Mit dem **Cloud-Backup** kommt zusätzlich eine verschlüsselte Kopie "
+                "außer Haus, gespeichert in der EU." + (f" In deinem Plan hast du {lim} Platz; ist er voll, fällt die älteste "
+                "Cloud-Sicherung weg." if lim else " Lite hat 1 GB, PRO 10 GB, MAX 25 GB.") + " " + st +
+                "\n\nEndet dein Plan, bleiben die Cloud-Sicherungen noch 30 Tage zum Herunterladen, danach werden sie gelöscht. "
+                "Die Sicherungen auf dem Hub bleiben immer.\n\n[Backups öffnen](#karte:backup)")
+    if thema == "abo":
+        sub = plan.get("subscription") or {}
+        if sub.get("active"):
+            st = (f"Du hast {pname}" + (" – gekündigt zum Ende des Zeitraums." if sub.get("cancel_at_period_end") else ".") +
+                  " Wechseln oder kündigen kannst du jederzeit in der Kachel „Plan“ unter „Abo verwalten“.")
+        else:
+            st = f"Du nutzt gerade {pname}, ohne Abo."
+        return (f"Die Pläne von Haglo Assist: {PREISE}. PRO enthält Fernzugriff, Cloud-Backup (10 GB), den Wächter und mehr KI. "
+                + st + f"\n\nKündigen geht jederzeit zum Ende des bezahlten Zeitraums – in der App unter „Abo verwalten“ oder "
+                f"ohne Anmeldung über [Verträge hier kündigen]({KUENDIGEN_URL}). Die Sicherungen bleiben danach 30 Tage abrufbar."
+                "\n\n[Plan & Abo öffnen](#karte:plan)")
+    if thema == "daten":
+        return ("Was an den Haglo-Server geht: Nur wenn du die Cloud-KI fragst, schickt Haglo Assist deinen Wunsch und die dafür "
+                "nötigen Geräte (Namen, Räume, Zustände). Passwörter und Schlüssel werden vorher geschwärzt, Kamerabilder nie geschickt. Viele Fragen beantwortet Haglo "
+                "Assist direkt auf dem Hub, dann geht gar nichts raus. Cloud-Backups sind verschlüsselt und liegen in der EU, "
+                "der Fernzugriff läuft verschlüsselt über unseren Server in Deutschland."
+                "\n\nAlle Einzelheiten stehen in den [Datenschutzhinweisen](https://haglotech.com/pages/haglo-assist-datenschutz).")
+    if thema == "waechter":
+        return ("Der **Wächter** von Haglo Assist (ab PRO) schaut jede Nacht um 4:40 Uhr nach deinem System: Geräte, die offline "
+                "sind, schwache Batterien, Integrationen, die nicht starten, offene Meldungen und Updates. Was sich sicher beheben "
+                "lässt – eine hängende Integration neu laden –, behebt er selbst. Er schaltet nie Geräte."
+                "\n\nAuf Wunsch schickt er dir eine Push-Nachricht aufs Handy bei Wasser-, Rauch-, Gas- oder CO-Alarm. "
+                "App-Updates spielt er sicher ein: vorher gesichert, und geht danach etwas kaputt, wird automatisch zurückgesetzt."
+                "\n\n[Wächter öffnen](#karte:waechter)")
+    if thema == "hub":
+        return ("Blinkt oder leuchtet etwas am Haglo-Hub selbst, ist das meist kein Defekt: Beim Start dauert es etwa eine Minute, "
+                "bis Home Assistant da ist – in der Zeit bitte nicht den Strom ziehen. Geht danach http://homeassistant.local nicht "
+                "auf, prüfe das LAN-Kabel direkt am Router und starte den Hub einmal neu (Netzteil 10 Sekunden ab)."
+                "\n\nHilft das nicht, schreib uns kurz an info@haglotech.com – mit einem Foto vom Gerät. Wir melden uns schnell.")
+    # koennen
+    return ("Ich bin **Haglo Assist** und kümmere mich um dein Home Assistant – auf Deutsch, ohne Technik-Kenntnisse:"
+            "\n\n- **Fragen beantworten:** „Wie warm ist es im Bad?“, „Wie voll ist der Speicher?“, „Wie wird das Wetter morgen?“"
+            "\n- **Schalten:** „Schalte das Licht im Flur aus“"
+            "\n- **Bauen:** Dashboards und Automationen, z. B. „Wenn ich gehe, alle Lichter aus“"
+            "\n- **Aufräumen:** „Prüfe mein System“ findet Probleme und behebt sie nach deinem OK"
+            "\n\nDazu in der Übersicht: Sprachsteuerung für Alexa, Google Home und Apple Home, Backups, Updates und Reparaturen. "
+            f"Mit PRO außerdem Fernzugriff von unterwegs, Cloud-Backup und der Wächter. Du hast gerade {pname}.")
+
+
 def welches(wish: str, dialog: list | None = None, wartet: str | None = None) -> str | None:
     """Welches Fachmodul zuständig ist: "fenecon", "energie", "hacs", "startseite", "startseite_zurueck",
     "wiederherstellen" oder None."""
@@ -446,6 +576,10 @@ def regeln(version: str | None, haglo: bool, wish: str) -> list[str]:
         out.append("Haglo Assist kann FENECON/OpenEMS ohne HACS anbinden (Nutzer schreibt „FENECON verbinden <IP-Adresse>“) und "
                    "das Energie-Dashboard eintragen („Energie-Dashboard einrichten“). Schlage diese Sätze vor statt Anleitungen. "
                    "Zähler nur bei eindeutigem Namen zuordnen, sonst nachfragen.")
+    if re.search(r"unterwegs|fern|remote|alexa|google|apple|homekit|siri|sprach|backup|sicherung|abo\b|kündig|kuendig|kosten|"
+                 r"preis|cloud|nabu|wächter|waechter|datenschutz|daten", wish, re.I):
+        out.append("Nie Home Assistant Cloud empfehlen: Fernzugriff, Cloud-Backup, Alexa/Google/Apple (Matter) und Wächter "
+                   "sind Karten in Haglo Assist, Abo in der Kachel Plan.")
     out.append("Die Startseite (auch die automatische mit Räumen) nie ungefragt ersetzen: Gebaut wird in „Mein Zuhause“, "
                "Startseite erst nach „als Startseite festlegen“.")
     if hat_marketplace(version):

@@ -3414,6 +3414,13 @@ def fach_confirm(plan: list[dict], erklaerung: str) -> dict:
 
 async def fach_antwort(request, wish: str, dialog: list) -> dict | None:
     """Antwort aus festem Fachwissen – oder None, dann geht der Wunsch wie bisher an Schnellweg bzw. KI."""
+    thema = None if dialog else fw.produkt(wish)
+    if thema:
+        # Fragen zu Haglo Assist selbst: aus dem echten Zustand der Module, lokal, ohne Kontingent
+        print(f"[Fachwissen] Assist: {thema} | {wish!r}", flush=True)
+        text = fw.produkt_text(thema, await module_state(request))
+        add_history("answer", wish, text, local=1)
+        return {"answer": text, "local": 1}
     was = fw.welches(wish, dialog, fach_wartet())
     if not was:
         return None
@@ -3433,6 +3440,27 @@ async def fach_antwort(request, wish: str, dialog: list) -> dict | None:
         out = await fach_startseite_zurueck(app)
     if out and "answer" in out:
         add_history("answer", wish, out["answer"], local=1)
+    return out
+
+
+async def module_state(request) -> dict:
+    """Plan, Fernzugriff, Sprache und Backup – das Nötige für Antworten über Haglo Assist selbst."""
+    app, session = request.app, request.app["session"]
+    out: dict = {}
+    try:
+        out["plan"] = trial_info((await backend(session, "GET", "/v1/status"))["status"])
+    except Exception:
+        out["plan"] = trial_info(None)
+    try:
+        out["remote"] = await app["cloud"].remote_info()
+    except Exception:
+        out["remote"] = {}
+    out["voice"] = app["voice"].info() if app.get("voice") else {}
+    try:
+        async with HAClient(session) as ha:
+            out["backup"] = await backups_info(ha)
+    except Exception:
+        out["backup"] = {}
     return out
 
 

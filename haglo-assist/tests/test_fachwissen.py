@@ -247,3 +247,63 @@ def test_dashboard_wiederherstellen_erkennen():
     for w in ["Licht wieder an", "Füge im Dashboard einen Lichtschalter hinzu", "lösche den Reiter Zisterne"]:
         assert fw.welches(w) != "wiederherstellen", w
     assert fw.welches("Meine Räume sind weg, bitte die alte Startseite zurück") == "startseite_zurueck"
+
+
+# ---------------------------------------------------------------- Persona-Test 10.12.2026: Fragen zu Haglo Assist selbst
+import fachwissen as _fw  # noqa: E402
+
+
+def test_produkt_erkennt_eigene_themen():
+    p = _fw.produkt
+    assert p("Wie bekomme ich meine Lampen in Alexa?") == "sprache"
+    assert p("Geht das auch mit Apple Home und Google Home?") is None or p("Geht das auch mit Apple Home und Google Home?") == "sprache"
+    assert p("Kann ich Haglo mit Google Home verbinden?") == "sprache"
+    assert p("Wie kann ich von unterwegs auf mein Zuhause zugreifen?") == "fern"
+    assert p("Was kostet Assist PRO und wie kann ich kündigen?") == "abo"
+    assert p("Was passiert mit meinen Backups wenn ich kündige?") == "backup"
+    assert p("Welche Daten schickst du an euren Server?") == "daten"
+    assert p("Was ist der Wächter?") == "waechter"
+    assert p("Was kannst du?") == "koennen"
+    assert p("Mein Gerät blinkt gelb und weiß, ist das kaputt?") == "hub"
+
+
+def test_produkt_laesst_befehle_und_fremdes_in_ruhe():
+    p = _fw.produkt
+    assert p("Schalte die Alexa-Steckdose aus") is None
+    assert p("Licht im Wohnzimmer an") is None
+    assert p("Die Lampe im Bad blinkt rot, warum?") is None
+    assert p("Mach ein Backup") is None
+    assert p("Wie warm ist es im Bad?") is None
+
+
+def test_produkt_text_nennt_nie_home_assistant_cloud():
+    m = {"plan": {"plan_name": "Lite", "level": "lite", "subscription": {}}, "remote": {"allowed": False},
+         "voice": {"enabled": False}, "backup": {"settings": {"cloud_target": False}}}
+    for t in ("sprache", "fern", "abo", "backup", "daten", "waechter", "koennen", "hub"):
+        text = _fw.produkt_text(t, m)
+        assert "Home Assistant Cloud" not in text and "Nabu" not in text and text
+    assert "#karte:remote" in _fw.produkt_text("fern", m) and "PRO" in _fw.produkt_text("fern", m)
+    assert "1 GB" in _fw.produkt_text("backup", m) and "nie von allein" in _fw.produkt_text("backup", m)
+    assert "kuendigen" in _fw.produkt_text("abo", m)
+
+
+def test_produkt_text_zeigt_echte_adresse():
+    m = {"plan": {"plan_name": "Pro"}, "remote": {"allowed": True, "connected": True, "url": "https://abc.home.haglotech.com"}}
+    assert "https://abc.home.haglotech.com" in _fw.produkt_text("fern", m)
+
+
+def test_regeln_verbieten_home_assistant_cloud():
+    hints = _fw.hinweise_packen(_fw.regeln("2026.12.1", True, "wie komme ich von unterwegs drauf"))
+    assert any("Nie Home Assistant Cloud" in h for h in hints)
+
+
+def test_speicher_ladestand_lokal():
+    import local_ai
+    st = [{"entity_id": "sensor.marstek_speicher_battery_soc", "state": "7", "attributes": {"unit_of_measurement": "%",
+           "device_class": "battery", "friendly_name": "Marstek Speicher Ladestand"}},
+          {"entity_id": "sensor.marstek_speicher_power", "state": "0", "attributes": {"unit_of_measurement": "W", "device_class": "power"}},
+          {"entity_id": "sensor.handy_battery_level", "state": "80", "attributes": {"unit_of_measurement": "%", "device_class": "battery",
+           "friendly_name": "Handy Akku"}}]
+    assert local_ai.soc_answer("Wie voll ist mein Speicher?", st) == "Marstek Speicher Ladestand: 7 %."
+    assert local_ai.soc_answer("Wie voll ist mein Speicher und reicht er bis morgen früh?", st) == ""
+    assert local_ai.soc_answer("Wie warm ist es im Bad?", st) is None
