@@ -6,6 +6,13 @@
 - Verlauf in der Energiefluss-Karte mit Skala und Werten: Antippen zeigt Uhrzeit und Wert, der Speicher zeigt seinen Ladestand, Netz und Speicher nennen Bezug/Einspeisung bzw. Laden/Entladen. Linie und Tageswerte reichen immer bis jetzt, auch wenn der gespeicherte Verlauf hinterherhinkt
 - Energiefluss-Karte genauer: Speist der Speicher ins Netz ein, ist das jetzt zu sehen. Liefern Sonne und Speicher gemeinsam, nennt der Satz beide. Ein nachlaufender Haus-Sensor zeigt keinen Netzbezug mehr, während eingespeist wird. Die Flussanimation springt bei neuen Messwerten nicht mehr
 
+## 1.2.1
+
+- Haglo Assist kennt sich jetzt selbst: Fragen wie „Wie bekomme ich meine Lampen in Alexa?“, „Wie komme ich von unterwegs drauf?“, „Was kostet PRO und wie kündige ich?“, „Wo liegen meine Backups?“, „Welche Daten schickst du?“ oder „Was ist der Wächter?“ beantwortet es direkt auf deinem Gerät, mit deinem echten Stand und einem Knopf, der die passende Karte öffnet. Kostet kein Kontingent
+- Behoben: Bei solchen Fragen hat die Cloud-KI auf Home Assistant Cloud verwiesen, ein fremdes Abo. Das passiert nicht mehr
+- „Wie voll ist mein Speicher?“ nennt jetzt den Ladestand in Prozent statt der Leistung. Fragen wie „Reicht er bis morgen früh?“ gehen an die Cloud, weil sie Nachdenken brauchen
+- Blinkt oder leuchtet etwas am Haglo-Hub, erklärt Haglo Assist, was normal ist und was du tun kannst
+
 ## 1.2.0
 
 - Neu: Haglo Assist ist jetzt eine eigene App mit Übersicht und Karten für Fernzugriff, Backups, Sprache, Updates, Reparaturen, Wächter und Abo. Der Chat ist ein Teil davon
