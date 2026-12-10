@@ -1075,6 +1075,7 @@ function md(src) {
   const inline = (x) => x.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, "$1<i>$2</i>")
     // Links in Home Assistant hinein (beginnen mit /) werden Knöpfe und öffnen sich im selben Fenster
+    .replace(/\[([^\]]+)\]\(#karte:([a-z]+)\)/g, '<a class="go" href="#" data-karte="$2">$1 <span aria-hidden="true">›</span></a>')
     .replace(/\[([^\]]+)\]\((\/(?!\/)[^\s)]*)\)/g, '<a class="go" href="$2" target="_top">$1 <span aria-hidden="true">›</span></a>')
     .replace(/\[([^\]]+)\]\((https:\/\/my\.home-assistant\.io\/[^\s)]+)\)/g, '<a class="go" href="$2" target="_blank" rel="noopener">$1 <span aria-hidden="true">›</span></a>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
@@ -1269,6 +1270,14 @@ $("result").addEventListener("click", async (e) => {
 $("histLink").addEventListener("click", async () => {
   setView("chat"); started = true; await loadHistory(true);
   const f = $("foldOld"); if (f) { f.open = true; f.scrollIntoView({ block: "start" }); }
+});
+// Links in Antworten („Fernzugriff öffnen“ usw.) öffnen die Karte in der App
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest ? e.target.closest("[data-karte]") : null;
+  if (!a) return;
+  e.preventDefault();
+  if (!ovData) await loadOverview();
+  openMod(a.dataset.karte);
 });
 document.addEventListener("click", async (e) => {
   if (!e.target.closest("[data-clear]")) return;
