@@ -357,3 +357,12 @@ def test_nabu_casa_frage_lokal():
         assert _fw.produkt(w) == "nabu", w
     t = _fw.produkt_text("nabu", {"plan": {"plan_name": "Lite"}, "remote": {"allowed": False}})
     assert t.startswith("Nein") and "ab PRO (du hast gerade Lite)" in t and "#karte:plan" in t
+
+
+def test_speicher_mit_anderer_frage_geht_weiter():
+    """Live-Check 10.12.: „PV gerade und wie voll ist der Speicher?“ wurde lokal nur zur Hälfte beantwortet."""
+    import local_ai
+    st = [{"entity_id": "sensor.speicher_soc", "state": "18", "attributes": {"unit_of_measurement": "%", "device_class": "battery",
+           "friendly_name": "Ladestand Speicher"}}]
+    assert local_ai.soc_answer("Wie viel Strom liefert die PV-Anlage gerade und wie voll ist der Speicher?", st) is None
+    assert local_ai.soc_answer("Wie voll ist mein Speicher?", st) == "Ladestand Speicher: 18 %."

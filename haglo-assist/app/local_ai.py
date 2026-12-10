@@ -1138,6 +1138,7 @@ def power_answer(wish: str, states: list[dict], areas: dict[str, str]) -> str | 
 
 SPEICHER = re.compile(r"speicher|batterie|akku|hausakku|heimspeicher|marstek|fenecon|sonnen\s?batterie|byd|pylontech", re.I)
 VOLL = re.compile(r"wie voll|ladestand|ladezustand|wie viel prozent|wieviel prozent|\bsoc\b|geladen|wie leer", re.I)
+ANDERES = re.compile(r"\b(pv|solar\w*|photovoltaik|liefert|leistung|verbrauch\w*|einspeis\w*|wetter|temperatur|warm|netz)\b", re.I)
 DENKEN = re.compile(r"reicht|wie lange|bis morgen|heute nacht|über nacht|ueber nacht|lohnt|sollte ich|soll ich", re.I)
 
 
@@ -1148,6 +1149,8 @@ def soc_answer(wish: str, states: list[dict]) -> str | None:
         return None
     if DENKEN.search(wish):
         return ""
+    if ANDERES.search(wish):
+        return None              # „PV gerade und wie voll ist der Speicher?“: nur halb beantworten wäre falsch
     hits = [st for st in states if st["entity_id"].startswith("sensor.")
             and (st.get("attributes") or {}).get("unit_of_measurement") == "%"
             and re.fullmatch(r"-?\d+(\.\d+)?", str(st.get("state")))
