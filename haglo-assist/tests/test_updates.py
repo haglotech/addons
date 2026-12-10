@@ -86,3 +86,41 @@ def test_err_text_never_empty():
     import server
     assert "zu lange" in server.err_text(aio.TimeoutError())
     assert "KeyError" not in server.err_text(RuntimeError("x")) and server.err_text(ValueError()).startswith("Es ist ein interner Fehler")
+
+
+# Fund 10.12.2026: „Integration neu laden“ meldete „Erledigt“, obwohl DWD danach weiter nicht lief,
+# und FRITZ brach nach 30 s mit „Das hat zu lange gedauert“ ab, obwohl Home Assistant noch lud.
+def reload_setup(monkeypatch, states, slow=False):
+    seq = list(states)
+    monkeypatch.setattr(server, "RELOAD_WAIT", 0.01)
+
+    async def core(session, method, path, body=None, timeout=30):
+        if method == "POST":
+            assert path.endswith("/reload") and timeout >= 60
+            if slow:
+                raise asyncio.TimeoutError
+            return 200, {"require_restart": False}
+        st = seq.pop(0) if len(seq) > 1 else seq[0]
+        return 200, [{"entry_id": "e1", "domain": "dwd_weather_warnings", "state": st, "reason": "Kein Standort"}]
+
+    async def nosleep(s):
+        pass
+    monkeypatch.setattr(server, "core", core)
+    monkeypatch.setattr(server.asyncio, "sleep", nosleep)
+
+
+def test_reload_ok_only_when_loaded(monkeypatch):
+    reload_setup(monkeypatch, ["setup_in_progress", "loaded"])
+    monkeypatch.setattr(server, "RELOAD_WAIT", 5)
+    assert asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings")) == (True, "läuft wieder")
+
+
+def test_reload_still_broken_is_honest(monkeypatch):
+    reload_setup(monkeypatch, ["setup_retry"])
+    ok, sub = asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings"))
+    assert not ok and "startet weiterhin nicht" in sub and "Standort" in sub and "Kein Standort" in sub
+
+
+def test_reload_timeout_is_not_an_error_if_it_loads(monkeypatch):
+    reload_setup(monkeypatch, ["loaded"], slow=True)
+    assert asyncio.run(server.reload_verified(None, "e1", "fritz"))[0] is True

@@ -2224,6 +2224,48 @@ async def entry_by_id(session, entry_id: str) -> dict | None:
     return next((e for e in entries if isinstance(e, dict) and e.get("entry_id") == entry_id), None) if isinstance(entries, list) else None
 
 
+RELOAD_WAIT = 25      # Sekunden, die wir nach dem Neuladen auf „läuft“ warten
+
+
+def reload_hint(domain: str, state: str, reason: str) -> str:
+    """Ehrlicher Hinweis, was man selbst tun kann, wenn eine Integration nach dem Neuladen nicht läuft."""
+    r = f" (Home Assistant meldet: {reason[:160]})" if reason else ""
+    if domain == "dwd_weather_warnings":
+        return ("startet weiterhin nicht" + r + ". Diese Wetterwarnungen folgen dem Standort deines Handys – "
+                "erlaube in der Home-Assistant-App den Standort („Immer“) oder stelle in der Integration einen festen Ort ein.")
+    if domain == "fritz":
+        return ("startet weiterhin nicht" + r + ". Prüfe, ob die FRITZ!Box erreichbar ist und Benutzer und Passwort in der "
+                "Integration noch stimmen.")
+    if state == "setup_in_progress":
+        return "startet noch – das dauert bei diesem Gerät länger. Schau in ein paar Minuten noch einmal nach."
+    return "startet weiterhin nicht" + r + ". Öffne die Integration, dort steht, was ihr fehlt."
+
+
+async def reload_verified(session, entry_id: str, domain: str) -> tuple[bool, str]:
+    """Lädt eine Integration neu und meldet erst „läuft wieder“, wenn Home Assistant sie wirklich geladen hat."""
+    restart = False
+    try:
+        status, res = await core(session, "POST", f"/config/config_entries/entry/{entry_id}/reload", timeout=90)
+        if status != 200:
+            return False, f"Neuladen abgelehnt ({status})"
+        restart = isinstance(res, dict) and bool(res.get("require_restart"))
+    except asyncio.TimeoutError:
+        pass                 # manche Integrationen (z. B. FRITZ) brauchen lange – der Zustand unten entscheidet
+    if restart:
+        return True, "neu geladen – Home Assistant braucht danach einen Neustart"
+    e, deadline = None, time.monotonic() + RELOAD_WAIT
+    while True:
+        e = await entry_by_id(session, entry_id)
+        if not e or e.get("state") == "loaded" or time.monotonic() > deadline:
+            break
+        await asyncio.sleep(2)
+    if not e:
+        return False, "nach dem Neuladen nicht mehr gefunden"
+    if e.get("state") == "loaded":
+        return True, "läuft wieder"
+    return False, reload_hint(domain or e.get("domain") or "", str(e.get("state") or ""), str(e.get("reason") or ""))
+
+
 async def repair_plan(session, steps: list[dict]) -> list[dict]:
     """Prüft die vorgeschlagenen Schritte vor Ort und beschreibt sie für die Bestätigung (ändert nichts)."""
     out = []
@@ -2326,9 +2368,7 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
                 break
             continue
         if st["art"] == "integration_neu_laden":
-            status, res = await core(session, "POST", f"/config/config_entries/entry/{st['eintrag']}/reload")
-            ok = status == 200
-            sub = ("neu geladen" + (" – Home Assistant braucht danach einen Neustart" if isinstance(res, dict) and res.get("require_restart") else "")) if ok else f"fehlgeschlagen ({status})"
+            ok, sub = await reload_verified(session, st["eintrag"], st.get("domain") or "")
         elif st["art"] == "hinweis":
             ok, sub = True, st["sub"]
         elif st["art"] == "update_installieren":
