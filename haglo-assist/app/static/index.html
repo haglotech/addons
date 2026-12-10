@@ -614,6 +614,9 @@
 @media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
 .bkey{font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.5px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--bg);user-select:all;overflow-wrap:anywhere}
 .stp.fail small{color:var(--warn)} .stp.fail .ic{color:var(--warn)}
+.bset{margin-top:12px;padding:10px 0 0;border-top:1px solid var(--line)} .bset summary{cursor:pointer;color:var(--muted);font-size:14px}
+.bset label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.bset select{font:inherit;background:var(--surface);color:var(--text);border:0;border-radius:8px;padding:6px 10px}
 </style>
 </head>
 <body>
@@ -2197,6 +2200,16 @@ function modDetail(id, d) {
     bb = progressHtml(bg) + bb;
     if (b.key_new) bb = `<div class="ask-ext"><b>Dein Backup-Schlüssel</b><br>Damit sind deine Sicherungen verschlüsselt. Du brauchst ihn, um eine Sicherung auf einem neuen Gerät wiederherzustellen. Bewahre ihn sicher auf, z. B. im Passwort-Manager. Du findest ihn auch in Home Assistant unter Einstellungen → System → Backups.
       <div class="bkey">${esc(b.key_new)}</div><div class="row"><button class="primary" data-act="copy-key" data-k="${esc(b.key_new)}">Kopieren</button><button class="btn2" data-act="key-saved">Habe ich gespeichert</button></div></div>` + bb;
+    // Einstellungen: wie oft, wann, wie viele behalten (gilt für Hub und Haglo Cloud)
+    const se = b.settings;
+    if (se && !b.error) { const rec = se.recurrence === "custom_days" ? "weekly" : se.recurrence;
+      const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`;
+      bb += `<details class="bset"><summary>Einstellungen · ${rec === "never" ? "automatisch aus" : rec === "weekly" ? "jeden Sonntag" : "täglich"}${se.time ? " um " + esc(se.time) : rec !== "never" ? " nachts" : ""} · ${se.copies ? se.copies + " behalten" : "alle behalten, solange Platz ist"}</summary>
+        <label>Wie oft<select id="bsRec">${o("daily", "Täglich", rec)}${o("weekly", "Jeden Sonntag", rec)}${o("never", "Nur von Hand", rec)}</select></label>
+        <label>Uhrzeit<select id="bsTime">${o("", "Automatisch nachts", se.time || "")}${["01:00","02:00","03:00","04:00","05:00","06:00","22:00","23:00"].map((t) => o(t, t + " Uhr", se.time || "")).join("")}</select></label>
+        <label>Behalten<select id="bsCopies">${[3, 7, 14, 30].map((n) => o(n, `die letzten ${n}`, se.copies || "")).join("")}${o("", "Alle, solange Platz ist", se.copies || "")}</select></label>
+        <div class="row"><button class="primary" data-act="backup-settings">Speichern</button></div>
+        <div class="st">Gilt für den Hub und die Haglo Cloud. In der Cloud fliegt die älteste Sicherung außerdem raus, wenn der Platz deines Plans voll ist.</div></details>`; }
     const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
@@ -2224,6 +2237,7 @@ function openMod(id, refresh) {
   if (id === "plan") return openPlans();
   if (!ovData) return;
   ovOpen = id;
+  if (refresh && $("modBody").querySelector(".bset[open], select:focus")) return;   // Einstellungen offen: nicht überschreiben
   $("modBody").innerHTML = modDetail(id, ovData);
   if (!refresh) $("modSheet").classList.remove("hidden");
 }
@@ -2248,6 +2262,9 @@ async function ovAction(e) {
     if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
     if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
     if (act === "backup-now") await api("api/backup/now", {});
+    if (act === "backup-settings") { const c = $("bsCopies").value;
+      await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
+      await loadOverview(); return; }
     if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
     if (act === "key-saved") await api("api/backup/key-saved", {});
     if (act === "backup-del") {

@@ -4540,13 +4540,22 @@ def backup_row(b: dict) -> dict:
 
 async def backups_info(ha) -> dict:
     info = await ha.call("backup/info") or {}
+    try:
+        cfg = (await ha.call("backup/config/info") or {}).get("config") or {}
+    except Exception:
+        cfg = {}
+    sch, ret = cfg.get("schedule") or {}, cfg.get("retention") or {}
+    settings = {"recurrence": sch.get("recurrence") or "never", "days": sch.get("days") or [],
+                "time": (sch.get("time") or "")[:5] or None, "copies": ret.get("copies"),
+                "next": cfg.get("next_automatic_backup"),
+                "cloud_target": cloud.AGENT_ID in ((cfg.get("create_backup") or {}).get("agent_ids") or [])}
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
     rows = sorted((backup_row(b) for b in info.get("backups", [])), key=lambda r: r["date"] or "", reverse=True)
     return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
             "last": (info.get("last_action_event") or {}).get("state"),
             "stage": (info.get("last_action_event") or {}).get("stage"),
             "progress": cloud.upload_progress(), "backups": rows[:20], "count": len(rows),
-            "key_new": cloud.load_state().get("backup_key_new")}
+            "key_new": cloud.load_state().get("backup_key_new"), "settings": settings}
 
 
 @routes.get("/api/modules")
@@ -4631,6 +4640,29 @@ async def backup_now(request):
     except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=500)
     return web.json_response({"ok": True, "job": (r or {}).get("backup_job_id"), "agents": ids})
+
+
+@routes.post("/api/backup/settings")
+async def backup_settings(request):
+    """Wie oft und wie viele: Zeitplan und Aufbewahrung der automatischen Sicherung von Home Assistant."""
+    body = await request.json()
+    rec = body.get("recurrence")
+    if rec not in ("daily", "weekly", "never"):
+        return web.json_response({"ok": False, "error": "Ungültige Häufigkeit"}, status=400)
+    t = body.get("time")
+    if t is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(t)):
+        return web.json_response({"ok": False, "error": "Ungültige Uhrzeit"}, status=400)
+    copies = body.get("copies")
+    if copies is not None and (not isinstance(copies, int) or not 1 <= copies <= 100):
+        return web.json_response({"ok": False, "error": "Ungültige Anzahl"}, status=400)
+    schedule = {"recurrence": "custom_days" if rec == "weekly" else rec, "days": ["sun"] if rec == "weekly" else [],
+                "time": f"{t}:00" if t else None}
+    try:
+        async with HAClient(request.app["session"]) as ha:
+            await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True})
 
 
 @routes.post("/api/backup/key-saved")
