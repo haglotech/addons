@@ -2053,7 +2053,7 @@ function card(id, icon, title, badge, body, actions) {
     ${body}<div class="row">${actions || ""}</div></div>`;
 }
 const svg = (k, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const proBadge = '<span class="badge pro">PRO</span>';
+const proBadge = '<span class="badge pro">PRO</span>', liteBadge = '<span class="badge pro">Ab Lite</span>';
 let ovData = null, ovTimer = null, ovOpen = "";
 
 function setView(v) {
@@ -2114,7 +2114,7 @@ function ovModel(d) {
   if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
   else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
   else {
-    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} auf dem Hub`);
+    bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} ${(b.count || rows.length) === 1 ? "Sicherung" : "Sicherungen"} auf dem Hub`);
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
@@ -2122,7 +2122,7 @@ function ovModel(d) {
   else if (bp.allowed && b.agent && !cloudOn && !localStorage.getItem("haglo.tipcloud")) todos.push({ tip: true, title: "Empfehlung: Sicherungen auch in die Haglo Cloud", text: "Verschlüsselt außer Haus, falls dem Hub etwas passiert. Lässt sich jederzeit wieder ausschalten.", act: "cloud-on", btn: "Einschalten", done: "tipcloud" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
   if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
-  mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed });
+  mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed ? "lite" : false });
   // Sprache
   const apps = v.apps || [];
   const vs = !v.enabled ? "Aus · Alexa, Google, Apple" : v.paired ? (apps.length ? apps.join(", ") : "Gekoppelt") + (v.count != null ? ` · ${v.count} Geräte` : "") : "An · noch nicht gekoppelt";
@@ -2149,7 +2149,7 @@ function ovModel(d) {
   mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed });
   // Plan
   const pro = r.allowed || bp.allowed;
-  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: pro ? "KI, Fernzugriff, Backup" : "Fernzugriff & Backup mit PRO", dot: "" , plain: true });
+  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: r.allowed ? "KI, Fernzugriff, Backup, Wächter" : bp.allowed ? "KI, Backup · Fernzugriff mit PRO" : "Backup ab Lite, Fernzugriff ab PRO", dot: "" , plain: true });
   // Empfehlung, wenn sonst nichts offen ist
   if (!todos.length && r.on && r.connected && !localStorage.getItem("haglo.tip2fa")) todos.push({ tip: true, title: "Tipp: Zwei-Faktor-Anmeldung einschalten", text: "Dein Fernzugriff ist an. Mit 2FA kommt niemand nur mit deinem Passwort hinein.", href: "/profile/security", btn: "Einrichten", done: "tip2fa" });
   const warn = todos.filter((t) => t.warn).length;
@@ -2176,7 +2176,7 @@ function renderOverview(d) {
     `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
      <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
   $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
-    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + proBadge : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + (x.pro === "lite" ? liteBadge : proBadge) : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
   $("ovWeek").innerHTML = `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`;
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen) openMod(ovOpen, true);
@@ -2276,7 +2276,7 @@ function modDetail(id, d) {
     const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
-    return card("backup", "backup", "Backups", bp.available && !bp.allowed ? proBadge : "", bb, ba);
+    return card("backup", "backup", "Backups", bp.available && !bp.allowed ? liteBadge : "", bb, ba);
   }
   if (id === "update") {
     const u = d.update, ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id));
