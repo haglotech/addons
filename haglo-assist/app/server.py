@@ -156,7 +156,7 @@ async def backend(session, method: str, path: str, body: dict | None = None, tim
         print(f"[Vertrag] Anfrage an {path} verletzt die Server-Grenzen: {'; '.join(problems)} – wird angepasst", flush=True)
         body = vertrag.einhalten(path, body)
     hub = await ensure_registered(session, base)
-    headers = {"X-Hub-Id": hub["hub_id"], "X-Hub-Secret": hub["secret"]}
+    headers = {"X-Hub-Id": hub["hub_id"], "X-Hub-Secret": hub["secret"], "X-Addon-Version": ADDON_VERSION}
     try:
         return await _backend_request(session, method, path, body, headers, timeout, base)
     except BackendError as e:
