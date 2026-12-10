@@ -1448,8 +1448,6 @@ function renderPlans() {
     ["Updates mit Sicherung davor", keys.map(() => Y)],
     ["Backup in der Haglo Cloud (EU, verschlüsselt)", by(backup)],
     ["Fernzugriff von unterwegs (eigene Adresse)", by({ pro: Y, max: Y })],
-    ["Hilfe"],
-    ["Support", by({ free: "Hilfe-Artikel", lite: "E-Mail", pro: "E-Mail, Antwort in 24 h", max: "Vorrang + 15 Min Termin*" })],
   ];
   const cls = (k) => [k === rec ? "rec" : "", k === curKey ? "cur" : ""].filter(Boolean).join(" ");
   $("planCards").innerHTML = `<div class="cmpwrap"><table class="cmp"><thead><tr><th></th>${keys.map((k) =>
@@ -1457,7 +1455,7 @@ function renderPlans() {
     rows.map((r) => r.length === 1 ? `<tr class="grp"><td colspan="${keys.length + 1}">${r[0]}</td></tr>`
       : `<tr><td>${r[0]}</td>${r[1].map((v, i) => `<td class="${cls(keys[i])}">${v}</td>`).join("")}</tr>`).join("")}
     <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>
-    <p class="hint">* Vorschlag. Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat, ohne KI.</p>`;
+    <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat, ohne KI.</p>`;
 }
 
 // Stripe-Seite in neuem Tab öffnen. Der Tab wird sofort beim Klick geöffnet,
