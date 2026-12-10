@@ -1136,6 +1136,34 @@ def power_answer(wish: str, states: list[dict], areas: dict[str, str]) -> str | 
     return f"{a.get('friendly_name') or st['entity_id']}: gerade {fmt_num(st['state']).replace('.', ',')} {a.get('unit_of_measurement') or 'W'}."
 
 
+SPEICHER = re.compile(r"speicher|batterie|akku|hausakku|heimspeicher|marstek|fenecon|sonnen\s?batterie|byd|pylontech", re.I)
+VOLL = re.compile(r"wie voll|ladestand|ladezustand|wie viel prozent|wieviel prozent|\bsoc\b|geladen|wie leer", re.I)
+DENKEN = re.compile(r"reicht|wie lange|bis morgen|heute nacht|über nacht|ueber nacht|lohnt|sollte ich|soll ich", re.I)
+
+
+def soc_answer(wish: str, states: list[dict]) -> str | None:
+    """„Wie voll ist mein Speicher?“ → Ladestand in Prozent (Persona-Test 10.12.: lokal kam „Speicher ist 0 W.“).
+    Gibt "" zurück, wenn die Frage Nachdenken braucht (reicht er bis morgen?) – dann soll die Cloud ran."""
+    if not (SPEICHER.search(wish) and VOLL.search(wish)):
+        return None
+    if DENKEN.search(wish):
+        return ""
+    hits = [st for st in states if st["entity_id"].startswith("sensor.")
+            and (st.get("attributes") or {}).get("unit_of_measurement") == "%"
+            and re.fullmatch(r"-?\d+(\.\d+)?", str(st.get("state")))
+            and ((st.get("attributes") or {}).get("device_class") == "battery" or re.search(r"soc|ladestand|state.of.charge|ladezustand", st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""), re.I))
+            and SPEICHER.search(st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""))]
+    # Handy, Uhr, Fernbedienung & Co. sind keine Hausspeicher
+    hits = [st for st in hits if not re.search(r"handy|phone|iphone|pixel|galaxy|tablet|ipad|watch|uhr|fernbedien|remote|"
+                                               r"thermostat|sensor_battery|tür|tuer|fenster|rauch|motion|bewegung",
+                                               st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""), re.I)]
+    if len(hits) != 1:
+        return None
+    st = hits[0]
+    name = (st.get("attributes") or {}).get("friendly_name") or st["entity_id"]
+    return f"{name}: {fmt_num(st['state']).replace('.', ',')} %."
+
+
 def code_plan(wish: str, states: list[dict], areas: dict[str, str]) -> dict | None:
     """„in 10 min Licht aus“, „Schreibtisch für 5 Minuten an“, „an und nach 10 min wieder aus“,
     „jeden Abend um halb 8 Rollläden runter“, „bei Sonnenuntergang Licht an“ → Plan ohne Modell. Sonst None."""
@@ -1724,6 +1752,13 @@ class LocalAI:
             why = "Modell aus" if not use_model else f"Modell {self.status}" if self.status != "bereit" else "zu lang"
             print(f"[Lokal] Schnellweg passt nicht, {why} | {wish!r}", flush=True)
             return None
+        soc = soc_answer(wish, states)
+        if soc == "":
+            print(f"[Lokal] Speicher-Frage braucht Nachdenken → Cloud | {wish!r}", flush=True)
+            return None
+        if soc:
+            self.last_ms = max(1, int((time.time() - t_start) * 1000))
+            return {"kind": "answer", "text": soc, "ms": self.last_ms}
         pa = power_answer(wish, states, areas) or value_answer(wish, states, areas) or status_answer(wish, states, areas) \
             or any_status(wish, states, areas)
         if pa:

@@ -1,11 +1,18 @@
 # Änderungen
 
-## 1.2.1
+## 1.2.2
 
 - „Plan & Abo“ ist leichter zu finden: Oben neben deinem Plan steht jetzt „Mehr mit Pro“ (bzw. „Pro … Tage gratis“, wenn ein Test angeboten wird). Mit eigenem Abo oder ab Pro erscheint der Knopf nicht
 - Nach einem neuen Dashboard oder einer neuen Automation über die Cloud steht ein kurzer Hinweis, was mit Pro geht – nur ohne eigenes Abo, nie bei lokalen Antworten
 - Hast du Haglo Assist auf deinem Haglo-Gerät nach zehn Tagen noch nicht aktiviert, erinnert dich Home Assistant einmal daran – damit von deinem inklusiven Lite keine Zeit verloren geht
 - Für die Verbesserung der App zählt Haglo Assist nach deiner Zustimmung, wie oft die Planübersicht geöffnet, ein Hinweis gezeigt oder die Kasse aufgerufen wird. Übertragen werden nur diese Ereignisse, nie deine Wünsche oder Gerätedaten
+
+## 1.2.1
+
+- Haglo Assist kennt sich jetzt selbst: Fragen wie „Wie bekomme ich meine Lampen in Alexa?“, „Wie komme ich von unterwegs drauf?“, „Was kostet PRO und wie kündige ich?“, „Wo liegen meine Backups?“, „Welche Daten schickst du?“ oder „Was ist der Wächter?“ beantwortet es direkt auf deinem Gerät, mit deinem echten Stand und einem Knopf, der die passende Karte öffnet. Kostet kein Kontingent
+- Behoben: Bei solchen Fragen hat die Cloud-KI auf Home Assistant Cloud verwiesen, ein fremdes Abo. Das passiert nicht mehr
+- „Wie voll ist mein Speicher?“ nennt jetzt den Ladestand in Prozent statt der Leistung. Fragen wie „Reicht er bis morgen früh?“ gehen an die Cloud, weil sie Nachdenken brauchen
+- Blinkt oder leuchtet etwas am Haglo-Hub, erklärt Haglo Assist, was normal ist und was du tun kannst
 
 ## 1.2.0
 
