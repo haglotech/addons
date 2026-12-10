@@ -584,6 +584,11 @@
   .blist li button:hover { color: var(--brand); border-color: var(--brand); }
 .bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
 .bprog.err{color:#b45309}
+.blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px -10px}
+.blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
+.blist li.upl span.st{color:var(--text)}
+.blist li.upl .rbar{grid-column:1 / -1;height:3px;border-radius:2px;background:rgba(127,127,127,.25);margin-top:8px;overflow:hidden}
+.blist li.upl .rbar i{display:block;height:100%;background:#fff;border-radius:2px;transition:width .6s}
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin:8px 0 0;max-width:none;overflow:hidden}
 .bprog .bar i{display:block;height:100%;background:#fff;border-radius:3px;animation:none;transition:width .6s}
 .bmenu .del{color:#dc2626}
@@ -2192,14 +2197,20 @@ function modDetail(id, d) {
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
       else if (!busyNow) bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
       const main = rows.filter((x) => backupLabel(x).kind !== "Vor Update").slice(0, 6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
+      const g0 = backupProgress(b), upId = g0 && g0.busy && b.progress && b.progress.backup_id;
       const li = (x) => { const l = backupLabel(x);
+        if (x.id === upId) return `<li class="upl"><span class="n"><span class="where" aria-hidden="true"><span class="spin"></span></span><b>${esc(niceDay(x.date))}</b></span><span class="st">${g0.pct != null && g0.pct < 100 ? `Wird hochgeladen · ${g0.pct} %${g0.eta || ""}` : "Hochgeladen · wird geprüft"}</span><span class="bm"></span><span class="rbar"><i style="width:${g0.pct || 0}%"></i></span></li>`;
         return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${gb(x.size)}</span>
           <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
+      // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
+      if (upId && !main.some((x) => x.id === upId)) { const hit = upd.find((x) => x.id === upId); if (hit) main.unshift(hit); }
+      b._inRow = !!(upId && main.some((x) => x.id === upId));
       if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
-      if (upd.length) bb += `<details class="bupd"><summary>Vor Updates (${upd.length})</summary><ul class="blist">${upd.map(li).join("")}</ul></details>`;
+      const upd2 = upd.filter((x) => !(b._inRow && x.id === upId));
+      if (upd2.length) bb += `<details class="bupd"><summary>Vor Updates (${upd2.length})</summary><ul class="blist">${upd2.map(li).join("")}</ul></details>`;
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
-    bb = progressHtml(bg) + bb;
+    if (!b._inRow) bb = progressHtml(bg) + bb;
     if (b.key_new) bb = `<div class="ask-ext"><b>Dein Backup-Schlüssel</b><br>Damit sind deine Sicherungen verschlüsselt. Du brauchst ihn, um eine Sicherung auf einem neuen Gerät wiederherzustellen. Bewahre ihn sicher auf, z. B. im Passwort-Manager. Du findest ihn auch in Home Assistant unter Einstellungen → System → Backups.
       <div class="bkey">${esc(b.key_new)}</div><div class="row"><button class="primary" data-act="copy-key" data-k="${esc(b.key_new)}">Kopieren</button><button class="btn2" data-act="key-saved">Habe ich gespeichert</button></div></div>` + bb;
     // Einstellungen: wie oft, wann, wie viele behalten (gilt für Hub und Haglo Cloud)
