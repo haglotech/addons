@@ -46,6 +46,10 @@ def _age_h(iso: str | None, now: float) -> float:
         return 0.0
 
 
+DOMAIN_NAMES = {"dwd_weather_warnings": "Unwetterwarnungen (DWD)", "mobile_app": "Handy-App", "shelly": "Shelly",
+                "mqtt": "MQTT", "zha": "Zigbee", "matter": "Matter", "thread": "Thread", "met": "Wetter",
+                "fritz": "FRITZ!Box", "tplink_deco": "Deco-WLAN", "ping": "Erreichbarkeit (Ping)", "esphome": "ESPHome",
+                "tuya": "Tuya", "hue": "Philips Hue", "sonos": "Sonos", "cast": "Chromecast", "openems": "FENECON"}
 PI_OUI = ("B8:27:EB", "DC:A6:32", "E4:5F:01", "D8:3A:DD", "2C:CF:67", "28:CD:C1")
 
 
@@ -63,6 +67,8 @@ def entry_info(e: dict, machine: str | None = None) -> dict:
         stale = None if on_pi or not machine else "Adapter eines Raspberry Pi, den es an diesem Hub nicht gibt. Er kann weg."
     elif dom == "bluetooth":
         label = "Bluetooth-Adapter"
+    elif dom in DOMAIN_NAMES and DOMAIN_NAMES[dom].lower() not in title.lower():
+        label = f"{DOMAIN_NAMES[dom]}: {title}" if title and title != dom else DOMAIN_NAMES[dom]
     return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
 
 
