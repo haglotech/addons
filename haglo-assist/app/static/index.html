@@ -1174,6 +1174,15 @@ function upsell(h) {
   return ` · <a role="button" tabindex="0" data-plans-open>${pct >= 80 ? "Kontingent fast aufgebraucht – mehr mit einem größeren Plan" : "Mehr Cloud-Antworten mit einem größeren Plan"}${trial && trial.trial_offer_days ? ` (${trial.trial_offer_days} Tage gratis testen)` : ""} ›</a>`;
 }
 
+// Technische Aufträge (z. B. aus „Beheben“) im Verlauf so zeigen, wie der Knopf hieß – ohne Eintrags-IDs
+function shownWish(w) {
+  w = String(w || "");
+  let m = w.match(/^Repariere diese Punkte und biete mir die Schritte an: (.*?)\.?$/);
+  if (m) return "Repariere: " + m[1].split("; ").map((x) => (x.match(/„(.+?)“/) || [, x])[1]).join(", ");
+  m = w.match(/^Die Integration „(.+?)“ \(.*?\) startet nicht\./);
+  if (m) return "Repariere: " + m[1];
+  return w.replace(/ \([a-z0-9_]+, Eintrag [0-9A-Za-z]{10,}\)/g, "");
+}
 function historyMsg(h) {
   const title = h.kind === "dashboard" && h.target ? (h.created ? `Neues Dashboard „${h.target}“ in der Seitenleiste` : h.target === "Startseite" ? "Startseite geändert" : `„${h.target}“ geändert`) : KIND[h.kind], undone = h.undone ? `<div class="gone">↩ Rückgängig gemacht</div>` : "";
   const nFail = (h.steps || []).filter((s) => s.failed).length;
@@ -1188,7 +1197,7 @@ function historyMsg(h) {
   const undo = h.can_undo ? `<div class="links"><button class="undo" data-undo="${esc(h.id)}">Rückgängig</button></div>` : "";
   const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">Lokal</div>`
     : h.route ? `<div class="lok cloud">☁ Cloud${upsell(h)}</div>` : "";
-  return (h.wish ? `<div class="msg user"><div class="bub">${esc(h.wish)}</div></div>` : "")
+  return (h.wish ? `<div class="msg user"><div class="bub">${esc(shownWish(h.wish))}</div></div>` : "")
     + `<div class="msg bot${h.undone ? " was" : ""}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
        <span class="when2">${stamp(h.ts)}</span></div>`;
 }
@@ -1715,12 +1724,12 @@ async function runRepair(steps, wish, erklaerung, btn, other) {
   try {
     const r = await api("api/repair/apply", { steps, wish, erklaerung });
     dismiss(); await loadHistory();
-    if (!(r.failed || []).length) return;
+    // Was nicht geklappt hat und was du tun kannst, steht schon im Verlauf – hier nur noch andere Wege, falls es welche gibt
     const alts = r.alternatives || [];
-    showResult(`<p class="err">Nicht alles hat geklappt:</p>${md(r.failed.map((f) => "- " + f).join("\n"))}
-      ${alts.length ? `<p style="color:var(--text);margin-top:10px">Was soll ich stattdessen tun?</p>
+    if (!(r.failed || []).length || !alts.length) return;
+    showResult(`<p style="color:var(--text)">Was soll ich stattdessen tun?</p>
       <div class="actions" style="justify-content:flex-start;flex-wrap:wrap">${alts.map((a, i) =>
-        `<button class="${i ? "btn2" : "primary"}" data-alt="${i}" title="${esc(a.hint || "")}">${esc(a.label)}</button>`).join("")}</div>` : ""}`);
+        `<button class="${i ? "btn2" : "primary"}" data-alt="${i}" title="${esc(a.hint || "")}">${esc(a.label)}</button>`).join("")}</div>`);
     document.querySelectorAll("[data-alt]").forEach((b) => {
       b.onclick = () => runRepair([alts[+b.dataset.alt].step], wish, alts[+b.dataset.alt].label + " – " + (alts[+b.dataset.alt].hint || ""), b);
     });

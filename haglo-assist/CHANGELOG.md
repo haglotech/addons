@@ -6,6 +6,14 @@
 - Verlauf in der Energiefluss-Karte mit Skala und Werten: Antippen zeigt Uhrzeit und Wert, der Speicher zeigt seinen Ladestand, Netz und Speicher nennen Bezug/Einspeisung bzw. Laden/Entladen. Linie und Tageswerte reichen immer bis jetzt, auch wenn der gespeicherte Verlauf hinterherhinkt
 - Energiefluss-Karte genauer: Speist der Speicher ins Netz ein, ist das jetzt zu sehen. Liefern Sonne und Speicher gemeinsam, nennt der Satz beide. Ein nachlaufender Haus-Sensor zeigt keinen Netzbezug mehr, während eingespeist wird. Die Flussanimation springt bei neuen Messwerten nicht mehr
 
+## 1.2.2
+
+- „Brauche ich Nabu Casa?“ beantwortet Haglo Assist jetzt selbst: was es davon schon mitbringt (Fernzugriff, Cloud-Backup, Sprachsteuerung)
+- „Wann ist Strom heute am günstigsten?“ nennt jetzt die günstigste Stunde aus deinem dynamischen Tarif (heute und, wenn schon bekannt, morgen), direkt auf deinem Gerät
+- „Wie voll ist mein Speicher?“ klappt auch, wenn der Speicher zwei Ladestand-Werte meldet, und verwechselt ihn nicht mehr mit den Batterien der Heizungsthermostate
+- Reparaturen: Schlägt das Neuladen einer Integration fehl, werden die übrigen Punkte trotzdem erledigt (vorher brach alles beim ersten Fehler ab)
+- Reparaturen zeigen im Verlauf nur noch, was du angetippt hast („Repariere: …“), ohne interne Kennungen. Bei bekannten Ursachen steht statt der englischen Meldung von Home Assistant, was du tun kannst. Die Fehlermeldung erscheint nicht mehr doppelt
+
 ## 1.2.1
 
 - Haglo Assist kennt sich jetzt selbst: Fragen wie „Wie bekomme ich meine Lampen in Alexa?“, „Wie komme ich von unterwegs drauf?“, „Was kostet PRO und wie kündige ich?“, „Wo liegen meine Backups?“, „Welche Daten schickst du?“ oder „Was ist der Wächter?“ beantwortet es direkt auf deinem Gerät, mit deinem echten Stand und einem Knopf, der die passende Karte öffnet. Kostet kein Kontingent
