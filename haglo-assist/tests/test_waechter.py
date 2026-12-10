@@ -152,3 +152,26 @@ def test_safe_update_helpers():
            {"backup_id": "vor", "date": iso(NOW + 5), "homeassistant_included": False, "addons": [{"slug": "x"}]}]
     assert waechter.pre_update_backup(bks, "x", NOW)["backup_id"] == "vor"
     assert waechter.pre_update_backup(bks, "y", NOW) is None
+
+
+def test_pi_leftovers_are_stale_only_on_non_pi_hub():
+    bt = {"entry_id": "e1", "domain": "bluetooth", "title": "Raspberry Pi Foundation bcm43438-bt (B8:27:EB:E4:D9:37)"}
+    pw = {"entry_id": "e2", "domain": "rpi_power", "title": "Raspberry Pi Power Supply Checker"}
+    assert waechter.entry_info(bt, "generic-x86-64")["stale"] and waechter.entry_info(pw, "generic-x86-64")["stale"]
+    assert waechter.entry_info(bt, "generic-x86-64")["label"] == "Bluetooth-Adapter (Raspberry Pi)"
+    assert not waechter.entry_info(pw, "raspberrypi4-64")["stale"] and not waechter.entry_info(pw, None)["stale"]
+    assert not waechter.entry_info({"entry_id": "e3", "domain": "mobile_app", "title": "x"}, "generic-x86-64")["stale"]
+
+
+def test_run_reports_only_new_problems(tmp_path, monkeypatch):
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    entries = [{"entry_id": "1", "title": "Alt", "state": "setup_error", "domain": "x"}]
+
+    async def ha(typ, **data):
+        return entries if typ == "config_entries/get" else ({"issues": []} if typ == "repairs/list_issues" else [])
+
+    async def core(m, p):
+        return 200, {}
+    assert asyncio.run(waechter.run(ha, core, wait=0))["new"] == []          # erste Prüfung: Ausgangslage
+    entries.append({"entry_id": "2", "title": "Neu", "state": "setup_error", "domain": "y"})
+    assert asyncio.run(waechter.run(ha, core, wait=0))["new"] == ["Neu"]

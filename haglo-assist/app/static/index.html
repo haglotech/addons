@@ -603,7 +603,9 @@
 .wn .pulse{animation:wnpulse 2s ease-in-out infinite;transform-origin:center;transform-box:fill-box} @keyframes wnpulse{50%{transform:scale(1.08)}}
 @media (prefers-reduced-motion:reduce){.wn *{animation:none!important;opacity:1!important;stroke-dashoffset:0!important}}
 .wlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
-.wlist li{padding:10px 0;border-top:1px solid var(--line)} .wlist li b{color:var(--heading);font-weight:600}
+.wlist li{padding:10px 0;border-top:1px solid var(--line)}
+.wlist .ri{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0;font-size:14px}
+.wlist .ri .btn2{padding:5px 10px;font-size:13px;white-space:nowrap} .wlist li b{color:var(--heading);font-weight:600}
 .st.m{color:var(--muted);font-size:13px}
 .blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px -10px}
 .blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
@@ -2085,7 +2087,8 @@ function niceDay(d) {
 function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
   const rows = b.backups || [], last = rows[0], lastCloud = rows.find((x) => x.cloud);
-  const nRep = (d.repairs || {}).open;
+  const nIss = (d.repairs || {}).open, probs = d.problems;
+  const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
   const todos = [], pills = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
   // Fernzugriff
@@ -2123,17 +2126,17 @@ function ovModel(d) {
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
   pills.push(u ? ["w", "Update verfügbar"] : ["", "Alles aktuell"]);
   // Reparaturen
-  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} offene ${nRep === 1 ? "Meldung" : "Meldungen"}` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
-  if (nRep) todos.push({ warn: true, title: `${nRep} ${nRep === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Prüfen lassen" });
-  // Wächter (ab PRO)
+  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
+  if (nIss) todos.push({ warn: true, title: `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Ich sehe mir das an und repariere, was ich kann – du bestätigst jeden Schritt.", act: "ask", w: "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt", btn: "Prüfen lassen" });
+  // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
   const wa = d.waechter || {}, wl = wa.last;
   let ws, wd = "";
   if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
   else if (wa.running) ws = "Prüft gerade …";
   else if (!wa.enabled) { ws = "Aus"; wd = "o"; }
-  else if (!wl) { ws = "Prüft heute Nacht zum ersten Mal"; wd = "o"; }
-  else if (wl.findings.length) { ws = `${wl.findings.length} ${wl.findings.length === 1 ? "Hinweis" : "Hinweise"} · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
-  else ws = `Alles in Ordnung · ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
+  else if (!wl) { ws = "Passt ab heute Nacht auf"; wd = "o"; }
+  else if ((wl.new || []).length) { ws = `${wl.new.length} neu entdeckt · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
+  else ws = `Passt auf · zuletzt ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
   mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed });
   // Plan
   const pro = r.allowed || bp.allowed;
@@ -2196,6 +2199,7 @@ function progressHtml(g) {
     + (g.busy && g.pct != null ? `<div class="bar"><i style="width:${g.pct}%"></i></div>` : "") + "</div>";
 }
 
+const nRepOf = (d) => d.problems ? d.problems.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : (d.repairs || {}).open;
 function modDetail(id, d) {
   const p = d.plan || {}, r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {};
   if (id === "remote") {
@@ -2281,10 +2285,10 @@ function modDetail(id, d) {
     if (w.running) wb += '<div class="bprog"><span class="spin"></span>Prüft gerade dein System …</div>';
     else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
     else {
-      wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}${l.findings.length ? "" : " · alles in Ordnung"}</div>`;
+      const n = l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
+      wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}. ${nw.length ? `Neu entdeckt: ${nw.map(esc).join(", ")}.` : n ? "Nichts Neues seit der letzten Prüfung." : "Alles in Ordnung."}</div>`;
       if (l.fixed && l.fixed.length) wb += `<div class="st"><b>Erledigt:</b> ${l.fixed.map(esc).join(", ")} neu gestartet, läuft wieder.</div>`;
-      if (l.failed && l.failed.length) wb += `<div class="st"><b>Nicht geklappt:</b> ${l.failed.map(esc).join(", ")} startet auch nach dem Neuladen nicht.</div>`;
-      if (l.findings.length) wb += '<ul class="wlist">' + l.findings.map((f) => `<li><b>${esc(f.title)}</b><div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div><div class="st m">${esc(f.hint)}</div></li>`).join("") + "</ul>";
+      if (n) wb += `<div class="row"><button class="btn2" data-act="open-repair">${n} ${n === 1 ? "Sache" : "Sachen"} unter Reparaturen ansehen</button></div>`;
     }
     const when = (t) => niceDay(new Date(t * 1000).toISOString());
     if ((w.updates || []).length) wb += `<div class="st" style="margin-top:10px"><b>Updates:</b></div><ul class="wlist">${w.updates.map((u) => `<li><div class="st m">${esc(when(u.ts))}</div><div class="st">${esc(u.text)}</div></li>`).join("")}</ul>`;
@@ -2296,14 +2300,21 @@ function modDetail(id, d) {
       <label>Sichere Updates<select id="waSafe">${o("1", "Ja", w.safe_updates ? "1" : "0")}${o("0", "Nein", w.safe_updates ? "1" : "0")}</select></label>
       <div class="row"><button class="primary" data-act="waechter-save">Speichern</button></div>
       <div class="st m">Alarme: Wasser-, Rauch-, Gas- und CO-Melder schlagen an. Erweitert: zusätzlich Heizung, die 3 Stunden nicht auf Soll kommt, PV ohne Strom bei Sonne, Gefrier- oder Kühlschrank zu warm (erkannt am Namen). Jede Mitteilung höchstens alle 12 Stunden, an alle Handys mit der Home-Assistant-App.<br>Sichere Updates: Läuft nach dem Update einer App eine Integration nicht mehr, die vorher lief, hole ich die App aus der Sicherung von vor dem Update zurück und spiele diese Version nicht erneut ein. Bei Home Assistant selbst und Marketplace-Integrationen sage ich nur Bescheid.</div></details>`;
+    wb = '<div class="st m" style="margin-bottom:8px">Läuft von selbst im Hintergrund: prüft jede Nacht, meldet nur Neues und nimmt fehlgeschlagene App-Updates zurück. Was du selbst angehen kannst, steht unter Reparaturen.</div>' + wb;
     wb += '<div class="st m">Der Wächter liest nur. Er lädt höchstens eine Integration neu, schickt Mitteilungen und nimmt ein fehlgeschlagenes App-Update zurück. Geräte, Skripte und Automationen schaltet er nie.</div>';
     return card("waechter", "guard", "Wächter", "", wb,
       `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`);
   }
   if (id === "repair") {
-    const n = (d.repairs || {}).open;
-    return card("repair", "repair", "Reparaturen", n ? `<span class="badge warn">${n}</span>` : "",
-      `<div class="st">${n == null ? "Nicht lesbar." : n ? `${n} offene ${n === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen. Ich kann trotzdem nachsehen, ob etwas nicht rund läuft."}</div>`,
+    const probs = d.problems, nIss = (d.repairs || {}).open;
+    let rb = "";
+    if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
+    else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
+    else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
+      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>` : ""}</div>`).join("")
+        : `<div class="st">${esc(f.kind === "repairs" ? `Siehe Einstellungen → Reparaturen` : f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
+      return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
+    return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
       `<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Prüfen lassen</button>`);
   }
   return "";
@@ -2381,6 +2392,10 @@ async function ovAction(e) {
       await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
       const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
       await loadOverview(); return; }
+    if (act === "open-repair") { el.disabled = false; return openMod("repair"); }
+    if (act === "int-remove") {
+      if (!confirm(`„${el.dataset.name}“ entfernen?\n\nDie Integration startet nicht und gehört nicht zu diesem Hub. Sie wird aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.`)) { el.disabled = false; return; }
+      await api("api/integration/remove", { id: el.dataset.id, confirm: "entfernen" }); await loadOverview(); return; }
     if (act === "waechter-run") { el.textContent = "Prüft …"; await api("api/waechter/run", {}); await loadOverview(); return; }
     if (act === "waechter-save") { const pm = $("waPush").value;
       await api("api/waechter", { on: $("waOn").value === "1", push: pm !== "off", push_extra: pm === "extra", safe_updates: $("waSafe").value === "1" });

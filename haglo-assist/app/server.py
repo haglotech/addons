@@ -4669,6 +4669,14 @@ async def modules(request):
                               for x in await ha.call("get_states") or []
                               if str(x.get("entity_id", "")).startswith("update.") and x.get("state") == "on"]
             out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
+            # eine gemeinsame Problemliste für Reparaturen (und den Wächter): Integrationen, Geräte, Batterien, Meldungen
+            try:
+                pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
+                                      await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
+                                      issues, machine=await machine(session))
+                out["problems"] = [f for f in pr["findings"] if f["kind"] != "updates"]
+            except Exception as e:
+                print(f"[Reparaturen] Problemliste: {e}", flush=True)
     except Exception as e:
         out.setdefault("backup", {"error": str(e)})
         out.setdefault("repairs", {"open": None})
@@ -4759,6 +4767,19 @@ async def plan_key(session) -> str | None:
         return None
 
 
+_MACHINE: dict = {}
+
+
+async def machine(session) -> str | None:
+    """Gerätetyp laut Supervisor (z. B. generic-x86-64, raspberrypi4-64) – einmal gelesen."""
+    if "m" not in _MACHINE:
+        try:
+            _MACHINE["m"] = (await supervisor_get(session, "/info")).get("machine")
+        except Exception:
+            return None
+    return _MACHINE["m"]
+
+
 def waechter_info(plan: str | None) -> dict:
     st = waechter.load_state()
     return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
@@ -4774,7 +4795,7 @@ async def waechter_run(app) -> dict:
     waechter.save_state(st)
     try:
         async with HAClient(session) as ha:
-            return await waechter.run(ha.call, lambda m, path: core(session, m, path))
+            return await waechter.run(ha.call, lambda m, path: core(session, m, path), machine=await machine(session))
     finally:
         st = waechter.load_state()
         st.pop("running", None)
@@ -4807,6 +4828,25 @@ async def waechter_loop(app):
         except Exception as e:
             print(f"[Wächter] {type(e).__name__}: {e}", flush=True)
         await asyncio.sleep(600)
+
+
+@routes.post("/api/integration/remove")
+async def integration_remove(request):
+    """Eine Integration entfernen, die nicht startet und zu einem früheren Gerät gehört – nur auf Knopfdruck
+    mit Bestätigung, und nur, wenn sie wirklich nicht läuft."""
+    body = await request.json()
+    eid = str(body.get("id") or "")
+    if body.get("confirm") != "entfernen" or not re.fullmatch(r"[A-Za-z0-9_]{6,64}", eid):
+        return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    async with HAClient(request.app["session"]) as ha:
+        e = next((x for x in await ha.call("config_entries/get") or [] if x.get("entry_id") == eid), None)
+    if not e or e.get("state") == "loaded":
+        return web.json_response({"ok": False, "error": "Diese Integration läuft – ich entferne nur, was nicht startet."}, status=409)
+    status, _ = await core(request.app["session"], "DELETE", f"/config/config_entries/entry/{eid}")
+    if status >= 400:
+        return web.json_response({"ok": False, "error": f"Home Assistant hat abgelehnt ({status})"}, status=502)
+    print(f"[Reparaturen] Integration entfernt: {e.get('domain')} {e.get('title')}", flush=True)
+    return web.json_response({"ok": True})
 
 
 @routes.post("/api/waechter/run")

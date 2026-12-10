@@ -46,7 +46,28 @@ def _age_h(iso: str | None, now: float) -> float:
         return 0.0
 
 
-def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None) -> dict:
+PI_OUI = ("B8:27:EB", "DC:A6:32", "E4:5F:01", "D8:3A:DD", "2C:CF:67", "28:CD:C1")
+
+
+def entry_info(e: dict, machine: str | None = None) -> dict:
+    """Integration in Klartext. stale = gehört zu einem früheren Gerät (z. B. Raspberry Pi), nicht zu diesem Hub."""
+    title, dom = e.get("title") or e.get("domain") or "", e.get("domain")
+    on_pi = bool(machine) and machine.startswith("raspberrypi")
+    stale = None
+    label = title
+    if dom == "rpi_power":
+        label = "Stromversorgungs-Prüfung (Raspberry Pi)"
+        stale = None if on_pi or not machine else "Gehört zu einem Raspberry Pi. Dieser Hub ist keiner, sie kann weg."
+    elif dom == "bluetooth" and any(o in title.upper() for o in PI_OUI):
+        label = "Bluetooth-Adapter (Raspberry Pi)"
+        stale = None if on_pi or not machine else "Adapter eines Raspberry Pi, den es an diesem Hub nicht gibt. Er kann weg."
+    elif dom == "bluetooth":
+        label = "Bluetooth-Adapter"
+    return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
+
+
+def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
+            machine: str | None = None) -> dict:
     """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist."""
     now = now or time.time()
     reg = {e.get("entity_id"): e for e in registry or []}
@@ -97,9 +118,10 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
     # Integrationen mit Startfehler
     broken = [e for e in entries or [] if e.get("state") in BROKEN and not e.get("disabled_by")]
     if broken:
+        infos = [entry_info(e, machine) for e in broken]
         findings.append({"kind": "integration", "title": f"{len(broken)} {'Integration startet' if len(broken) == 1 else 'Integrationen starten'} nicht",
-                         "items": [e.get("title") or e.get("domain") for e in broken], "more": 0,
-                         "hint": "Ich lade sie einmal neu. Hilft das nicht, ist meist die Verbindung zum Gerät oder Konto weg."})
+                         "items": [i["label"] for i in infos], "entries": infos, "more": 0,
+                         "hint": "Meist ist die Verbindung zum Gerät oder Konto weg."})
 
     open_issues = [i for i in issues or [] if not i.get("ignored") and not i.get("dismissed_version")]
     if open_issues:
@@ -117,7 +139,11 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                                               for e in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
 
 
-async def run(ha, core, fix: bool = True, wait: float = 20) -> dict:
+def item_keys(findings: list) -> set:
+    return {f"{f['kind']}:{i}" for f in findings for i in f.get("items", []) if f["kind"] not in ("updates",)}
+
+
+async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None) -> dict:
     """Eine Prüfung. ha(typ, **daten) = WebSocket-Aufruf, core(method, path) = REST (Status, Antwort)."""
     async def read():
         states = await ha("get_states") or []
@@ -131,7 +157,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20) -> dict:
         return states, registry, devices, entries, issues
 
     data = await read()
-    res = analyse(*data)
+    res = analyse(*data, machine=machine)
     fixed, failed = [], []
     if fix and res["reload"]:
         for e in res["reload"]:
@@ -145,9 +171,14 @@ async def run(ha, core, fix: bool = True, wait: float = 20) -> dict:
             if e["title"] in failed:
                 continue
             (fixed if state.get(e["id"]) == "loaded" else failed).append(e["title"])
-        res = analyse(data[0], data[1], data[2], entries, data[4])
-    out = {"ts": time.time(), "findings": res["findings"], "fixed": fixed, "failed": failed}
+        res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine)
     st = load_state()
+    keys = item_keys(res["findings"])
+    known = set(st.get("known") or [])
+    new = sorted(k.split(":", 1)[1] for k in keys - known) if "known" in st else []
+    st["known"] = sorted(keys)
+    out = {"ts": time.time(), "findings": res["findings"], "fixed": fixed, "failed": failed, "new": new,
+           "count": len(keys)}
     st["last"] = out
     save_state(st)
     return out
