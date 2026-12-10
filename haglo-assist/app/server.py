@@ -1878,6 +1878,24 @@ async def system_messages(session) -> list[str]:
                              f"{'' if int(a.get('supported_features') or 0) & 1 else ', nur von Hand installierbar'})"[:260])
     except Exception:
         pass
+    # dieselbe Problemliste wie die Karte „Reparaturen“ – damit Prüfung und Karte nie verschiedenes sagen
+    try:
+        async with HAClient(session) as ha:
+            pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
+                                  await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
+                                  [], machine=await machine(session))
+        for f in pr["findings"]:
+            if f["kind"] == "integration":
+                for e in f.get("entries", []):
+                    lines.append((f"Integration startet nicht: {e['label']} (Integration {e['domain']}, Kennung eintrag={e['id']}, "
+                                  f"Schritt integration_neu_laden möglich"
+                                  + (f"; gehört zu einem früheren Gerät – Kunde kann sie in der Karte Reparaturen entfernen" if e.get("stale") else "")
+                                  + ")")[:300])
+            elif f["kind"] in ("offline", "battery"):
+                more = f" und {f['more']} weitere" if f.get("more") else ""
+                lines.append(f"{f['title']}: {', '.join(f['items'])}{more} (nur zur Info, nicht per Schritt behebbar: {f['hint']})"[:400])
+    except Exception as e:
+        print(f"[Prüfung] Problemliste: {e}", flush=True)
     try:
         for a in (await supervisor_get(session, "/addons")).get("addons", []):
             if a.get("state") not in ("started", None):

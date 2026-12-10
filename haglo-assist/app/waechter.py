@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -50,6 +51,12 @@ DOMAIN_NAMES = {"dwd_weather_warnings": "Unwetterwarnungen (DWD)", "mobile_app":
                 "mqtt": "MQTT", "zha": "Zigbee", "matter": "Matter", "thread": "Thread", "met": "Wetter",
                 "fritz": "FRITZ!Box", "tplink_deco": "Deco-WLAN", "ping": "Erreichbarkeit (Ping)", "esphome": "ESPHome",
                 "tuya": "Tuya", "hue": "Philips Hue", "sonos": "Sonos", "cast": "Chromecast", "openems": "FENECON"}
+NOT_DEVICE_BATTERY = (r"speicher|storage|marstek|wechselrichter|inverter|\bess\b|\bsoc\b|state of charge|hausbatterie|"
+                      r"powerwall|ladestand|fahrzeug|\bauto\b|\bcar\b|\bev\b|handy|iphone|phone|ipad|tablet|laptop|macbook|watch|uhr\b")
+NOT_DEVICE_BATTERY_PLATFORMS = {"mobile_app", "icloud", "tesla", "tesla_fleet", "teslemetry", "bmw_connected_drive", "mercedes_me",
+                                "renault", "volkswagen_we_connect_id", "skoda_connect", "kia_uvo", "hyundai", "openems", "marstek",
+                                "victron", "solaredge", "fronius", "huawei_solar", "sma", "growatt", "goodwe", "enphase_envoy",
+                                "powerwall", "sonnen", "e3dc", "senec", "ecoflow", "anker_solix", "zendure"}
 PI_OUI = ("B8:27:EB", "DC:A6:32", "E4:5F:01", "D8:3A:DD", "2C:CF:67", "28:CD:C1")
 
 
@@ -99,26 +106,42 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                          "items": names[:12], "more": max(0, len(names) - 12),
                          "hint": "Seit mehr als 6 Stunden ohne Verbindung. Meist hilft Batterie prüfen oder Stecker kurz ziehen."})
 
-    # Schwache Batterien
-    low: list[tuple[str, int | None]] = []
+    # Schwache Batterien – nur tauschbare Gerätebatterien (Sensoren, Taster, Thermostate). Heimspeicher,
+    # Wechselrichter, Handys und Autos zählen nicht: deren Ladestand ist kein Grund zum Tauschen.
+    dev_classes: dict[str, set] = {}
     for s in states or []:
-        a = s.get("attributes") or {}
-        if a.get("device_class") != "battery" or (reg.get(s.get("entity_id")) or {}).get("disabled_by"):
+        did = (reg.get(s.get("entity_id")) or {}).get("device_id")
+        if did:
+            dev_classes.setdefault(did, set()).add((s.get("attributes") or {}).get("device_class"))
+    low: dict[str, tuple[str, int | None]] = {}
+    for s in states or []:
+        a, eid = s.get("attributes") or {}, s.get("entity_id", "")
+        r = reg.get(eid) or {}
+        if a.get("device_class") != "battery" or r.get("disabled_by") or r.get("platform") in NOT_DEVICE_BATTERY_PLATFORMS:
             continue
-        name = (a.get("friendly_name") or s["entity_id"]).replace(" Batterie", "").replace(" Battery", "")
-        if s["entity_id"].startswith("sensor."):
-            try:
-                v = float(s.get("state"))
-            except (TypeError, ValueError):
+        did = r.get("device_id")
+        dname = dev_name.get(did) or ""
+        text = f"{a.get('friendly_name', '')} {eid} {dname}"
+        if re.search(NOT_DEVICE_BATTERY, text, re.I) or (did and dev_classes.get(did, set()) & {"power", "energy"}):
+            continue
+        name = (dname or a.get("friendly_name") or eid)
+        for cut in (" Batterie", " Battery", " battery"):
+            name = name.replace(cut, "")
+        val: int | None = None
+        if eid.startswith("sensor."):
+            v = _num(s.get("state"))
+            if v is None or v >= BATTERY_LOW:
                 continue
-            if v < BATTERY_LOW:
-                low.append((name, round(v)))
-        elif s["entity_id"].startswith("binary_sensor.") and s.get("state") == "on":
-            low.append((name, None))
+            val = round(v)
+        elif not (eid.startswith("binary_sensor.") and s.get("state") == "on"):
+            continue
+        key = did or eid
+        if key not in low or (val is not None and (low[key][1] is None or val < low[key][1])):
+            low[key] = (name, val)
     if low:
-        low.sort(key=lambda x: x[1] if x[1] is not None else -1)
-        findings.append({"kind": "battery", "title": f"{len(low)} {'Batterie ist' if len(low) == 1 else 'Batterien sind'} fast leer",
-                         "items": [f"{n} · {v} %" if v is not None else n for n, v in low[:12]], "more": max(0, len(low) - 12),
+        lows = sorted(low.values(), key=lambda x: x[1] if x[1] is not None else -1)
+        findings.append({"kind": "battery", "title": f"{len(lows)} {'Batterie ist' if len(lows) == 1 else 'Batterien sind'} fast leer",
+                         "items": [f"{n} · {v} %" if v is not None else n for n, v in lows[:12]], "more": max(0, len(lows) - 12),
                          "hint": "Bald tauschen, sonst fallen die Geräte aus."})
 
     # Integrationen mit Startfehler
