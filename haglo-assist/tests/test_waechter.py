@@ -84,3 +84,71 @@ def test_due_once_per_night_and_respects_off():
 
 def test_only_pro_plans():
     assert waechter.allowed("pro") and waechter.allowed("max") and not waechter.allowed("lite") and not waechter.allowed(None)
+
+
+def test_alerts_default_only_real_alarms():
+    states = [st("binary_sensor.keller_wasser", "on", device_class="moisture", friendly_name="Keller Wasser"),
+              st("binary_sensor.flur_rauch", "off", device_class="smoke"),
+              st("sensor.gefrierschrank_temp", "-2", device_class="temperature", friendly_name="Gefrierschrank"),
+              st("climate.wz", "heat", current_temperature=15, temperature=21)]
+    mem = {}
+    out = waechter.alerts(states, [], mem, NOW, 12)
+    assert [a["title"] for a in out] == ["Wasser erkannt"] and mem == {}
+
+
+def test_extra_alerts_need_time_and_respect_night():
+    states = [st("sensor.gefrierschrank_temp", "-2", device_class="temperature", friendly_name="Gefrierschrank"),
+              st("climate.wz", "heat", current_temperature=15, temperature=21, friendly_name="Wohnzimmer"),
+              st("sun.sun", "above_horizon", elevation=35),
+              st("sensor.pv_leistung", "0", device_class="power", friendly_name="PV Leistung", unit_of_measurement="W"),
+              st("sensor.netz_leistung", "0", device_class="power", friendly_name="PV Netz", unit_of_measurement="W")]
+    mem = {}
+    assert waechter.alerts(states, [], mem, NOW, 12, extra=True) == []          # gerade erst
+    out = waechter.alerts(states, [], mem, NOW + 4 * 3600, 12, extra=True)
+    assert sorted(a["title"] for a in out) == ["Heizung wird nicht warm", "Kühlgerät zu warm", "PV liefert keinen Strom"]
+    mem2 = {}
+    waechter.alerts(states, [], mem2, NOW, 2, extra=True)
+    assert not any(a["title"].startswith("Heizung") for a in waechter.alerts(states, [], mem2, NOW + 4 * 3600, 2, extra=True))
+
+
+def test_due_alerts_cooldown():
+    sent = {}
+    a = [{"key": "x", "title": "t", "message": "m"}]
+    assert waechter.due_alerts(a, sent, NOW) == a
+    assert waechter.due_alerts(a, sent, NOW + 3600) == []
+    assert waechter.due_alerts(a, sent, NOW + 13 * 3600) == a
+
+
+def test_check_alerts_only_calls_notify(tmp_path, monkeypatch):
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    calls = []
+
+    async def ha(typ, **data):
+        calls.append((typ, data))
+        if typ == "get_states":
+            return [st("binary_sensor.rauch", "on", device_class="smoke", friendly_name="Rauchmelder")]
+        if typ == "get_services":
+            return {"notify": {"mobile_app_jonas": {}, "persistent_notification": {}}, "light": {"turn_on": {}}}
+        return []
+    sent = asyncio.run(waechter.check_alerts(ha))
+    services = [d for t, d in calls if t == "call_service"]
+    assert len(sent) == 1 and len(services) == 1
+    assert services[0]["domain"] == "notify" and services[0]["service"] == "mobile_app_jonas"
+    assert asyncio.run(waechter.check_alerts(ha)) == []          # nicht gleich nochmal
+
+
+def test_safe_update_helpers():
+    before = {"a": "MQTT", "b": "Shelly", "c": "Weg"}
+    assert waechter.newly_broken(before, [{"entry_id": "a", "state": "setup_retry"}, {"entry_id": "b", "state": "loaded"}]) == {"a": "MQTT"}
+    reg = [{"entity_id": "update.z2m_update", "platform": "hassio", "unique_id": "45df7312_zigbee2mqtt_version"},
+           {"entity_id": "update.home_assistant_core_update", "platform": "hassio", "unique_id": "home_assistant_core_version"},
+           {"entity_id": "update.mushroom_update", "platform": "marketplace", "unique_id": "1"}]
+    assert waechter.update_kind("update.z2m_update", reg) == ("app", "45df7312_zigbee2mqtt")
+    assert waechter.update_kind("update.home_assistant_core_update", reg)[0] == "core"
+    assert waechter.update_kind("update.mushroom_update", reg)[0] == "marketplace"
+    iso = lambda t: datetime.fromtimestamp(t).astimezone().isoformat()
+    bks = [{"backup_id": "full", "date": iso(NOW), "homeassistant_included": True, "addons": [{"slug": "x"}]},
+           {"backup_id": "alt", "date": iso(NOW - 86400), "homeassistant_included": False, "addons": [{"slug": "x"}]},
+           {"backup_id": "vor", "date": iso(NOW + 5), "homeassistant_included": False, "addons": [{"slug": "x"}]}]
+    assert waechter.pre_update_backup(bks, "x", NOW)["backup_id"] == "vor"
+    assert waechter.pre_update_backup(bks, "y", NOW) is None

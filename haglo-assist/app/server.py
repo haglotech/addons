@@ -2407,8 +2407,90 @@ MARKETPLACE_HINT = ("nicht installiert: Der Marketplace ist noch nicht freigegeb
                     "Marketplace und bestätige den Hinweis dort, danach klappt das Update.")
 
 
+SETTLE = 90          # so lange nach einem Update warten, bevor geprüft wird, ob noch alles läuft
+
+
 async def install_update(session, st: dict, wait: int = 900) -> tuple[bool, str]:
-    """Ein Update einspielen und prüfen, ob die neue Version wirklich installiert ist."""
+    """Ein Update einspielen, prüfen, ob die neue Version wirklich installiert ist, und mit Assist PRO
+    außerdem, ob danach noch alles läuft (sonst automatisch zurück, siehe safe_check)."""
+    eid = st["entity_id"]
+    guard = None
+    try:
+        if waechter.allowed(await plan_key(session)) and waechter.load_state().get("safe_updates") is not False:
+            async with HAClient(session) as ha:
+                registry = await ha.call("config/entity_registry/list") or []
+                guard = {"t0": time.time(), "kind": waechter.update_kind(eid, registry),
+                         "before": waechter.loaded_entries(await ha.call("config_entries/get") or [])}
+            s0, e0 = await core(session, "GET", f"/states/{eid}")
+            guard["old"] = (e0.get("attributes") or {}).get("installed_version") if s0 == 200 else None
+            guard["name"] = (e0.get("attributes") or {}).get("title") or (e0.get("attributes") or {}).get("friendly_name") or eid
+    except Exception as e:
+        print(f"[Sichere Updates] Vorher-Stand nicht gelesen: {e}", flush=True)
+        guard = None
+    skip = waechter.load_state().get("skip", {}).get(eid)
+    if skip:
+        s1, e1 = await core(session, "GET", f"/states/{eid}")
+        if s1 == 200 and (e1.get("attributes") or {}).get("latest_version") == skip:
+            return False, f"Version {skip} übersprungen: Sie lief an diesem Hub schon einmal nicht sauber und wurde zurückgenommen"
+    ok, msg = await install_update_raw(session, st, wait)
+    if ok and guard and guard["kind"][0] in ("app", "marketplace", "other"):
+        try:
+            return await safe_check(session, eid, guard, msg)
+        except Exception as e:
+            print(f"[Sichere Updates] Prüfung fehlgeschlagen: {e}", flush=True)
+    return ok, msg
+
+
+async def safe_check(session, eid: str, g: dict, msg: str) -> tuple[bool, str]:
+    """Nach dem Update: laufen alle Integrationen noch, die vorher liefen? Wenn nicht, einmal neu laden;
+    hilft das nicht: App aus der Sicherung von vor dem Update zurückholen bzw. Marketplace-Integration auf
+    die alte Version setzen. Schaltet keine Geräte."""
+    await asyncio.sleep(SETTLE)
+    async with HAClient(session) as ha:
+        broken = waechter.newly_broken(g["before"], await ha.call("config_entries/get") or [])
+        if broken:
+            for k in broken:
+                await core(session, "POST", f"/config/config_entries/entry/{k}/reload")
+            await asyncio.sleep(60)
+            broken = waechter.newly_broken(g["before"], await ha.call("config_entries/get") or [])
+        if not broken:
+            return True, msg + ", danach läuft alles"
+        names = ", ".join(list(broken.values())[:4])
+        kind, slug = g["kind"]
+        note = f"{g['name']}: nach dem Update starten {names} nicht mehr"
+        res = (False, note + ". Bitte ansehen – zurücksetzen konnte ich hier nicht automatisch.")
+        if kind == "app" and slug:
+            b = waechter.pre_update_backup((await ha.call("backup/info") or {}).get("backups", []), slug, g["t0"])
+            if b:
+                cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
+                agents = b.get("agents") or {}
+                agent = next((a for a in agents if a.endswith(".local")), next(iter(agents), "hassio.local"))
+                prot = (agents.get(agent) or {}).get("protected")
+                await ha.call("backup/restore", backup_id=b["backup_id"], agent_id=agent, restore_homeassistant=False,
+                              restore_addons=[slug], **({"password": cfg["password"]} if prot and cfg.get("password") else {}))
+                res = (False, note + f". Automatisch zurück auf Version {g.get('old') or 'davor'} (Sicherung von vor dem Update).")
+                # diese Version nicht noch einmal von selbst einspielen (sonst Schleife)
+                s0, e0 = await core(session, "GET", f"/states/{eid}")
+                new = (e0.get("attributes") or {}).get("latest_version") if s0 == 200 else None
+                ws = waechter.load_state()
+                ws.setdefault("skip", {})[eid] = new
+                waechter.save_state(ws)
+        # Marketplace und Home Assistant selbst: kein automatisches Zurück (bräuchte einen Neustart), nur ehrlich melden
+    st = waechter.load_state()
+    st["updates"] = ([{"ts": time.time(), "name": g["name"], "text": res[1]}] + st.get("updates", []))[:10]
+    waechter.save_state(st)
+    try:
+        async with HAClient(session) as ha:
+            for t in await waechter.push_targets(ha.call):
+                await ha.call("call_service", domain="notify", service=t,
+                              service_data={"title": "Update zurückgenommen" if "zurück" in res[1].lower() else "Update prüfen", "message": res[1]})
+    except Exception as e:
+        print(f"[Sichere Updates] Mitteilung nicht gesendet: {e}", flush=True)
+    print(f"[Sichere Updates] {res[1]}", flush=True)
+    return res
+
+
+async def install_update_raw(session, st: dict, wait: int = 900) -> tuple[bool, str]:
     eid = st["entity_id"]
     body = {"entity_id": eid, **({"backup": True} if st.get("backup") else {})}
     try:
@@ -4680,7 +4762,9 @@ async def plan_key(session) -> str | None:
 def waechter_info(plan: str | None) -> dict:
     st = waechter.load_state()
     return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
-            "running": bool(st.get("running")), "last": st.get("last")}
+            "running": bool(st.get("running")), "last": st.get("last"), "push": st.get("push") is not False,
+            "safe_updates": st.get("safe_updates") is not False, "push_extra": bool(st.get("push_extra")), "pushed": st.get("pushed", [])[:5],
+            "updates": st.get("updates", [])[:5]}
 
 
 async def waechter_run(app) -> dict:
@@ -4715,6 +4799,11 @@ async def waechter_loop(app):
                     and waechter.allowed(await plan_key(app["session"])):
                 r = await waechter_run(app)
                 print(f"[Wächter] {len(r['findings'])} Hinweise, neu geladen: {r['fixed']}, ohne Erfolg: {r['failed']}", flush=True)
+            if waechter.load_state().get("enabled") is not False and waechter.allowed(await plan_key(app["session"])):
+                async with HAClient(app["session"]) as ha:
+                    sent = await waechter.check_alerts(ha.call)
+                if sent:
+                    print(f"[Wächter] Mitteilung: {[a['title'] for a in sent]}", flush=True)
         except Exception as e:
             print(f"[Wächter] {type(e).__name__}: {e}", flush=True)
         await asyncio.sleep(600)
@@ -4736,7 +4825,9 @@ async def waechter_run_now(request):
 async def waechter_set(request):
     body = await request.json()
     st = waechter.load_state()
-    st["enabled"] = bool(body.get("on"))
+    for k, key in (("on", "enabled"), ("push", "push"), ("safe_updates", "safe_updates"), ("push_extra", "push_extra")):
+        if k in body:
+            st[key] = bool(body[k])
     waechter.save_state(st)
     return web.json_response({"ok": True})
 

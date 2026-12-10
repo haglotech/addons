@@ -2286,10 +2286,19 @@ function modDetail(id, d) {
       if (l.failed && l.failed.length) wb += `<div class="st"><b>Nicht geklappt:</b> ${l.failed.map(esc).join(", ")} startet auch nach dem Neuladen nicht.</div>`;
       if (l.findings.length) wb += '<ul class="wlist">' + l.findings.map((f) => `<li><b>${esc(f.title)}</b><div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div><div class="st m">${esc(f.hint)}</div></li>`).join("") + "</ul>";
     }
-    wb += '<div class="st m">Der Wächter liest nur und lädt höchstens eine Integration neu, die nicht startet. Geräte, Skripte und Automationen schaltet er nie.</div>';
+    const when = (t) => niceDay(new Date(t * 1000).toISOString());
+    if ((w.updates || []).length) wb += `<div class="st" style="margin-top:10px"><b>Updates:</b></div><ul class="wlist">${w.updates.map((u) => `<li><div class="st m">${esc(when(u.ts))}</div><div class="st">${esc(u.text)}</div></li>`).join("")}</ul>`;
+    if ((w.pushed || []).length) wb += `<div class="st" style="margin-top:10px"><b>Zuletzt aufs Handy geschickt:</b></div><ul class="wlist">${w.pushed.map((x) => `<li><div class="st m">${esc(when(x.ts))}</div><b>${esc(x.title)}</b><div class="st">${esc(x.message)}</div></li>`).join("")}</ul>`;
+    const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`, pm = !w.push ? "off" : w.push_extra ? "extra" : "alarm";
+    wb += `<details class="bset"><summary>Einstellungen · ${w.enabled ? "jede Nacht" : "nachts aus"} · Mitteilungen ${pm === "off" ? "aus" : pm === "extra" ? "erweitert" : "nur Alarme"} · sichere Updates ${w.safe_updates ? "an" : "aus"}</summary>
+      <label>Nachts prüfen<select id="waOn">${o("1", "Ja", w.enabled ? "1" : "0")}${o("0", "Nein", w.enabled ? "1" : "0")}</select></label>
+      <label>Mitteilungen aufs Handy<select id="waPush">${o("alarm", "Nur Alarme der Melder", pm)}${o("extra", "Auch Heizung, PV, Kühlgeräte", pm)}${o("off", "Keine", pm)}</select></label>
+      <label>Sichere Updates<select id="waSafe">${o("1", "Ja", w.safe_updates ? "1" : "0")}${o("0", "Nein", w.safe_updates ? "1" : "0")}</select></label>
+      <div class="row"><button class="primary" data-act="waechter-save">Speichern</button></div>
+      <div class="st m">Alarme: Wasser-, Rauch-, Gas- und CO-Melder schlagen an. Erweitert: zusätzlich Heizung, die 3 Stunden nicht auf Soll kommt, PV ohne Strom bei Sonne, Gefrier- oder Kühlschrank zu warm (erkannt am Namen). Jede Mitteilung höchstens alle 12 Stunden, an alle Handys mit der Home-Assistant-App.<br>Sichere Updates: Läuft nach dem Update einer App eine Integration nicht mehr, die vorher lief, hole ich die App aus der Sicherung von vor dem Update zurück und spiele diese Version nicht erneut ein. Bei Home Assistant selbst und Marketplace-Integrationen sage ich nur Bescheid.</div></details>`;
+    wb += '<div class="st m">Der Wächter liest nur. Er lädt höchstens eine Integration neu, schickt Mitteilungen und nimmt ein fehlgeschlagenes App-Update zurück. Geräte, Skripte und Automationen schaltet er nie.</div>';
     return card("waechter", "guard", "Wächter", "", wb,
-      `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`
-      + `<button class="btn2" data-act="waechter-toggle" data-on="${w.enabled ? "" : "1"}">${w.enabled ? "Nachts nicht mehr prüfen" : "Jede Nacht prüfen"}</button>`);
+      `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`);
   }
   if (id === "repair") {
     const n = (d.repairs || {}).open;
@@ -2373,7 +2382,9 @@ async function ovAction(e) {
       const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
       await loadOverview(); return; }
     if (act === "waechter-run") { el.textContent = "Prüft …"; await api("api/waechter/run", {}); await loadOverview(); return; }
-    if (act === "waechter-toggle") { await api("api/waechter", { on: !!el.dataset.on }); await loadOverview(); return; }
+    if (act === "waechter-save") { const pm = $("waPush").value;
+      await api("api/waechter", { on: $("waOn").value === "1", push: pm !== "off", push_extra: pm === "extra", safe_updates: $("waSafe").value === "1" });
+      await loadOverview(); return; }
     if (act === "cloud-on") { await api("api/backup/cloud", { on: true }); await loadOverview(); return; }
     if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
     if (act === "key-saved") await api("api/backup/key-saved", {});

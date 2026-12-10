@@ -160,3 +160,156 @@ def due(st: dict, now: datetime | None = None) -> bool:
         return False
     last = (st.get("last") or {}).get("ts")
     return not last or datetime.fromtimestamp(last).date() < now.date()
+
+
+# ---------------------------------------------------------------- Mitteilungen aufs Handy
+# Alle 10 Minuten, nur lesen. Eine Mitteilung je Anlass höchstens alle 12 Stunden.
+COOLDOWN_H = 12
+COLD = r"gefrier|tiefk[uü]hl|freezer|k[uü]hlschrank|fridge|k[uü]hltruhe"
+SOLAR = r"\bpv\b|solar|photovoltaik|erzeugung|production|_sum_productionactivepower|wechselrichter|inverter"
+ALARM_CLASSES = {"moisture": "Wasser erkannt", "smoke": "Rauch erkannt", "gas": "Gas erkannt", "carbon_monoxide": "Kohlenmonoxid erkannt"}
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def alerts(states: list, registry: list, mem: dict, now: float | None = None, hour: int | None = None,
+           extra: bool = False) -> list[dict]:
+    """Anlässe für eine Mitteilung. mem merkt sich, seit wann ein Zustand anhält ({key: seit}) und wird
+    hier aktualisiert. Gibt [{key, title, message}] zurück – noch ohne Abkühlzeit (macht due_alerts)."""
+    import re
+    now = now or time.time()
+    hour = datetime.fromtimestamp(now).hour if hour is None else hour
+    reg = {e.get("entity_id"): e for e in registry or []}
+    by_id = {s.get("entity_id"): s for s in states or []}
+    seen, out = set(), []
+
+    def held(key: str, cond: bool, minutes: float) -> bool:
+        if not cond:
+            mem.pop(key, None)
+            return False
+        seen.add(key)
+        mem.setdefault(key, now)
+        return now - mem[key] >= minutes * 60
+
+    for s in states or []:
+        eid, a = s.get("entity_id", ""), s.get("attributes") or {}
+        r = reg.get(eid) or {}
+        if r.get("disabled_by") or r.get("platform") == "demo":
+            continue
+        name = a.get("friendly_name") or eid
+        dc = a.get("device_class")
+        # Wasser, Rauch, Gas: sofort
+        if eid.startswith("binary_sensor.") and dc in ALARM_CLASSES and s.get("state") == "on":
+            out.append({"key": f"alarm:{eid}", "title": ALARM_CLASSES[dc], "message": f"{name} meldet Alarm."})
+        if not extra:
+            continue      # ohne Zusatz-Mitteilungen nur echte Alarme der Melder (keine Schätzungen)
+        # Gefrier-/Kühlschrank: offline oder zu warm
+        if re.search(COLD, f"{name} {eid}", re.I) and eid.split(".")[0] in ("sensor", "binary_sensor"):
+            if held(f"cold_off:{eid}", s.get("state") == "unavailable", 30):
+                out.append({"key": f"cold_off:{eid}", "title": "Kühlgerät ohne Verbindung", "message": f"{name} meldet sich seit 30 Minuten nicht."})
+            t = _num(s.get("state")) if dc == "temperature" else None
+            limit = -12 if re.search(r"gefrier|tiefk|freezer|truhe", f"{name} {eid}", re.I) else 10
+            if held(f"cold_warm:{eid}", t is not None and t > limit, 30):
+                out.append({"key": f"cold_warm:{eid}", "title": "Kühlgerät zu warm", "message": f"{name}: {t:g} °C seit 30 Minuten."})
+        # Heizung erreicht ihr Soll nicht (nur tagsüber, damit die Nachtabsenkung nicht stört)
+        if eid.startswith("climate.") and s.get("state") == "heat":
+            cur, soll = _num(a.get("current_temperature")), _num(a.get("temperature"))
+            if held(f"heat:{eid}", 6 <= hour < 23 and cur is not None and soll is not None and soll - cur > 2, 180):
+                out.append({"key": f"heat:{eid}", "title": "Heizung wird nicht warm", "message": f"{name}: {cur:g} °C statt {soll:g} °C seit 3 Stunden."})
+    # PV liefert bei Sonne nichts (Sonne mind. 20° hoch, 90 Minuten lang ≤ 5 W)
+    sun = by_id.get("sun.sun") or {}
+    sunny = (_num((sun.get("attributes") or {}).get("elevation")) or 0) >= 20
+    for s in states if extra else []:
+        eid, a = s.get("entity_id", ""), s.get("attributes") or {}
+        if not eid.startswith("sensor.") or a.get("device_class") != "power" or (reg.get(eid) or {}).get("disabled_by"):
+            continue
+        if not re.search(SOLAR, f"{a.get('friendly_name', '')} {eid}", re.I) or re.search(r"verbrauch|consumption|netz|grid|batter", f"{a.get('friendly_name', '')} {eid}", re.I):
+            continue
+        w = _num(s.get("state"))
+        if w is not None and str(a.get("unit_of_measurement", "")).lower() == "kw":
+            w *= 1000
+        if held(f"pv:{eid}", sunny and w is not None and w <= 5, 90):
+            out.append({"key": f"pv:{eid}", "title": "PV liefert keinen Strom", "message": f"{a.get('friendly_name') or eid}: seit 90 Minuten fast 0 W, obwohl die Sonne scheint."})
+    for k in [k for k in mem if k not in seen]:
+        mem.pop(k, None)
+    return out
+
+
+def due_alerts(found: list[dict], sent: dict, now: float | None = None) -> list[dict]:
+    """Nur, was in den letzten 12 Stunden noch nicht gemeldet wurde. sent = {key: zeit} wird aktualisiert."""
+    now = now or time.time()
+    out = [a for a in found if now - sent.get(a["key"], 0) >= COOLDOWN_H * 3600]
+    for a in out:
+        sent[a["key"]] = now
+    for k in [k for k, t in sent.items() if now - t > 7 * 86400]:
+        sent.pop(k)
+    return out
+
+
+async def push_targets(ha) -> list[str]:
+    svc = await ha("get_services") or {}
+    return sorted(k for k in (svc.get("notify") or {}) if k.startswith("mobile_app_"))
+
+
+async def check_alerts(ha) -> list[dict]:
+    """Ein Durchlauf: Anlässe finden, fällige Mitteilungen an alle Handys mit der Home-Assistant-App schicken.
+    Ruft nur den Dienst notify.mobile_app_* auf – keine Geräte, Skripte oder Automationen."""
+    st = load_state()
+    if st.get("push") is False:
+        return []
+    states = await ha("get_states") or []
+    registry = await ha("config/entity_registry/list") or []
+    mem, sent = st.setdefault("held", {}), st.setdefault("sent", {})
+    send = due_alerts(alerts(states, registry, mem, extra=bool(st.get("push_extra"))), sent)
+    targets = await push_targets(ha) if send else []
+    for a in send:
+        for t in targets:
+            await ha("call_service", domain="notify", service=t,
+                     service_data={"title": a["title"], "message": a["message"], "data": {"tag": a["key"], "group": "haglo-waechter"}})
+    if send:
+        st["pushed"] = ([{"ts": time.time(), "title": a["title"], "message": a["message"], "to": len(targets)} for a in send]
+                        + st.get("pushed", []))[:10]
+    save_state(st)
+    return send
+
+
+# ---------------------------------------------------------------- Sichere Updates
+def loaded_entries(entries: list) -> dict:
+    return {e["entry_id"]: e.get("title") or e.get("domain") for e in entries or [] if e.get("state") == "loaded" and e.get("entry_id")}
+
+
+def newly_broken(before: dict, entries: list) -> dict:
+    """Integrationen, die vor dem Update liefen und jetzt nicht (gelöschte zählen nicht)."""
+    now = {e.get("entry_id"): e.get("state") for e in entries or []}
+    return {k: t for k, t in before.items() if k in now and now[k] != "loaded"}
+
+
+def update_kind(entity_id: str, registry: list) -> tuple[str, str | None]:
+    """('app', slug) | ('core', None) | ('marketplace', None) | ('other', None)"""
+    r = next((e for e in registry or [] if e.get("entity_id") == entity_id), {})
+    uid, plat = str(r.get("unique_id") or ""), r.get("platform")
+    if plat == "hassio":
+        if uid.startswith("home_assistant_"):
+            return "core", None
+        if uid.endswith("_version"):
+            return "app", uid[: -len("_version")]
+    if plat in ("marketplace", "hacs"):
+        return "marketplace", None
+    return "other", None
+
+
+def pre_update_backup(backups: list, slug: str, since: float) -> dict | None:
+    """Die Sicherung, die Home Assistant direkt vor dem Update der App angelegt hat."""
+    def ts(b):
+        try:
+            return datetime.fromisoformat(str(b.get("date")).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return 0
+    hits = [b for b in backups or [] if ts(b) >= since - 120 and not b.get("homeassistant_included")
+            and any((a.get("slug") if isinstance(a, dict) else a) == slug for a in b.get("addons") or [])]
+    return max(hits, key=ts) if hits else None
