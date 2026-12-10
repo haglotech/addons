@@ -3949,6 +3949,7 @@ async def weather_answer(session, wish: str) -> str | None:
     text = forecast_text(wish, fc, date.today(), (ent.get("attributes") or {}).get("temperature_unit") or "°C")
     if text:
         where = (ent.get("attributes") or {}).get("friendly_name") or "Zuhause"
+        where = "Zuhause" if where.lower() in ("home", "forecast home") else where
         return f"{text} (Vorhersage: {where})"
     return None
 
