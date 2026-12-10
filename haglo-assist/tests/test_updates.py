@@ -65,3 +65,24 @@ def test_call_ok_but_version_unchanged_is_failure(monkeypatch):
     monkeypatch.setattr(FakeHA, "call", noop)
     ok, sub = asyncio.run(server.install_update(None, {"entity_id": "update.mushroom_update"}))
     assert not ok and "v5.2.3" in sub
+
+
+def test_forecast_text_tomorrow_and_weekend():
+    from datetime import date
+    import server
+    fc = [{"datetime": "2026-12-10T11:00:00+00:00", "condition": "cloudy", "temperature": 5, "templow": 1},
+          {"datetime": "2026-12-11T11:00:00+00:00", "condition": "rainy", "temperature": 6.5, "templow": 2, "precipitation_probability": 80, "precipitation": 4.2},
+          {"datetime": "2026-12-12T11:00:00+00:00", "condition": "sunny", "temperature": 3, "templow": -2},
+          {"datetime": "2026-12-13T11:00:00+00:00", "condition": "snowy", "temperature": 0, "templow": -4}]
+    t = server.forecast_text("wie wird das wetter morgen??", fc, date(2026, 12, 10))
+    assert t == "Morgen (Freitag): Regen, 2 bis 6,5 °C, Regen zu 80 % (4,2 mm)."
+    w = server.forecast_text("wetter am wochenende", fc, date(2026, 12, 10))
+    assert w.startswith("Samstag: sonnig") and "Sonntag: Schnee" in w
+    assert server.WETTER.search("wie wird das wetter morgen") and server.WETTER_ZEIT.search("wie wird das wetter morgen")
+
+
+def test_err_text_never_empty():
+    import asyncio as aio
+    import server
+    assert "zu lange" in server.err_text(aio.TimeoutError())
+    assert "KeyError" not in server.err_text(RuntimeError("x")) and server.err_text(ValueError()).startswith("Es ist ein interner Fehler")

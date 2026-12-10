@@ -874,7 +874,7 @@ async function api(path, body) {
   if (data.trial) setTrial(data.trial);
   if ("terms_update" in data) showTermsUpdate(data.terms_update);
   if ("update" in data) showUpdate(data.update);
-  if (!data.ok) { const e = new Error(data.error || "Unbekannter Fehler"); e.code = data.error; throw e; }
+  if (!data.ok) { const e = new Error(data.error || "Etwas ist schiefgelaufen. Bitte noch einmal versuchen."); e.code = data.error; throw e; }
   return data;
 }
 

@@ -2237,7 +2237,9 @@ async def repair_plan(session, steps: list[dict]) -> list[dict]:
             eid = str(st.get("entity_id") or "")
             status, ent = await core(session, "GET", f"/states/{eid}") if eid.startswith("update.") else (404, {})
             if status != 200 or not isinstance(ent, dict) or ent.get("state") != "on":
-                raise RuntimeError(f"Für „{eid}“ gibt es kein offenes Update. Es wurde nichts geändert.")
+                # schon aktuell (oder nicht mehr da): einfach weglassen, der Rest des Plans läuft weiter
+                print(f"[Plan] Update {eid} übersprungen: kein offenes Update", flush=True)
+                continue
             a = ent.get("attributes", {})
             if not int(a.get("supported_features") or 0) & 1:           # UpdateEntityFeature.INSTALL fehlt
                 out.append({"art": "hinweis", "title": f"Update: {a.get('friendly_name') or eid}",
@@ -3177,6 +3179,10 @@ async def build_dashboard(app, wish: str, refine: bool, dialog: list, can_ask: b
             return {"need_dashboard_consent": {"id": dashboard, "label": label}, "status": result.get("status")}
         if result.get("type") == "repair":
             plan = await repair_plan(session, result.get("steps") or [])
+            if not plan:
+                text = "Alles ist schon aktuell, es gibt gerade nichts zu tun."
+                add_history("answer", wish, text)
+                return {"answer": text, "status": result["status"]}
             keys = ("art", "eintrag", "domain", "issue_id", "option", "datei", "alt", "neu", "entity_id", "inhalt")
             return {"confirm_repair": {"steps": [{k: p[k] for k in keys if k in p} for p in plan if p["art"] != "hinweis"],
                                        "show": [{"title": p["title"], "sub": p["sub"], **({"code": p["code"]} if p.get("code") else {})} for p in plan]},
@@ -3818,7 +3824,7 @@ async def status(request):
             entities = await collect_entities(ha)
             cfg = await current_config(ha)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     if not load_prefs().get("first_start_done"):
         print("Einrichtung:", await first_start_setup(session))
     since = load_prefs().get("default_panel_since")
@@ -3876,6 +3882,85 @@ async def consent(request):
     return web.json_response({"ok": True, "trial": trial_info(st)})
 
 
+# ---------------------------------------------------------------- Wettervorhersage (lokal, nur lesen)
+WETTER = re.compile(r"wetter|regnet|regen|schnee|sonnig|wie warm|wie kalt|vorhersage|gewitter", re.I)
+WETTER_ZEIT = re.compile(r"morgen|übermorgen|uebermorgen|wochenende|nächsten tage|naechsten tage|woche|vorhersage|wird|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag", re.I)
+ZUSTAND = {"sunny": "sonnig", "clear-night": "klar", "partlycloudy": "teils bewölkt", "cloudy": "bewölkt", "rainy": "Regen",
+           "pouring": "starker Regen", "snowy": "Schnee", "snowy-rainy": "Schneeregen", "fog": "Nebel", "windy": "windig",
+           "windy-variant": "windig und bewölkt", "lightning": "Gewitter", "lightning-rainy": "Gewitter mit Regen", "hail": "Hagel",
+           "exceptional": "Unwetter"}
+WOCHENTAG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def forecast_text(wish: str, fc: list, today, unit: str = "°C") -> str | None:
+    """Antwort aus der Tagesvorhersage von Home Assistant (weather.get_forecasts, type daily)."""
+    from datetime import datetime, timedelta
+    days = []
+    for f in fc or []:
+        try:
+            d = datetime.fromisoformat(str(f.get("datetime")).replace("Z", "+00:00")).astimezone().date()
+        except Exception:
+            continue
+        days.append((d, f))
+    if not days:
+        return None
+    g = lambda x: f"{x:g}".replace(".", ",")
+    w = wish.lower()
+    if "übermorgen" in w or "uebermorgen" in w:
+        want = [today + timedelta(days=2)]
+    elif "wochenende" in w:
+        want = [d for d, _ in days if d.weekday() >= 5][:2]
+    elif any(t.lower() in w for t in WOCHENTAG):
+        want = [d for d, _ in days if WOCHENTAG[d.weekday()].lower() in w and d >= today][:1]
+    elif "morgen" in w:
+        want = [today + timedelta(days=1)]
+    else:
+        want = [d for d, _ in days if d >= today][:3]
+    parts = []
+    for d, f in days:
+        if d not in want:
+            continue
+        name = "Heute" if d == today else "Morgen" if d == today + timedelta(days=1) else WOCHENTAG[d.weekday()]
+        hi, lo = f.get("temperature"), f.get("templow")
+        t = f"{g(lo)} bis {g(hi)} {unit}" if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) else (f"bis {g(hi)} {unit}" if isinstance(hi, (int, float)) else "")
+        rain = ""
+        pp, mm = f.get("precipitation_probability"), f.get("precipitation")
+        if isinstance(pp, (int, float)) and pp >= 30:
+            rain = f", Regen zu {pp:.0f} %" + (f" ({g(mm)} mm)" if isinstance(mm, (int, float)) and mm > 0 else "")
+        elif isinstance(mm, (int, float)) and mm >= 0.5:
+            rain = f", {g(mm)} mm Niederschlag"
+        label = f"{name}" + (f" ({WOCHENTAG[d.weekday()]})" if name == "Morgen" else "")
+        parts.append(f"{label}: {ZUSTAND.get(f.get('condition'), f.get('condition') or 'unbekannt')}" + (f", {t}" if t else "") + rain + ".")
+    return " ".join(parts) or None
+
+
+async def weather_answer(session, wish: str) -> str | None:
+    """Wetterfrage mit Zeitbezug: Tagesvorhersage der Wetter-Entität lesen (ändert nichts)."""
+    from datetime import date
+    states = [x for x in await all_states(session) if x["entity_id"].startswith("weather.") and x.get("state") != "unavailable"]
+    if not states:
+        return None
+    states.sort(key=lambda x: (not re.search(r"home|zuhause|forecast", x["entity_id"] + str((x.get("attributes") or {}).get("friendly_name")), re.I), x["entity_id"]))
+    ent = states[0]
+    async with HAClient(session) as ha:
+        r = await ha.call("call_service", domain="weather", service="get_forecasts", service_data={"type": "daily"},
+                          target={"entity_id": ent["entity_id"]}, return_response=True) or {}
+    fc = ((r.get("response") or {}).get(ent["entity_id"]) or {}).get("forecast") or []
+    text = forecast_text(wish, fc, date.today(), (ent.get("attributes") or {}).get("temperature_unit") or "°C")
+    if text:
+        where = (ent.get("attributes") or {}).get("friendly_name") or "Zuhause"
+        return f"{text} (Vorhersage: {where})"
+    return None
+
+
+def err_text(e: BaseException) -> str:
+    """Fehlertext für die Oberfläche – nie leer, nie „Unbekannter Fehler“."""
+    if isinstance(e, asyncio.TimeoutError):
+        return "Das hat zu lange gedauert. Bitte gleich noch einmal versuchen."
+    msg = str(e).strip()
+    return msg or f"Es ist ein interner Fehler aufgetreten ({type(e).__name__}). Bitte noch einmal versuchen."
+
+
 @routes.post("/api/generate")
 async def generate(request):
     session = request.app["session"]
@@ -3896,6 +3981,15 @@ async def generate(request):
         fach = None
     if fach:
         return web.json_response({"ok": True, **fach})
+    if not dialog and not refine and WETTER.search(wish) and WETTER_ZEIT.search(wish):
+        try:
+            text = await weather_answer(request.app["session"], wish)
+        except Exception as e:
+            print(f"[Wetter] übersprungen: {type(e).__name__}: {e}", flush=True)
+            text = None
+        if text:
+            add_history("answer", wish, text, local=1)
+            return web.json_response({"ok": True, "answer": text, "local": 1})
     mode = user_mode()
     complex_wish = is_complex(wish)
     if not dialog and not refine:
@@ -3960,7 +4054,7 @@ async def generate(request):
     except BackendError as e:
         return backend_failure(e)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     finally:
         request.app["job"] = None
         request.app["effective_mode"] = None
@@ -4131,7 +4225,7 @@ async def list_objects(request):
         states = await all_states(session)
         configs = {o["id"]: o for o in await own_objects(session)}
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     auto_on = {x["attributes"].get("id"): x["state"] == "on" for x in states if x["entity_id"].startswith("automation.")}
     reg, out = load_automations(), []
     for oid, meta in reg.items():
@@ -4163,7 +4257,7 @@ async def apply_objects(request):
     try:
         states = await all_states(session)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     valid = {x["entity_id"] for x in states}
     foreign_ids = {x["attributes"].get("id") for x in states if x["entity_id"].startswith("automation.")} \
         if load_prefs().get("foreign_automations") else set()
@@ -4283,7 +4377,7 @@ async def repair_apply_route(request):
     try:
         done = await repair_apply(request.app["session"], steps)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=400)
     files = [d.pop("undo") for d in done if d.get("undo")]
     add_history("control", str(body.get("wish") or ""), str(body.get("erklaerung") or "Reparatur ausgeführt."), steps=done,
                 undo={"type": "yaml_file", "items": files} if files else None)
@@ -4320,7 +4414,7 @@ async def integrations_apply(request):
     try:
         plan = await integration_apply(request.app["session"], str(body.get("entry") or ""), values)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=400)
     url = f"/config/integrations/integration/{plan['domain']}"
     add_history("control", str(body.get("wish") or ""), str(body.get("erklaerung") or "Einstellungen geändert."),
                 steps=[{"icon": "action", "title": f"{plan['title']}: {c['label']}", "sub": f"{c['old']} → {c['new']}", "url": url}
@@ -4379,7 +4473,7 @@ async def run_confirmed_actions(request):
             return web.json_response({"ok": False, "error": error}, status=400)
         await run_actions(session, actions)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     add_history("control", str(body.get("wish") or ""), str(body.get("erklaerung") or "Ausgeführt"),
                 steps=await action_steps(session, actions, by_id))
     return web.json_response({"ok": True})
@@ -4443,7 +4537,7 @@ async def dashboards(request):
         async with HAClient(request.app["session"]) as ha:
             return web.json_response({"ok": True, "dashboards": await list_dashboards(ha)})
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
 
 
 @routes.post("/api/dashboards/allow")
@@ -4525,7 +4619,7 @@ async def restore(request):
     try:
         await restore_version(request.app, path, keep=True)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, "restored": name})
 
 
@@ -4539,7 +4633,7 @@ async def undo(request):
     try:
         await restore_version(request.app, latest, keep=False)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     latest.unlink()
     return web.json_response({"ok": True, "restored": latest.name})
 
@@ -4678,13 +4772,13 @@ async def modules(request):
             except Exception as e:
                 print(f"[Reparaturen] Problemliste: {e}", flush=True)
     except Exception as e:
-        out.setdefault("backup", {"error": str(e)})
+        out.setdefault("backup", {"error": err_text(e)})
         out.setdefault("repairs", {"open": None})
     out["backup"]["restart"] = app["cloud"].backup_restart
     try:
         out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status", base=cloud_url()))["backup"]
     except BackendError as e:
-        out["backup"]["plan"] = {"available": False, "allowed": False, "error": str(e)}
+        out["backup"]["plan"] = {"available": False, "allowed": False, "error": err_text(e)}
     out["waechter"] = waechter_info((out.get("plan") or {}).get("plan"))
     out["version"] = ADDON_VERSION
     return web.json_response(out)
@@ -4713,7 +4807,7 @@ async def remote_set(request):
     except BackendError as e:
         return backend_failure(e)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
 
 
 @routes.post("/api/backup/now")
@@ -4732,7 +4826,7 @@ async def backup_now(request):
                               name=f"Haglo {time.strftime('%d.%m.%Y %H:%M')}",
                               **({"password": cfg["password"]} if cfg.get("password") else {}))
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, "job": (r or {}).get("backup_job_id"), "agents": ids})
 
 
@@ -4755,7 +4849,7 @@ async def backup_settings(request):
         async with HAClient(request.app["session"]) as ha:
             await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True})
 
 
@@ -4858,7 +4952,7 @@ async def waechter_run_now(request):
     try:
         return web.json_response({"ok": True, "last": await waechter_run(request.app)})
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
 
 
 @routes.post("/api/waechter")
@@ -4879,7 +4973,7 @@ async def backup_cloud(request):
     try:
         ok = await request.app["cloud"].set_cloud_backup(bool(body.get("on")))
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     if not ok:
         return web.json_response({"ok": False, "error": "Home Assistant ist gerade nicht erreichbar."}, status=503)
     return web.json_response({"ok": True})
@@ -4901,7 +4995,7 @@ async def backup_delete(request):
         async with HAClient(request.app["session"]) as ha:
             r = await ha.call("backup/delete", backup_id=body["id"]) or {}
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     errors = r.get("agent_errors") or {}
     if errors:
         return web.json_response({"ok": False, "error": "Nicht überall gelöscht: " + "; ".join(f"{k}: {v}" for k, v in errors.items())}, status=500)
@@ -4926,7 +5020,7 @@ async def backup_restore(request):
     except Exception as e:
         if HA_RESTARTING in str(e):
             return web.json_response({"ok": True, "restarting": True})
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, "restarting": True})
 
 
@@ -4939,7 +5033,7 @@ async def voice_status(request):
         async with HAClient(request.app["session"]) as ha:
             items = await voice.candidates(ha)
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, **v.info(), "items": items})
 
 
@@ -4970,7 +5064,7 @@ async def voice_set(request):
         elif changed and state.get("enabled"):
             await v.restart()   # neu freigegebene Geräte erscheinen nach dem Neustart in Alexa
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, "changed": changed, **v.info()})
 
 
@@ -4980,7 +5074,7 @@ async def voice_reset(request):
     try:
         await request.app["voice"].reset_pairing()
     except Exception as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, **request.app["voice"].info()})
 
 
