@@ -2229,6 +2229,7 @@ RELOAD_WAIT = 25      # Sekunden, die wir nach dem Neuladen auf „läuft“ war
 
 def reload_hint(domain: str, state: str, reason: str) -> str:
     """Ehrlicher Hinweis, was man selbst tun kann, wenn eine Integration nach dem Neuladen nicht läuft."""
+    reason = re.sub(r"\b[0-9a-f]{32}\b", "deinem Gerät", reason)      # interne IDs nicht zeigen
     r = f" (Home Assistant meldet: {reason[:160]})" if reason else ""
     if domain == "dwd_weather_warnings":
         return ("startet weiterhin nicht" + r + ". Diese Wetterwarnungen folgen dem Standort deines Handys – "

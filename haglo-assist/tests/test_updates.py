@@ -101,7 +101,7 @@ def reload_setup(monkeypatch, states, slow=False):
                 raise asyncio.TimeoutError
             return 200, {"require_restart": False}
         st = seq.pop(0) if len(seq) > 1 else seq[0]
-        return 200, [{"entry_id": "e1", "domain": "dwd_weather_warnings", "state": st, "reason": "Kein Standort"}]
+        return 200, [{"entry_id": "e1", "domain": "dwd_weather_warnings", "state": st, "reason": "position of cf06f235c826f4960d150b71b4102c14"}]
 
     async def nosleep(s):
         pass
@@ -118,7 +118,7 @@ def test_reload_ok_only_when_loaded(monkeypatch):
 def test_reload_still_broken_is_honest(monkeypatch):
     reload_setup(monkeypatch, ["setup_retry"])
     ok, sub = asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings"))
-    assert not ok and "startet weiterhin nicht" in sub and "Standort" in sub and "Kein Standort" in sub
+    assert not ok and "startet weiterhin nicht" in sub and "Standort" in sub and "deinem Gerät" in sub and "cf06" not in sub
 
 
 def test_reload_timeout_is_not_an_error_if_it_loads(monkeypatch):
