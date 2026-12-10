@@ -2322,11 +2322,16 @@ function modDetail(id, d) {
     if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
     else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
     else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
-      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>` : ""}</div>`).join("")
+      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
+          : `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Repariere: ${e.label}`)}">Beheben</button>`}</div>`).join("")
         : `<div class="st">${esc(f.kind === "repairs" ? `Siehe Einstellungen → Reparaturen` : f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
       return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
+    // konkreter Auftrag statt allgemeiner Prüfung: genau die Punkte aus der Liste
+    const fixable = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale).map((e) => `Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht`)
+      : f.kind === "repairs" ? [`${f.title} unter Reparaturen`] : []);
+    const w = fixable.length ? `Repariere diese Punkte und biete mir die Schritte an: ${fixable.join("; ")}.` : "Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt";
     return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
-      `<button class="primary" data-act="ask" data-w="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">Prüfen lassen</button>`);
+      `<button class="primary" data-act="ask" data-w="${esc(w)}" ${fixable.length ? `data-l="${esc("Repariere: " + (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale).map((e) => e.label) : f.kind === "repairs" ? [f.title] : []).join(", "))}"` : ""}>${fixable.length > 1 ? "Alle beheben lassen" : fixable.length ? "Beheben lassen" : "Genauer prüfen lassen"}</button>`);
   }
   return "";
 }
@@ -2391,7 +2396,7 @@ async function ovAction(e) {
   if (act === "chat") return setView("chat");
   if (act === "done") { try { localStorage.setItem("haglo." + el.dataset.k, "1"); } catch (x) {} return renderOverview(ovData); }
   if (act === "update" && ovData && ovData.update) { try { localStorage.removeItem("haglo.updateLater"); } catch (x) {} closeMod(); return showUpdate(ovData.update); }
-  if (act === "ask") { closeMod(); setView("chat"); return run(el.dataset.w); }
+  if (act === "ask") { closeMod(); setView("chat"); return run(el.dataset.w, el.dataset.l || undefined); }
   if (act === "copy-url") { try { await navigator.clipboard.writeText(ovData.remote.url); el.textContent = "Kopiert ✓"; } catch (x) { prompt("Adresse:", ovData.remote.url); } return; }
   el.disabled = true;
   try {
