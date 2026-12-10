@@ -1155,14 +1155,90 @@ def soc_answer(wish: str, states: list[dict]) -> str | None:
             and SPEICHER.search(st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""))]
     # Handy, Uhr, Fernbedienung & Co. sind keine Hausspeicher
     hits = [st for st in hits if not re.search(r"handy|phone|iphone|pixel|galaxy|tablet|ipad|watch|uhr|fernbedien|remote|"
-                                               r"thermostat|sensor_battery|tür|tuer|fenster|rauch|motion|bewegung",
+                                               r"thermostat|heizung|sensor_battery|tür|tuer|fenster|rauch|motion|bewegung",
                                                st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""), re.I)]
+    # Ein Speicher meldet oft zwei Werte (z. B. „Battery Percentage“ und „SOC“): den SOC/Ladestand nehmen
+    if len(hits) > 1:
+        soc = [st for st in hits if re.search(r"soc|ladestand|ladezustand|state.of.charge",
+                                              st["entity_id"] + " " + str((st.get("attributes") or {}).get("friendly_name") or ""), re.I)]
+        hits = soc or hits
+    if len(hits) > 1 and len({round(float(st["state"])) for st in hits}) == 1:
+        hits = hits[:1]                          # gleicher Wert: derselbe Speicher
     if len(hits) != 1:
         return None
     st = hits[0]
     name = (st.get("attributes") or {}).get("friendly_name") or st["entity_id"]
     return f"{name}: {fmt_num(st['state']).replace('.', ',')} %."
 
+
+
+PREIS = re.compile(r"(strom|kwh|laden|waschen|spül|spuel|trockner|auto).{0,40}(günstig|guenstig|billig|teuer)|"
+                   r"(günstig|guenstig|billig|teuer)\w*.{0,30}(strom|kwh)|strompreis.{0,30}(heute|morgen|stunde)", re.I)
+
+
+def _price_series(attrs: dict, key: str) -> list[tuple[int, float]]:
+    """Stundenpreise aus den üblichen Formen: Liste mit 24/96 Zahlen (dynamische Tarife, Nord Pool „today“),
+    Nord Pool „raw_today“ [{start, value}], Tibber [{startsAt, total}], EPEX [{start_time, price_per_kwh}]."""
+    raw = attrs.get(key)
+    if key == "today" and not raw:
+        raw = attrs.get("raw_today")
+    if key == "tomorrow" and not raw:
+        raw = attrs.get("raw_tomorrow")
+    if not isinstance(raw, list) or not raw:
+        return []
+    out: dict[int, list[float]] = {}
+    if all(isinstance(x, (int, float)) for x in raw):
+        per = max(1, len(raw) // 24)
+        for i, v in enumerate(raw):
+            out.setdefault(min(23, i // per), []).append(float(v))
+    else:
+        for x in raw:
+            if not isinstance(x, dict):
+                continue
+            t = x.get("start") or x.get("startsAt") or x.get("start_time")
+            v = next((x[k] for k in ("value", "total", "price", "price_per_kwh") if isinstance(x.get(k), (int, float))), None)
+            m = re.search(r"T(\d\d):", str(t or ""))
+            if m and v is not None:
+                out.setdefault(int(m.group(1)), []).append(float(v))
+    return [(h, sum(v) / len(v)) for h, v in sorted(out.items())]
+
+
+def price_answer(wish: str, states: list[dict], now: float | None = None) -> str | None:
+    """„Wann ist Strom heute am günstigsten?“ → aus den Stundenpreisen des Preis-Sensors (Fund 10.12.: die Cloud sah
+    nur den aktuellen Preis und konnte die Stunde nicht nennen)."""
+    if not PREIS.search(wish):
+        return None
+    teuer = bool(re.search(r"teuer", wish, re.I)) and not re.search(r"günstig|guenstig|billig", wish, re.I)
+    for st in states:
+        attrs = st.get("attributes") or {}
+        unit = str(attrs.get("unit_of_measurement") or "")
+        if not st["entity_id"].startswith("sensor.") or "kwh" not in unit.lower():
+            continue
+        today = _price_series(attrs, "today")
+        if len(today) < 12:
+            continue
+        tomorrow = _price_series(attrs, "tomorrow")
+        lt = time.localtime(now or time.time())
+        cents = "ct" in unit.lower()
+        def fmt(v: float) -> str:
+            return f"{v:.1f} ct/kWh".replace(".", ",") if cents else f"{v:.2f} €/kWh".replace(".", ",")
+        pick = max if teuer else min
+        word = "am teuersten" if teuer else "am günstigsten"
+        parts = []
+        rest = [x for x in today if x[0] >= lt.tm_hour]
+        want_tomorrow = bool(re.search(r"morgen", wish, re.I))
+        if rest and not (want_tomorrow and tomorrow):
+            h, v = pick(rest, key=lambda x: x[1])
+            parts.append(f"Heute ist Strom {word} um {h} Uhr mit {fmt(v)}" + (" – also jetzt" if h == lt.tm_hour else ""))
+        if tomorrow and (want_tomorrow or len(rest) <= 6):
+            h, v = pick(tomorrow, key=lambda x: x[1])
+            parts.append(f"Morgen {word}: {h} Uhr mit {fmt(v)}")
+        if not parts:
+            return None
+        cur = str(st.get("state"))
+        jetzt = f" Gerade kostet er {fmt(float(cur))}." if re.fullmatch(r"-?\d+(\.\d+)?", cur) else ""
+        return ". ".join(parts) + "." + jetzt
+    return None
 
 def code_plan(wish: str, states: list[dict], areas: dict[str, str]) -> dict | None:
     """„in 10 min Licht aus“, „Schreibtisch für 5 Minuten an“, „an und nach 10 min wieder aus“,
@@ -1748,17 +1824,18 @@ class LocalAI:
             quick["ms"] = self.last_ms = max(1, int((time.time() - t_start) * 1000))
             print(f"[Lokal] Schnellweg {quick['ms']} ms | {wish!r} → {quick['actions']}", flush=True)
             return quick
-        if not use_model or self.status != "bereit" or len(wish) > MAX_LEN:
-            why = "Modell aus" if not use_model else f"Modell {self.status}" if self.status != "bereit" else "zu lang"
-            print(f"[Lokal] Schnellweg passt nicht, {why} | {wish!r}", flush=True)
-            return None
         soc = soc_answer(wish, states)
         if soc == "":
             print(f"[Lokal] Speicher-Frage braucht Nachdenken → Cloud | {wish!r}", flush=True)
             return None
-        if soc:
+        known = soc or price_answer(wish, states)
+        if known:
             self.last_ms = max(1, int((time.time() - t_start) * 1000))
-            return {"kind": "answer", "text": soc, "ms": self.last_ms}
+            return {"kind": "answer", "text": known, "ms": self.last_ms}
+        if not use_model or self.status != "bereit" or len(wish) > MAX_LEN:
+            why = "Modell aus" if not use_model else f"Modell {self.status}" if self.status != "bereit" else "zu lang"
+            print(f"[Lokal] Schnellweg passt nicht, {why} | {wish!r}", flush=True)
+            return None
         pa = power_answer(wish, states, areas) or value_answer(wish, states, areas) or status_answer(wish, states, areas) \
             or any_status(wish, states, areas)
         if pa:

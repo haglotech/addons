@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.2
+
+- „Wann ist Strom heute am günstigsten?“ nennt jetzt die günstigste Stunde aus deinem dynamischen Tarif (heute und, wenn schon bekannt, morgen), direkt auf deinem Gerät
+- „Wie voll ist mein Speicher?“ klappt auch, wenn der Speicher zwei Ladestand-Werte meldet, und verwechselt ihn nicht mehr mit den Batterien der Heizungsthermostate
+- Reparaturen: Schlägt das Neuladen einer Integration fehl, werden die übrigen Punkte trotzdem erledigt (vorher brach alles beim ersten Fehler ab)
+- Reparaturen zeigen im Verlauf nur noch, was du angetippt hast („Repariere: …“), ohne interne Kennungen. Bei bekannten Ursachen steht statt der englischen Meldung von Home Assistant, was du tun kannst. Die Fehlermeldung erscheint nicht mehr doppelt
+
 ## 1.2.1
 
 - Haglo Assist kennt sich jetzt selbst: Fragen wie „Wie bekomme ich meine Lampen in Alexa?“, „Wie komme ich von unterwegs drauf?“, „Was kostet PRO und wie kündige ich?“, „Wo liegen meine Backups?“, „Welche Daten schickst du?“ oder „Was ist der Wächter?“ beantwortet es direkt auf deinem Gerät, mit deinem echten Stand und einem Knopf, der die passende Karte öffnet. Kostet kein Kontingent

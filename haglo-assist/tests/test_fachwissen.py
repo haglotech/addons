@@ -307,3 +307,46 @@ def test_speicher_ladestand_lokal():
     assert local_ai.soc_answer("Wie voll ist mein Speicher?", st) == "Marstek Speicher Ladestand: 7 %."
     assert local_ai.soc_answer("Wie voll ist mein Speicher und reicht er bis morgen früh?", st) == ""
     assert local_ai.soc_answer("Wie warm ist es im Bad?", st) is None
+
+
+def test_speicher_zwei_werte_und_thermostate():
+    """Jonas' Hub 10.12.: Marstek meldet „Battery Percentage“ und „Ladestand Speicher“, dazu Heizungs-Batterien."""
+    import local_ai
+    bat = {"unit_of_measurement": "%", "device_class": "battery"}
+    st = [{"entity_id": "sensor.heizung_bad_batterie", "state": "95", "attributes": {**bat, "friendly_name": "Heizung Bad Batterie"}},
+          {"entity_id": "sensor.hame_energy_hmj_2_x_battery_percentage", "state": "18",
+           "attributes": {**bat, "friendly_name": "Marstek Speicher Battery Percentage"}},
+          {"entity_id": "sensor.hame_energy_hmj_2_x_host_battery_soc", "state": "18", "attributes": {**bat, "friendly_name": "Ladestand Speicher"}}]
+    assert local_ai.soc_answer("Wie voll ist mein Speicher?", st) == "Ladestand Speicher: 18 %."
+
+
+def _preis_sensor(**attrs):
+    return [{"entity_id": "sensor.strompreis_dynamisch", "state": "0.24",
+             "attributes": {"unit_of_measurement": "€/kWh", "friendly_name": "Strompreis", **attrs}}]
+
+
+def test_strompreis_guenstigste_stunde():
+    import time
+    import local_ai
+    today = [0.24, 0.23, 0.22, 0.22, 0.23, 0.25, 0.29, 0.34, 0.36, 0.33, 0.29, 0.26, 0.24, 0.22, 0.21, 0.23, 0.27, 0.33, 0.38, 0.37, 0.33, 0.3, 0.27, 0.25]
+    tomorrow = [0.25] * 13 + [0.14] + [0.25] * 10
+    st = _preis_sensor(today=today, tomorrow=tomorrow)
+    zehn = time.mktime((2026, 12, 10, 10, 0, 0, 0, 0, -1))
+    a = local_ai.price_answer("Wann ist Strom heute am günstigsten?", st, now=zehn)
+    assert a.startswith("Heute ist Strom am günstigsten um 14 Uhr mit 0,21 €/kWh") and "Gerade kostet er 0,24 €/kWh" in a
+    b = local_ai.price_answer("Wann ist der Strom morgen am billigsten?", st, now=zehn)
+    assert b.startswith("Morgen am günstigsten: 13 Uhr mit 0,14 €/kWh")
+    abends = time.mktime((2026, 12, 10, 21, 0, 0, 0, 0, -1))
+    c = local_ai.price_answer("Wann ist Strom heute am günstigsten?", st, now=abends)
+    assert "Morgen am günstigsten: 13 Uhr" in c          # spät am Tag gleich den nächsten Tag dazu
+    assert local_ai.price_answer("Wie warm ist es im Bad?", st) is None
+    assert local_ai.price_answer("Wann ist Strom heute am günstigsten?", _preis_sensor()) is None   # ohne Stundenpreise → Cloud
+
+
+def test_strompreis_nordpool_rohdaten():
+    import time
+    import local_ai
+    raw = [{"start": f"2026-12-10T{h:02d}:00:00+01:00", "end": "", "value": 30.0 - (h == 3) * 10} for h in range(24)]
+    st = [{"entity_id": "sensor.nordpool", "state": "30.0", "attributes": {"unit_of_measurement": "ct/kWh", "raw_today": raw}}]
+    a = local_ai.price_answer("Wann ist Strom heute am günstigsten?", st, now=time.mktime((2026, 12, 10, 1, 0, 0, 0, 0, -1)))
+    assert a.startswith("Heute ist Strom am günstigsten um 3 Uhr mit 20,0 ct/kWh")
