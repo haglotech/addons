@@ -292,7 +292,7 @@
   .cmp th, .cmp td { padding: 9px 10px; text-align: center; border-bottom: 1px solid var(--line); }
   .cmp th:first-child, .cmp td:first-child { text-align: left; position: sticky; left: 0; background: var(--bg); min-width: 170px; }
   .cmp th { vertical-align: bottom; font-weight: 400; }
-  .cmp .pn { font-weight: 600; color: var(--heading); } .cmp .pp { font-size: 17px; font-weight: 600; color: var(--heading); } .cmp .pp small { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .cmp .pn { font-weight: 600; color: var(--heading); } .cmp .pp { font-size: 17px; font-weight: 600; color: var(--heading); } .cmp .pp small { font-size: 12px; color: var(--muted); font-weight: 400; } .cmp .pp s.was { font-size: 12px; color: var(--muted); font-weight: 400; }
   .cmp .rec { background: var(--brand-soft); } .cmp th.rec { border-radius: 12px 12px 0 0; } .cmp tr.act td.rec { border-radius: 0 0 12px 12px; }
   .cmp .cur { box-shadow: inset 2px 0 0 var(--brand), inset -2px 0 0 var(--brand); }
   .cmp .pbadge { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; margin-bottom: 4px; background: var(--brand); color: var(--brand-ink); }
@@ -1492,7 +1492,14 @@ function renderPlans() {
     if (bookable) return `<button class="${k === rec ? "primary" : "btn2"}" data-plan="${esc(k)}">${trial.trial_offer_days && k === rec ? `${trial.trial_offer_days} Tage gratis testen` : `${esc(p.name)} wählen`}</button>`;
     return `<span class="tag2">Bald verfügbar</span>`;
   };
-  const price = (k) => k === "free" ? "0 €" : interval === "year" ? `${money(catalog.plans[k].price_year_eur)} <small>/ Jahr</small>` : `${money(catalog.plans[k].price_month_eur)} <small>/ Monat</small>`;
+  // Hub-Käufer-Preis (Jonas 14.12.2026): regulären Preis durchgestrichen daneben zeigen
+  const price = (k) => {
+    if (k === "free") return "0 €";
+    const p = catalog.plans[k], y = interval === "year", now = y ? p.price_year_eur : p.price_month_eur;
+    const reg = y ? p.regular_price_year_eur : p.regular_price_month_eur;
+    const was = reg != null && reg > now ? ` <s class="was">${money(reg)}</s>` : "";
+    return `${money(now)}${was} <small>/ ${y ? "Jahr" : "Monat"}</small>`;
+  };
   const by = (o) => keys.map((k) => o[k] ?? N);
   const backup = { lite: "1 GB", pro: "10 GB", max: "25 GB" };
   const rows = [
@@ -1512,6 +1519,7 @@ function renderPlans() {
     rows.map((r) => r.length === 1 ? `<tr class="grp"><td colspan="${keys.length + 1}">${r[0]}</td></tr>`
       : `<tr><td>${r[0]}</td>${r[1].map((v, i) => `<td class="${cls(keys[i])}">${v}</td>`).join("")}</tr>`).join("")}
     <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>
+    ${catalog.hub_buyer ? '<p class="hint">Du siehst den Preis für Käufer eines HAGLO Hubs.</p>' : ""}
     <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat und hat keine KI.</p>`;
 }
 
