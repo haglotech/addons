@@ -1501,7 +1501,7 @@ function renderPlans() {
     return `${money(now)}${was} <small>/ ${y ? "Jahr" : "Monat"}</small>`;
   };
   const by = (o) => keys.map((k) => o[k] ?? N);
-  const backup = { lite: "1 GB", pro: "10 GB", max: "25 GB" };
+  const backup = { lite: "1 Sicherung", pro: "∞ Sicherungen · 10 GB", max: "∞ Sicherungen · 25 GB" };  // Jonas 14.12.2026
   const rows = [
     ["KI-Assistent"],
     ["Cloud-KI (Dashboards, Automationen, Fragen)", keys.map((k) => k === "free" ? "Zum Testen" : `${catalog.plans[k].usage_factor}× mehr`)],
