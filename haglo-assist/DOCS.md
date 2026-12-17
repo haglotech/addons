@@ -17,7 +17,7 @@ API-Schlüssel.
 
 - **Free:** kostenlos für alle.
 - **Lite:** bei Geräten von Haglo 12 Monate inklusive.
-- **Assist PRO:** 6,99 € im Monat oder 69 € im Jahr – mehr KI-Nutzung, Fernzugriff ohne Portfreigabe,
+- **Assist PRO:** 9,99 € im Monat (6,99 € mit einem Hub von Haglo) – mehr KI-Nutzung, Fernzugriff ohne Portfreigabe,
   verschlüsseltes Cloud-Backup (10 GB, EU) und der Wächter. Buchen und kündigen in der App unter „Plan & Abo“.
 
 ## Hilfe
