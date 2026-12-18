@@ -371,12 +371,20 @@ SWITCHY = {"light", "switch", "fan", "input_boolean", "media_player"}
 ACTIONABLE = SWITCHY | {"cover", "climate", "scene", "script"}
 
 
+# Relativ („2 Grad wärmer“, „heller“), Ausnahmen („außer der Deckenlampe“) und Bruchteile („zur Hälfte“):
+# das kann der Schnellweg nicht sicher – sonst wird aus „2 Grad wärmer“ eine Heizung auf 2 °C.
+RE_FAST_NO = re.compile(r"\b(ausser|ohne|bis auf|nur|waermer|kaelter|kuehler|heller|dunkler|lauter|leiser|hoeher|"
+                        r"niedriger|mehr|weniger|haelfte|halb\w*|viertel|drittel|gleiche\w*|doch|wieder|auch)\b")
+
+
 def fast_path(wish: str, states: list[dict], areas: dict[str, str]) -> dict | None:
     """Eindeutige, kurze Schaltbefehle direkt ausführen – ohne Modell. Alles Unklare: None."""
     w = wish.strip()
     if len(w) > 60 or RE_QUESTION.search(w) or RE_MULTI.search(w):
         return None
     low = norm(w)
+    if RE_FAST_NO.search(low):
+        return None
     picks = preselect(w, states, areas)
     if not picks:
         return None
