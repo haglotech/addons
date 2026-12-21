@@ -229,7 +229,9 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
         res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine)
     st = load_state()
     keys = item_keys(res["findings"])
-    known = set(st.get("known") or [])
+    # bis 1.2.3 standen Meldungen als interne Kennung in der Liste: auf Klartext umschreiben, sonst gälten sie
+    # nach dem Update einmal als „neu entdeckt“
+    known = {("repairs:" + ISSUE_TEXT.get(k[8:], k[8:])) if k.startswith("repairs:") else k for k in st.get("known") or []}
     new = sorted(k.split(":", 1)[1] for k in keys - known) if "known" in st else []
     st["known"] = sorted(keys)
     out = {"ts": time.time(), "findings": res["findings"], "fixed": fixed, "failed": failed, "new": new,
