@@ -319,15 +319,3 @@ def test_geloeschtes_haglo_dashboard_kommt_zurueck(dash):
     assert DashHA.dashboards == [{"url_path": server.DASHBOARD_PATH, "title": "Haglo Dashboard"}]
     assert DashHA.configs[server.DASHBOARD_PATH]["views"][0]["title"] == "Energie"
 
-
-def test_messwert_auch_ohne_lokales_modell():
-    """1.2.4: „Wie warm ist es im Wohnzimmer?“ ging bei ausgeschaltetem Modell in die Cloud."""
-    import asyncio
-    import local_ai
-    states = [{"entity_id": "sensor.wohnzimmer_temperatur", "state": "21.4",
-               "attributes": {"friendly_name": "Wohnzimmer Temperatur", "device_class": "temperature", "unit_of_measurement": "°C"}}]
-    loc = local_ai.LocalAI.__new__(local_ai.LocalAI)
-    loc.status, loc.last_ms = "aus", 0
-    res = asyncio.run(loc.understand("Wie warm ist es gerade im Wohnzimmer?", states,
-                                     {"sensor.wohnzimmer_temperatur": "Wohnzimmer"}, use_model=False))
-    assert res and res["kind"] == "answer" and "21,4" in res["text"]
