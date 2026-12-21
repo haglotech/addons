@@ -2,6 +2,9 @@
 
 ## 1.2.4
 
+- Updates einspielen ohne Umweg über den Chat: „Einspielen“ zeigt alle offenen Updates mit Häkchen, dann laufen sie direkt am Hub nacheinander, Home Assistant selbst zuletzt. Ohne Obergrenze, mit Stand je Zeile, und es läuft weiter, auch wenn du die Seite schließt
+- Integrationen, die nicht starten, lädst du unter Reparaturen mit einem Tipp neu („Neu laden“ bzw. „Alle neu laden“). Erst wenn das nicht hilft, sucht Haglo Assist im Chat nach der Ursache
+- Neu im ⋯-Menü: „Nach Updates suchen“. Ist eine neue Version von Haglo Assist da, aktualisiert „Jetzt aktualisieren“ die App direkt (mit Sicherung vorher), statt nur die App-Seite in Home Assistant zu öffnen
 - Statt „Das hat nicht geklappt: Ungültige Antwort“ steht jetzt da, was los ist: Haglo Assist startet gerade neu (z. B. nach einem Update), es dauert länger, oder die Anmeldung ist abgelaufen. Kam die Anfrage wegen eines Neustarts gar nicht an, schickt Haglo Assist sie nach dem Neustart einmal selbst noch einmal
 - Der Wächter prüft jetzt wirklich jede Nacht. Hing das Neuladen einer Integration (z. B. ein Repeater, der nicht antwortet), brach die ganze Prüfung ab, die Karte blieb auf „Passt ab heute Nacht auf“ und alle 10 Minuten startete ein neuer Versuch. Jetzt scheitert nur dieser eine Punkt, und nach drei Fehlversuchen ist für die Nacht Ruhe
 - Backups: Kommen die Sicherungen nicht mehr in der Haglo Cloud an, siehst du das jetzt oben in der Übersicht mit einem Knopf zum neu Hochladen. „Zuletzt gesichert“ zählt nur noch ganze Sicherungen, nicht die kleinen Sicherungen vor einem App-Update
