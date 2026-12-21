@@ -18,6 +18,8 @@ RUN apk add --no-cache nginx \
 RUN pip install --no-cache-dir "aiohttp>=3.9,<4"
 
 COPY app /app
+# Versionsnummer für Server und ⋯-Menü (server.addon_version liest sie hier)
+COPY config.yaml /app/addon-config.yaml
 WORKDIR /app
 
 CMD ["python", "-u", "server.py"]

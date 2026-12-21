@@ -261,3 +261,10 @@ def test_remote_info_after_upgrade_clears_plan_note_and_starts(tmp_path, monkeyp
         return info, started
     info, started = asyncio.run(go())
     assert info["note"] == "" and started == [1]
+
+
+def test_frpc_harmlose_zeilen_raus_rest_bleibt():
+    import cloud
+    harmless = b"\x1b[1;31m2026-12-21 11:04:07.373 [E] [client/control.go:153] [ec59] StartWorkConn contains error: work connection pool is full, discarding\x1b[0m"
+    assert cloud.frpc_line(harmless) is None
+    assert cloud.frpc_line(b"\x1b[1;31m[E] login to server failed: x\x1b[0m") == "[E] login to server failed: x"

@@ -1835,16 +1835,19 @@ class LocalAI:
         if known:
             self.last_ms = max(1, int((time.time() - t_start) * 1000))
             return {"kind": "answer", "text": known, "ms": self.last_ms}
+        # Messwerte brauchen kein Modell und schalten nichts: auch beantworten, wenn das lokale Modell aus ist.
+        # Bis 1.2.3 standen sie hinter der Modell-Sperre – „Wie warm ist es im Wohnzimmer?“ ging dann in die Cloud.
+        if len(wish) <= MAX_LEN:
+            pa = power_answer(wish, states, areas) or value_answer(wish, states, areas) or status_answer(wish, states, areas) \
+                or any_status(wish, states, areas)
+            if pa:
+                self.last_ms = max(1, int((time.time() - t_start) * 1000))
+                print(f"[Lokal] Messwert ohne Modell {self.last_ms} ms | {wish!r} → {pa}", flush=True)
+                return {"kind": "answer", "text": pa, "ms": self.last_ms}
         if not use_model or self.status != "bereit" or len(wish) > MAX_LEN:
             why = "Modell aus" if not use_model else f"Modell {self.status}" if self.status != "bereit" else "zu lang"
             print(f"[Lokal] Schnellweg passt nicht, {why} | {wish!r}", flush=True)
             return None
-        pa = power_answer(wish, states, areas) or value_answer(wish, states, areas) or status_answer(wish, states, areas) \
-            or any_status(wish, states, areas)
-        if pa:
-            self.last_ms = max(1, int((time.time() - t_start) * 1000))
-            print(f"[Lokal] Messwert ohne Modell {self.last_ms} ms | {wish!r} → {pa}", flush=True)
-            return {"kind": "answer", "text": pa, "ms": self.last_ms}
         cp = code_plan(wish, states, areas) if planned else None
         if cp:
             cp["ms"] = self.last_ms = max(1, int((time.time() - t_start) * 1000))

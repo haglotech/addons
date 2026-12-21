@@ -2114,7 +2114,9 @@ function niceDay(d) {
 // Zustand aller Module → Status oben, „Braucht dich“, Zeilen, Details
 function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
-  const rows = b.backups || [], last = rows[0], lastCloud = rows.find((x) => x.cloud);
+  // „Zuletzt gesichert“ zählt nur ganze Sicherungen – die kleinen „Vor Update“-Sicherungen einer App (10 KB) zeigten
+  // sonst „Heute“, obwohl die letzte vollständige Sicherung Tage alt sein konnte
+  const rows = b.backups || [], last = rows.find((x) => backupLabel(x).kind !== "Vor Update") || rows[0], lastCloud = rows.find((x) => x.cloud);
   const nIss = (d.repairs || {}).open, probs = d.problems;
   const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
   const todos = [], pills = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
@@ -2137,6 +2139,10 @@ function ovModel(d) {
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
   if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
+  else if (bp.allowed && b.agent && cloudOn && lastCloud && last && !last.cloud && !(bg && bg.busy)
+           && new Date(last.date) - new Date(lastCloud.date) > 20 * 36e5)
+    // Hochladen schlägt seit Tagen fehl (z. B. Verbindung abgebrochen): bisher stand nur „In der Cloud: Freitag“ da, ohne Warnung
+    todos.push({ warn: true, title: "Sicherungen kommen nicht in der Cloud an", text: `Zuletzt in der Haglo Cloud: ${niceDay(lastCloud.date)}. Die neueren liegen nur auf dem Hub. Einmal neu hochladen?`, act: "backup-now", btn: "Jetzt sichern" });
   else if (bp.allowed && b.agent && cloudOn && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede automatische Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
   else if (bp.allowed && b.agent && !cloudOn && !localStorage.getItem("haglo.tipcloud")) todos.push({ tip: true, title: "Empfehlung: Sicherungen auch in die Haglo Cloud", text: "Verschlüsselt außer Haus, falls dem Hub etwas passiert. Lässt sich jederzeit wieder ausschalten.", act: "cloud-on", btn: "Einschalten", done: "tipcloud" });
   pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
@@ -2162,6 +2168,7 @@ function ovModel(d) {
   if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
   else if (wa.running) ws = "Prüft gerade …";
   else if (!wa.enabled) { ws = "Aus"; wd = "o"; }
+  else if (!wl && wa.error) { ws = "Letzte Prüfung hat nicht geklappt · nächster Versuch heute Nacht"; wd = "w"; }
   else if (!wl) { ws = "Passt ab heute Nacht auf"; wd = "o"; }
   else if ((wl.new || []).length) { ws = `${wl.new.length} neu entdeckt · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
   else ws = `Passt auf · zuletzt ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
@@ -2313,6 +2320,7 @@ function modDetail(id, d) {
       '<button class="primary" data-act="plans">In Assist PRO freischalten</button>');
     let wb = "";
     if (w.running) wb += '<div class="bprog"><span class="spin"></span>Prüft gerade dein System …</div>';
+    else if (!l && w.error && w.enabled) wb += `<div class="st">Die letzte Prüfung hat nicht geklappt (${esc(niceDay(new Date(w.error.ts * 1000).toISOString()))}). Ich versuche es heute Nacht wieder, oder du startest sie jetzt.</div>`;
     else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
     else {
       const n = l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
@@ -2343,7 +2351,7 @@ function modDetail(id, d) {
     else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
       const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
           : `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Repariere: ${e.label}`)}">Beheben</button>`}</div>`).join("")
-        : `<div class="st">${esc(f.kind === "repairs" ? `Siehe Einstellungen → Reparaturen` : f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
+        : `<div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
       return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
     // konkreter Auftrag statt allgemeiner Prüfung: genau die Punkte aus der Liste
     const fixable = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale).map((e) => `Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht`)

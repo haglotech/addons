@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.2.4
+
+- Der Wächter prüft jetzt wirklich jede Nacht. Hing das Neuladen einer Integration (z. B. ein Repeater, der nicht antwortet), brach die ganze Prüfung ab, die Karte blieb auf „Passt ab heute Nacht auf“ und alle 10 Minuten startete ein neuer Versuch. Jetzt scheitert nur dieser eine Punkt, und nach drei Fehlversuchen ist für die Nacht Ruhe
+- Backups: Kommen die Sicherungen nicht mehr in der Haglo Cloud an, siehst du das jetzt oben in der Übersicht mit einem Knopf zum neu Hochladen. „Zuletzt gesichert“ zählt nur noch ganze Sicherungen, nicht die kleinen Sicherungen vor einem App-Update
+- „Jetzt sichern“ nutzt die Einstellungen der automatischen Sicherung. Damit gilt auch dieselbe Aufbewahrung, und Sicherungen von Hand sammeln sich nicht mehr, bis der Speicher voll ist
+- Fragen wie „Wie warm ist es im Wohnzimmer?“ beantwortet Haglo Assist wieder direkt auf deinem Gerät, auch ohne lokales Modell. Das geht schneller und kostet kein Kontingent
+- Reparaturen: Meldungen von Home Assistant stehen in Klartext da (z. B. „Wenig freier Speicherplatz auf dem Hub“). Dienste wie die Unwetterwarnungen und Handys zählen nicht mehr als „nicht erreichbare Geräte“, und nichts wird doppelt gezählt
+- Ruhigeres Protokoll: kein „[Backup] bereit“ mehr alle 30 Minuten, Fehler mit Grund, und die harmlosen roten Zeilen „work connection pool is full“ vom Fernzugriff sind weg
+- Der Haglo-Server sieht jetzt die richtige Version der App (bis 1.2.3 meldete jede App „1.2.0“)
+
 ## 1.2.3
 
 - Behoben: Der Fernzugriff ging immer nur bei einem Hub gleichzeitig. Alle anderen sahen „The page you requested was not found“. Jeder Hub hat jetzt einen eigenen Tunnel

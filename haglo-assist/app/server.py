@@ -50,7 +50,22 @@ SKIP_DOMAINS = {
     "zone", "persistent_notification", "assist_satellite", "ai_task",
 }
 
-ADDON_VERSION = "1.2.0"
+def addon_version() -> str:
+    """Version aus der config.yaml des Add-ons (Dockerfile legt sie als addon-config.yaml neben die App).
+    Bis 1.2.3 stand hier fest "1.2.0" – der Haglo-Server sah dadurch bei allen Hubs 1.2.0 und niemand wusste,
+    wer den Tunnel-Fix aus 1.2.3 schon hat."""
+    here = Path(__file__).resolve().parent
+    for p in (here / "addon-config.yaml", here.parent / "config.yaml"):
+        try:
+            m = re.search(r'^version:\s*["\']?([0-9][\w.\-]*)', p.read_text(), re.M)
+        except OSError:
+            continue
+        if m:
+            return m.group(1)
+    return "0.0.0"
+
+
+ADDON_VERSION = addon_version()
 MAX_VERSIONS = 30                      # so viele Dashboard-Versionen bleiben lokal gespeichert
 BAR_ENTITY = "input_text.haglo_assist"           # Eingabeleiste im Dashboard
 BAR_STATUS = "input_text.haglo_assist_status"    # Rückmeldung darunter
@@ -4906,6 +4921,14 @@ async def backup_now(request):
     Verschlüsselt mit dem Schlüssel aus den Backup-Einstellungen von Home Assistant."""
     try:
         async with HAClient(request.app["session"]) as ha:
+            try:
+                # Wie „Jetzt sichern“ in Home Assistant mit den automatischen Einstellungen: dieselben Speicherorte,
+                # derselbe Schlüssel – und vor allem dieselbe Aufbewahrung („3 behalten“). Die früheren Sicherungen
+                # „Haglo TT.MM.JJJJ“ galten als von Hand und wurden nie aufgeräumt (Platte lief voll).
+                r = await ha.call("backup/generate_with_automatic_settings")
+                return web.json_response({"ok": True, "job": (r or {}).get("backup_job_id"), "automatic": True})
+            except HAError as e:
+                print(f"[Backup] automatische Einstellungen nicht nutzbar ({e}) – sichere von Hand", flush=True)
             agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
             cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
             # in die Haglo Cloud nur, wenn der Kunde die Cloud-Sicherung eingeschaltet hat
@@ -4967,7 +4990,8 @@ async def machine(session) -> str | None:
 def waechter_info(plan: str | None) -> dict:
     st = waechter.load_state()
     return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
-            "running": bool(st.get("running")), "last": st.get("last"), "push": st.get("push") is not False,
+            "running": bool(st.get("running")), "last": st.get("last"), "error": st.get("error"),
+            "push": st.get("push") is not False,
             "safe_updates": st.get("safe_updates") is not False, "push_extra": bool(st.get("push_extra")), "pushed": st.get("pushed", [])[:5],
             "updates": st.get("updates", [])[:5]}
 
@@ -4979,7 +5003,7 @@ async def waechter_run(app) -> dict:
     waechter.save_state(st)
     try:
         async with HAClient(session) as ha:
-            return await waechter.run(ha.call, lambda m, path: core(session, m, path), machine=await machine(session))
+            return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session))
     finally:
         st = waechter.load_state()
         st.pop("running", None)
@@ -5002,8 +5026,14 @@ async def waechter_loop(app):
             from datetime import datetime
             if waechter.due(waechter.load_state(), datetime.now(tz).replace(tzinfo=None)) \
                     and waechter.allowed(await plan_key(app["session"])):
-                r = await waechter_run(app)
-                print(f"[Wächter] {len(r['findings'])} Hinweise, neu geladen: {r['fixed']}, ohne Erfolg: {r['failed']}", flush=True)
+                try:
+                    r = await waechter_run(app)
+                    print(f"[Wächter] {len(r['findings'])} Hinweise, neu geladen: {r['fixed']}, ohne Erfolg: {r['failed']}", flush=True)
+                except Exception as e:
+                    waechter.save_state(waechter.note_error(waechter.load_state(), e, datetime.now(tz).replace(tzinfo=None)))
+                    import traceback
+                    where = traceback.extract_tb(e.__traceback__)[-1]
+                    print(f"[Wächter] Prüfung fehlgeschlagen: {type(e).__name__}: {e} ({Path(where.filename).name}:{where.lineno})", flush=True)
             if waechter.load_state().get("enabled") is not False and waechter.allowed(await plan_key(app["session"])):
                 async with HAClient(app["session"]) as ha:
                     sent = await waechter.check_alerts(ha.call)
