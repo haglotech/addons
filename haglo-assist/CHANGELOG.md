@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.2.3
+
+- Behoben: Der Fernzugriff ging immer nur bei einem Hub gleichzeitig. Alle anderen sahen „The page you requested was not found“. Jeder Hub hat jetzt einen eigenen Tunnel
+
 ## 1.2.2
 
 - „Brauche ich Nabu Casa?“ beantwortet Haglo Assist jetzt selbst: was es davon schon mitbringt (Fernzugriff, Cloud-Backup, Sprachsteuerung)
