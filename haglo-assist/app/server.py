@@ -31,6 +31,7 @@ import fachwissen as fw
 import backend_vertrag as vertrag
 import cloud
 import local_ai
+import training
 import voice
 import waechter
 
@@ -3982,6 +3983,9 @@ async def consent(request):
     except BackendError as e:
         return backend_failure(e)
     await welcome_done(request.app["session"])
+    if body.get("training") is True:
+        # eigenes Kästchen im Zustimmungsfenster, nie vorausgewählt – nur wenn ausdrücklich angehakt
+        write_prefs(training.set_mode(load_prefs(), "always"))
     return web.json_response({"ok": True, "trial": trial_info(st)})
 
 
@@ -4231,15 +4235,165 @@ async def icon_app(request):
 
 
 @routes.get("/api/history")
-async def history(_):
+async def history(request):
     """Der Gesprächsverlauf (lokal gespeichert), älteste zuerst."""
     reg = load_automations()
     items = [{**{k: v for k, v in h.items() if k != "undo"}, "id": h.get("id") or str(h.get("ts")),
               "can_undo": can_undo(h, reg)} for h in load_history()]
     talk = talk_items()
+    try:
+        await training_auto(request.app["session"])
+    except Exception as e:
+        print(f"[Freigabe] automatisch ablegen fehlgeschlagen: {e}", flush=True)
     # talk_since: ab wann das laufende Gespräch geht – die Oberfläche zeigt es beim Öffnen wieder an
     return web.json_response({"ok": True, "history": items, "talk_since": talk[0].get("ts") if talk else None,
-                              "talk_active": talk_active(load_prefs(), load_history()) if talk else None})
+                              "talk_active": talk_active(load_prefs(), load_history()) if talk else None,
+                              "training": training_info()})
+
+
+# ---------------------------------------------------------------- Gespräche freigeben (Assist verbessern)
+# Eigene Einwilligung, getrennt von den Bedingungen und nie vorausgewählt (siehe training.py).
+# Diese Fassung legt freigegebene Gespräche nur auf dem Hub ab (/data/training) – übertragen wird noch nichts,
+# bis der Haglo-Server sie annimmt.
+async def training_private(session) -> tuple[list, list]:
+    """Namen von Personen und Orte, die vor dem Ablegen entfernt werden."""
+    names, places = [], []
+    try:
+        for st in await all_states(session):
+            if st["entity_id"].startswith("person."):
+                names += [st.get("attributes", {}).get("friendly_name"), st["entity_id"].split(".", 1)[1]]
+    except Exception as e:
+        print(f"[Freigabe] Personen nicht lesbar: {e}", flush=True)
+    try:
+        _, cfg = await core(session, "GET", "/config")
+        if isinstance(cfg, dict):
+            places += [cfg.get("location_name")]
+            for k in ("external_url", "internal_url"):
+                host = re.sub(r"^https?://|[:/].*$", "", str(cfg.get(k) or ""))
+                if host and not re.fullmatch(r"[\d.]+|homeassistant(\.local)?", host):
+                    places.append(host)
+    except Exception as e:
+        print(f"[Freigabe] Ort nicht lesbar: {e}", flush=True)
+    return [n for n in names if n], [p for p in places if p and str(p).lower() not in ("home", "zuhause")]
+
+
+def history_entry(hid: str) -> dict | None:
+    return next((h for h in load_history() if (h.get("id") or str(h.get("ts"))) == hid), None)
+
+
+async def training_share(session, entry: dict, rating: str | None = None) -> dict:
+    names, places = await training_private(session)
+    prefs = load_prefs()
+    rec = training.record(entry, training.contributor(prefs), rating or entry.get("rating"), addon_version(), names, places)
+    write_prefs(prefs)
+    training.add(rec)
+    return rec
+
+
+async def training_auto(session) -> None:
+    """„Immer erlauben“: neue Gespräche seit der Einwilligung ablegen (einmal je Gespräch)."""
+    t = training.state(load_prefs())
+    if t.get("mode") != "always":
+        return
+    done, since = training.shared_ids(), int(t.get("since") or 0)
+    for h in load_history():
+        hid = h.get("id") or str(h.get("ts"))
+        if h.get("ts", 0) >= since and hid not in done and h.get("kind") and (h.get("wish") or h.get("text")):
+            await training_share(session, h)
+
+
+def training_info() -> dict:
+    prefs = load_prefs()
+    t = training.state(prefs)
+    return {"mode": t.get("mode"), "ask": training.should_ask(prefs), "count": len(training.items()),
+            "shared": sorted(training.shared_ids())}
+
+
+@routes.get("/api/training")
+async def training_get(_):
+    training.prune()
+    return web.json_response({"ok": True, **training_info()})
+
+
+@routes.get("/api/training/items")
+async def training_items(_):
+    return web.json_response({"ok": True, "items": [training.public(i) for i in reversed(training.items())]})
+
+
+@routes.post("/api/training/rate")
+async def training_rate(request):
+    """Daumen hoch/runter unter einer Antwort. Die Bewertung bleibt am Verlaufseintrag (lokal).
+    Abgelegt wird nur bei Einwilligung; sonst sagt die Antwort, ob die Oberfläche fragen soll."""
+    body = await request.json()
+    hid, rating = str(body.get("id") or ""), body.get("rating")
+    if rating not in ("up", "down", None):
+        return web.json_response({"ok": False, "error": "Ungültige Bewertung."}, status=400)
+    items = load_history()
+    entry = next((h for h in items if (h.get("id") or str(h.get("ts"))) == hid), None)
+    if not entry:
+        return web.json_response({"ok": False, "error": "Diese Antwort gibt es nicht mehr."}, status=404)
+    entry["rating"] = rating
+    save_history(items)
+    mode = training.mode(load_prefs())
+    shared = False
+    if mode == "always" or (hid in training.shared_ids()):
+        await training_share(request.app["session"], entry, rating)
+        shared = True
+    # Bei einer Bewertung fragen wir immer (der Nutzer hat gerade selbst etwas gesagt) – außer er hat Nein auf Dauer gesagt
+    return web.json_response({"ok": True, "shared": shared, "ask": bool(rating) and not shared and mode != "off"})
+
+
+@routes.post("/api/training/seen")
+async def training_seen(_):
+    """Die Frage wurde gezeigt – heute nicht noch einmal von selbst fragen."""
+    write_prefs(training.note_asked(load_prefs()))
+    return web.json_response({"ok": True})
+
+
+@routes.post("/api/training/share")
+async def training_share_route(request):
+    """Antwort auf die Frage: {id, allow, always}. Nein hat keine Folgen außer, dass seltener gefragt wird."""
+    body = await request.json()
+    hid, allow, always = str(body.get("id") or ""), bool(body.get("allow")), bool(body.get("always"))
+    prefs = load_prefs()
+    if not allow:
+        write_prefs(training.note_asked(prefs, declined=True))
+        return web.json_response({"ok": True, **training_info()})
+    if always:
+        prefs = training.set_mode(prefs, "always")
+    write_prefs(training.note_asked(prefs))
+    entry = history_entry(hid)
+    if entry:
+        await training_share(request.app["session"], entry)
+    return web.json_response({"ok": True, **training_info()})
+
+
+@routes.post("/api/training/mode")
+async def training_mode(request):
+    """Einstellung: "always" (immer erlauben) oder null (fragen). Aus = /api/training/revoke."""
+    m = (await request.json()).get("mode")
+    if m not in ("always", None):
+        return web.json_response({"ok": False, "error": "Ungültig."}, status=400)
+    write_prefs(training.set_mode(load_prefs(), m))
+    return web.json_response({"ok": True, **training_info()})
+
+
+@routes.post("/api/training/revoke")
+async def training_revoke(_):
+    """Widerruf: nie mehr fragen, nichts mehr ablegen, alles Abgelegte löschen, neue zufällige Kennung."""
+    n = training.delete_all()
+    prefs = training.set_mode(load_prefs(), "off")
+    prefs["training"].pop("cid", None)
+    prefs["training"].pop("since", None)
+    write_prefs(prefs)
+    print(f"[Freigabe] widerrufen, {n} Gespräche gelöscht", flush=True)
+    return web.json_response({"ok": True, "deleted": n, **training_info()})
+
+
+@routes.post("/api/training/delete")
+async def training_delete(request):
+    sid = str((await request.json()).get("sid") or "")
+    return web.json_response({"ok": training.delete_one(sid), **training_info()})
 
 
 @routes.post("/api/history/undo")

@@ -140,6 +140,33 @@
   .mdx .mm svg { max-width: 100%; height: auto; }
   .mdx > :last-child { margin-bottom: 0; }
   .when2 { font-size: 11px; color: var(--muted); margin: 4px 0 0 10px; white-space: nowrap; }
+  /* Bewertung unter einer Antwort + Frage, ob das Gespräch Assist verbessern darf */
+  .fbrow { display: flex; align-items: center; gap: 2px; margin: 2px 0 0 4px; }
+  .fbrow .when2 { margin: 0 6px 0 6px; }
+  .thumb { width: 28px; height: 28px; border: 0; background: transparent; color: var(--muted); border-radius: 8px; cursor: pointer;
+           display: grid; place-items: center; opacity: .55; transition: opacity .15s, color .15s, background .15s; }
+  .msg.bot:hover .thumb, .thumb:focus-visible, .thumb.on { opacity: 1; }
+  .thumb:hover { color: var(--text); background: var(--surface); }
+  .thumb.on { color: var(--brand); }
+  .thumb.on svg { fill: currentColor; fill-opacity: .18; }
+  .fbask { margin-top: 6px; max-width: 92%; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); font-size: 13.5px; color: var(--text); }
+  .fbask p { margin: 0 0 8px; }
+  .fbask .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+  .fbask button { font: inherit; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 5px 14px; cursor: pointer; }
+  .fbask .yes { background: var(--brand); color: var(--brand-ink); border: 0; }
+  .fbask .no { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .fbask label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .fbask input { accent-color: var(--brand); margin: 0; }
+  .fbask a { color: var(--muted); font-size: 12.5px; cursor: pointer; text-decoration: underline; margin-left: auto; }
+  .fbdone { margin: 4px 0 0 10px; font-size: 12px; color: var(--muted); }
+  .sheet label.opt { margin: -6px 0 18px; color: var(--muted); }
+  .trlist { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; }
+  .tri { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; }
+  .tri .q { font-weight: 600; color: var(--text); }
+  .tri .a { color: var(--muted); margin-top: 4px; white-space: pre-wrap; max-height: 7.5em; overflow: hidden; }
+  .tri .m { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .tri .m button, .trrevoke { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
+  .trrevoke { font-size: 14px; color: var(--err); margin-top: 6px; }
   .typing { display: flex; align-items: center; gap: 5px; color: var(--muted); }
   .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); animation: blink 1.2s infinite ease-in-out; }
   .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; margin-right: 6px; }
@@ -669,6 +696,7 @@
           </select>
           <button type="button" id="devReset">Limits zurücksetzen</button></div>
         <button type="button" class="tool mi" id="whatsNewLink" title="Was ist neu" aria-label="Was ist neu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z"/></svg>Was ist neu</button>
+        <button type="button" class="tool mi" id="trainLink" title="Assist verbessern" aria-label="Assist verbessern"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.4 21H7V10l4.6-7.3A1.6 1.6 0 0 1 14.6 4z"/></svg>Assist verbessern</button>
         <button type="button" class="tool mi" id="versionsLink" title="Versionen" aria-label="Versionen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Versionen</button>
         <div class="mmeta" id="ovMeta"></div>
       </div></div></div>
@@ -739,9 +767,13 @@
       </ul>
       <label><input type="checkbox" id="agree">
         <span>Ich akzeptiere die <a id="termsLink" target="_blank" rel="noopener">Nutzungsbedingungen</a> und habe die <a id="privacyLink" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen.</span></label>
+      <label class="opt" id="trainOpt"><input type="checkbox" id="trainAgree">
+        <span>Freiwillig: Hilf mit, Haglo Assist schlauer zu machen. Deine Gespräche werden dafür genutzt, Namen und Adressen werden vorher entfernt. Jederzeit widerrufbar.</span></label>
       <button class="primary" id="accept" disabled>Zustimmen &amp; loslegen</button>
     </div>
   </div>
+
+  <div class="sheet-bg hidden" id="trainSheet" role="dialog" aria-modal="true" aria-labelledby="trainTitle"><div class="sheet wide"><button class="close" id="trainClose" aria-label="Schließen">×</button><div id="trainBody"></div></div></div>
 
   <div class="sheet-bg hidden" id="autos">
     <div class="sheet wide">
@@ -868,6 +900,7 @@ let welcomed = false;   // Begrüßung für Käufer eines Haglo-Geräts
 let local = { marker: false, maybe: false };
 let wasExpired = false, resetTimer = null;
 let ownerHidden = true;  // Kauf-Hinweis: bleibt verborgen, bis der Status sagt, dass er nicht weggeklickt wurde
+let train = { mode: null, ask: false, count: 0 }, trainShared = new Set();   // Assist verbessern (Freigabe)
 let dialog = [], asking = null;  // Rückfragen der KI: bisherige Antworten und die offene Frage
 
 // Antwortet Home Assistant statt der App (Fehlerseite 502/503, z. B. weil Haglo Assist gerade neu startet oder ein
@@ -1226,15 +1259,113 @@ function historyMsg(h) {
   const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">Lokal</div>`
     : h.route ? `<div class="lok cloud">☁ Cloud${upsell(h)}</div>` : "";
   return (h.wish ? `<div class="msg user"><div class="bub">${esc(shownWish(h.wish))}</div></div>` : "")
-    + `<div class="msg bot${h.undone ? " was" : ""}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
-       <span class="when2">${stamp(h.ts)}</span></div>`;
+    + `<div class="msg bot${h.undone ? " was" : ""}" data-hid="${esc(h.id)}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
+       <div class="fbrow"><span class="when2">${stamp(h.ts)}</span>${thumbs(h)}</div>${trainShared.has(h.id) ? `<div class="fbdone">Hilft, Assist zu verbessern</div>` : ""}</div>`;
 }
+
+// ---------------------------------------------------------------- Assist verbessern (Gespräche freigeben)
+// Eigene, freiwillige Einwilligung – nie vorausgewählt, Nein hat keine Folgen. Gefragt wird im passenden Moment:
+// nach einer Antwort, die geklappt hat (höchstens einmal am Tag), und bei jedem Daumen hoch/runter.
+const THUMB = (down) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${down ? ' style="transform:rotate(180deg)"' : ""}><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.4 21H7V10l4.6-7.3A1.6 1.6 0 0 1 14.6 4z"/></svg>`;
+function thumbs(h) {
+  if (!h.kind || h.undone) return "";
+  return `<button class="thumb${h.rating === "up" ? " on" : ""}" data-rate="up" title="Hilfreich" aria-label="Hilfreich" aria-pressed="${h.rating === "up"}">${THUMB(false)}</button>`
+    + `<button class="thumb${h.rating === "down" ? " on" : ""}" data-rate="down" title="Nicht hilfreich" aria-label="Nicht hilfreich" aria-pressed="${h.rating === "down"}">${THUMB(true)}</button>`;
+}
+function setTrain(t) { if (!t) return; train = t; trainShared = new Set(t.shared || []); }
+// Hat die letzte Antwort geklappt? Dann (höchstens einmal am Tag) unter ihr fragen.
+function helpful(h) { return h && h.kind && !h.undone && !(h.steps || []).some((s) => s.failed) && h.rating !== "down"; }
+function askShare(msg, rating) {
+  if (!msg || msg.querySelector(".fbask") || train.mode === "off") return;
+  const q = rating === "down" ? "Danke. Darf ich diese Unterhaltung nutzen, damit wir genau das verbessern?"
+    : rating === "up" ? "Danke! Darf ich diese Unterhaltung nutzen, damit Assist besser wird?"
+    : "Hat geklappt? Darf ich diese Unterhaltung nutzen, damit Assist besser wird?";
+  const el = document.createElement("div");
+  el.className = "fbask";
+  el.innerHTML = `<p>${q}</p><div class="row"><button class="yes" data-share="1">Ja</button><button class="no" data-share="0">Nein</button>
+    <label><input type="checkbox" data-always> Immer erlauben</label><a data-train-info role="button" tabindex="0">Was wird gespeichert?</a></div>`;
+  msg.append(el); scrollDown();
+}
+$("result").addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-rate]"), s = e.target.closest("[data-share]");
+  if (e.target.closest("[data-train-info]")) { openTrain(); return; }
+  const msg = (t || s) && (t || s).closest(".msg.bot");
+  if (!msg) return;
+  const id = msg.dataset.hid;
+  if (t) {
+    const was = t.classList.contains("on"), rating = was ? null : t.dataset.rate;
+    msg.querySelectorAll(".thumb").forEach((b) => { const on = b.dataset.rate === rating; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    try {
+      const r = await api("api/training/rate", { id, rating });
+      if (r.shared) { trainShared.add(id); if (!msg.querySelector(".fbdone")) msg.insertAdjacentHTML("beforeend", `<div class="fbdone">Danke – hilft, Assist zu verbessern</div>`); }
+      else if (r.ask) askShare(msg, rating);
+    } catch (err) {}
+    return;
+  }
+  const allow = s.dataset.share === "1", box = msg.querySelector("[data-always]"), always = allow && box && box.checked;
+  const ask = msg.querySelector(".fbask");
+  try {
+    const r = await api("api/training/share", { id, allow, always });
+    setTrain(r);
+    ask.outerHTML = allow ? `<div class="fbdone">Danke – hilft, Assist zu verbessern${always ? ". Ab jetzt immer erlaubt, änderbar unter ⋯ › Assist verbessern" : ""}</div>`
+      : `<div class="fbdone">Alles klar, wird nicht genutzt.</div>`;
+  } catch (err) { alert(err.message); }
+});
+// Nach dem Aufbau des Fadens: unter der neuesten Antwort fragen, wenn sie geklappt hat und heute noch nicht gefragt wurde
+function maybeAsk(fresh) {
+  if (!train.ask || train.mode) return;
+  const last = fresh[fresh.length - 1];
+  if (!helpful(last) || trainShared.has(last.id) || last.ts < Date.now() / 1000 - 600) return;
+  const msg = $("result").querySelector(`.msg.bot[data-hid="${CSS.escape(last.id)}"]`);
+  if (!msg) return;
+  askShare(msg); train.ask = false;
+  api("api/training/seen", {}).catch(() => {});
+}
+async function openTrain() {
+  $("trainSheet").classList.remove("hidden");
+  $("trainBody").innerHTML = `<h3 id="trainTitle">Assist verbessern</h3><p class="now">Lade …</p>`;
+  let t, list;
+  try { t = await api("api/training"); list = (await api("api/training/items")).items; setTrain(t); }
+  catch (e) { $("trainBody").innerHTML = `<h3 id="trainTitle">Assist verbessern</h3><p class="err">${esc(e.message)}</p>`; return; }
+  const st = t.mode === "always" ? "Du erlaubst, dass deine Gespräche genutzt werden." : t.mode === "off" ? "Du hast widerrufen. Es wird nichts genutzt und nicht mehr gefragt."
+    : list.length ? "Du entscheidest bei jedem Gespräch selbst." : "Deine Gespräche werden nicht genutzt.";
+  const RAT = { up: "Hilfreich", down: "Nicht hilfreich" };
+  $("trainBody").innerHTML = `<h3 id="trainTitle">Assist verbessern</h3>
+    <p class="now">${st}</p>
+    <ul>
+      <li>Freiwillig. Ohne Freigabe funktioniert Haglo Assist genauso.</li>
+      <li>Genutzt werden nur deine Frage, die Antwort und deine Bewertung, um Haglo Assist und das eigene Modell zu verbessern.</li>
+      <li>Vorher werden Namen von Personen, Adressen, E-Mail, Telefonnummern, IP-Adressen und Zugangsdaten entfernt. Keine Gerätekennung, nur eine zufällige Nummer.</li>
+      <li>Nach 12 Monaten wird automatisch gelöscht. Du kannst jederzeit widerrufen.</li>
+      <li>Im Moment bleibt alles auf deinem Gerät, übertragen wird noch nichts.</li>
+    </ul>
+    <label><input type="checkbox" id="trainAlways"${t.mode === "always" ? " checked" : ""}><span>Immer erlauben, ohne jedes Mal zu fragen</span></label>
+    <h3 style="font-size:16px">Freigegeben (${list.length})</h3>
+    ${list.length ? `<div class="trlist">${list.map((i) => `<div class="tri"><div class="q">${esc(i.frage)}</div><div class="a">${esc(i.antwort)}</div>
+        <div class="m"><span>${esc(i.tag)}${i.bewertung ? " · " + RAT[i.bewertung] : ""}</span><button data-trdel="${esc(i.sid)}">Löschen</button></div></div>`).join("")}</div>`
+      : `<p class="now">Noch nichts freigegeben.</p>`}
+    ${t.mode !== "off" || list.length ? `<button class="trrevoke" id="trainRevoke">Widerrufen und alles löschen</button>` : ""}`;
+  $("trainAlways").onchange = async (e) => {
+    try { setTrain(await api("api/training/mode", { mode: e.target.checked ? "always" : null })); openTrain(); } catch (err) { alert(err.message); }
+  };
+  const rv = $("trainRevoke");
+  if (rv) rv.onclick = async () => {
+    if (!confirm("Widerrufen? Alle freigegebenen Gespräche werden gelöscht und Haglo Assist fragt nicht mehr.")) return;
+    try { setTrain(await api("api/training/revoke", {})); await loadHistory(); openTrain(); } catch (err) { alert(err.message); }
+  };
+  $("trainBody").querySelectorAll("[data-trdel]").forEach((b) => b.onclick = async () => {
+    try { setTrain(await api("api/training/delete", { sid: b.dataset.trdel })); await loadHistory(); openTrain(); } catch (err) { alert(err.message); }
+  });
+}
+$("trainLink").addEventListener("click", openTrain);
+$("trainClose").addEventListener("click", () => $("trainSheet").classList.add("hidden"));
+$("trainSheet").addEventListener("click", (e) => { if (e.target === $("trainSheet")) $("trainSheet").classList.add("hidden"); });
 
 // Baut den Faden aus dem Verlauf neu auf. Was gerade offen ist (cur), bleibt am Ende stehen.
 async function loadHistory(open) {
   let items = [], active = 0;
   try {
-    const r = await api("api/history"); items = r.history; active = r.talk_active || 0;
+    const r = await api("api/history"); items = r.history; active = r.talk_active || 0; setTrain(r.training);
     // Läuft noch ein Gespräch (letzte Nachricht jünger als 5 Minuten), steht es beim Öffnen wieder da
     if (!started && r.talk_since) { started = true; sessionStart = r.talk_since; }
   } catch (e) { return; }
@@ -1247,6 +1378,7 @@ async function loadHistory(open) {
       <p class="clearrow"><a data-clear role="button" tabindex="0">Verlauf leeren</a></p></details>` : "") + threadHtml(fresh, active)
     + (!items.length && !live ? `<p class="clearrow">Noch kein Verlauf. Hier steht, was Haglo Assist für dich gemacht hat.</p>` : "");
   if (live) $("result").append(live);
+  else maybeAsk(fresh);
   hasThread(); scrollDown(); renderDiagrams($("result"));
 }
 
@@ -1347,7 +1479,7 @@ $("agree").addEventListener("change", (e) => { $("accept").disabled = !e.target.
 $("accept").addEventListener("click", async () => {
   $("accept").disabled = true;
   try {
-    await api("api/consent", { version: (trial && trial.terms_version) || "2026-10-14" });
+    await api("api/consent", { version: (trial && trial.terms_version) || "2026-10-14", training: $("trainAgree").checked });
     $("consent").classList.add("hidden");
     if (termsBlocked) { termsBlocked = false; setInputs(true); }
     if (welcomed && !pending) dismiss();
