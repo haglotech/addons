@@ -248,3 +248,16 @@ def test_meldungen_in_klartext():
     rep = [f for f in res["findings"] if f["kind"] == "repairs"][0]
     assert rep["items"] == ["Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
                             "Wenig freier Speicherplatz auf dem Hub"]
+
+
+def test_alte_meldungs_kennungen_gelten_nicht_als_neu(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    waechter.save_state({"known": ["repairs:issue_system_free_space"]})
+    issues = [{"domain": "hassio", "issue_id": "x", "translation_key": "issue_system_free_space"}]
+
+    async def ha(typ, **kw):
+        return {"issues": issues} if typ == "repairs/list_issues" else []
+
+    out = asyncio.run(waechter.run(ha, None, fix=False))
+    assert out["new"] == []
