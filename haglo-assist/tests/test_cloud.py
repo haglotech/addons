@@ -20,6 +20,13 @@ def test_frpc_config_points_to_local_proxy_not_ingress():
     assert cloud.LOCAL_PORT != 8099            # 8099 ist die Oberfläche von Haglo Assist
 
 
+def test_proxy_name_is_unique_per_hub():
+    """frps kennt Tunnelnamen nur einmal: Zwei Hubs mit demselben Namen sperren sich gegenseitig aus."""
+    a = tomllib.loads(cloud.frpc_config(RELAY, "a" * 32, "x", "ab3cd4ef5g"))["proxies"][0]["name"]
+    b = tomllib.loads(cloud.frpc_config(RELAY, "b" * 32, "y", "zz9yy8xx7w"))["proxies"][0]["name"]
+    assert a != b and a != "homeassistant"
+
+
 def test_nginx_strips_forward_headers():
     conf = cloud.nginx_config(cloud.local_target({"port": 80}), tmp=Path("/tmp/x"))
     assert "proxy_pass http://homeassistant:80;" in conf and "listen 127.0.0.1:8098;" in conf
