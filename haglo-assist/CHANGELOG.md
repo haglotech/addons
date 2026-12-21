@@ -6,6 +6,10 @@
 - Verlauf in der Energiefluss-Karte mit Skala und Werten: Antippen zeigt Uhrzeit und Wert, der Speicher zeigt seinen Ladestand, Netz und Speicher nennen Bezug/Einspeisung bzw. Laden/Entladen. Linie und Tageswerte reichen immer bis jetzt, auch wenn der gespeicherte Verlauf hinterherhinkt
 - Energiefluss-Karte genauer: Speist der Speicher ins Netz ein, ist das jetzt zu sehen. Liefern Sonne und Speicher gemeinsam, nennt der Satz beide. Ein nachlaufender Haus-Sensor zeigt keinen Netzbezug mehr, während eingespeist wird. Die Flussanimation springt bei neuen Messwerten nicht mehr
 
+## 1.2.3
+
+- Behoben: Der Fernzugriff ging immer nur bei einem Hub gleichzeitig. Alle anderen sahen „The page you requested was not found“. Jeder Hub hat jetzt einen eigenen Tunnel
+
 ## 1.2.2
 
 - „Brauche ich Nabu Casa?“ beantwortet Haglo Assist jetzt selbst: was es davon schon mitbringt (Fernzugriff, Cloud-Backup, Sprachsteuerung)

@@ -52,7 +52,9 @@ def frpc_config(relay: dict, hub_id: str, token: str, subdomain: str, local_port
         'log.level = "error"',
         "",
         "[[proxies]]",
-        'name = "homeassistant"',
+        # Der Name muss am Relay über alle Hubs eindeutig sein: Bis 1.2.2 hießen alle "homeassistant",
+        # dann bekam nur der erste verbundene Hub den Tunnel, alle anderen "proxy already exists".
+        f"name = {toml_str('ha-' + subdomain)}",
         'type = "http"',
         f"subdomain = {toml_str(subdomain)}",
         'localIP = "127.0.0.1"',
