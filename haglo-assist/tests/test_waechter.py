@@ -246,7 +246,7 @@ def test_meldungen_in_klartext():
               {"domain": "hassio", "issue_id": "x", "translation_key": "issue_system_free_space"}]
     res = waechter.analyse([], [], [], [], issues)
     rep = [f for f in res["findings"] if f["kind"] == "repairs"][0]
-    assert rep["items"] == ["Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
+    assert rep["items"] == ["Automatische Sicherung kam nicht an allen Speicherorten an",
                             "Wenig freier Speicherplatz auf dem Hub"]
 
 
@@ -395,3 +395,12 @@ def test_netze_des_hubs():
     async def kaputt(typ):
         raise RuntimeError
     assert asyncio.run(waechter.hub_networks(ha)) == ["192.168.68.67/24"] and asyncio.run(waechter.hub_networks(kaputt)) == []
+
+
+def test_gescheiterte_sicherung_direkt_neu_starten():
+    """Fund 22.12.2026: Leitung beim Hochladen abgerissen. Unter Reparaturen stand nur „Öffnen“, ohne dass sich dort etwas tun ließ."""
+    i = {"domain": "backup", "issue_id": "automatic_backup_failed", "translation_key": "automatic_backup_failed_upload_agents",
+         "translation_placeholders": {"failed_agents": "Haglo Cloud"}}
+    r = waechter.issue_ref(i)
+    assert r["backup"] is True and r["name"] == "Automatische Sicherung kam nicht an: Haglo Cloud"
+    assert "backup" not in waechter.issue_ref({"domain": "hue", "issue_id": "x", "title": "Y"})

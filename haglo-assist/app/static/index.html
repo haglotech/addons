@@ -2437,7 +2437,8 @@ function ovModel(d) {
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
   // Reparaturen
   mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null || (down && !nRep) ? off : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep == null || (down && !nRep) ? "o" : nRep ? "w" : "" });
-  if (nIss) todos.push({ warn: true, title: nIss === 1 && iss ? iss[0].name : `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, act: "open-repair", btn: "Ansehen",
+  if (nIss === 1 && iss && iss[0].backup) { if (!(bg && bg.busy)) todos.push({ warn: true, title: iss[0].name, text: "Einmal neu sichern, dann ist die Meldung weg.", act: "backup-now", btn: "Jetzt sichern" }); }
+  else if (nIss) todos.push({ warn: true, title: nIss === 1 && iss ? iss[0].name : `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, act: "open-repair", btn: "Ansehen",
     text: nIss > 1 && iss ? iss.map((x) => x.name).slice(0, 3).join(", ") + (nIss > 3 ? ` und ${nIss - 3} weitere` : "") + "." : iss && iss[0].space != null ? `Noch ${String(iss[0].space).replace(".", ",")} GB frei. Alte Sicherungen löschen schafft Platz.` : "Sieh dir an, was zu tun ist, oder blende sie aus." });
   // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
   const wa = d.waechter || {}, wl = wa.last;
@@ -2625,7 +2626,7 @@ function modDetail(id, d) {
     else if (!l && w.error && w.enabled) wb += `<div class="st">Die letzte Prüfung hat nicht geklappt (${esc(niceDay(new Date(w.error.ts * 1000).toISOString()))}). Ich versuche es heute Nacht wieder, oder du startest sie jetzt.</div>`;
     else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
     else {
-      const n = l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
+      const n = d.problems ? nRepOf(d) : l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
       wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}. ${nw.length ? `Neu entdeckt: ${nw.map(esc).join(", ")}.` : n ? "Nichts Neues seit der letzten Prüfung." : "Alles in Ordnung."}</div>`;
       if (l.fixed && l.fixed.length) wb += `<div class="st"><b>Erledigt:</b> ${l.fixed.map(esc).join(", ")} neu gestartet, läuft wieder.</div>`;
       if (n) wb += `<div class="row"><button class="btn2" data-act="open-repair">${n} ${n === 1 ? "Sache" : "Sachen"} unter Reparaturen ansehen</button></div>`;
@@ -2662,6 +2663,8 @@ function modDetail(id, d) {
     const bl = (d.backup || {}).local || {};
     const issue = (x) => x.space != null
       ? item(x.name, `Noch ${String(x.space).replace(".", ",")} GB frei.${bl.count ? ` ${bl.count} ${bl.count === 1 ? "Sicherung belegt" : "Sicherungen belegen"} ${gb(bl.bytes)} auf dem Hub, alte kannst du löschen.` : ""}`, '<button type="button" class="btn2" data-act="open-backup">Sicherungen ansehen</button>' + hide(x))
+      : x.backup ? item(x.name, "Einmal neu sichern, dann ist die Meldung weg.", ((backupProgress(d.backup || {}) || {}).busy ? '<span class="st m"><span class="spin"></span> Sicherung läuft</span>'
+          : '<button type="button" class="btn2" data-act="backup-now">Jetzt sichern</button>') + open(x, "lnk") + hide(x))
       : item(x.name, "", (x.restart ? '<button type="button" class="btn2" data-act="ha-restart">Neu starten …</button>' + open(x, "lnk") : open(x, "btn2")) + hide(x));
     let rb = "";
     if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
@@ -2672,7 +2675,7 @@ function modDetail(id, d) {
     if (hid.length) rb += `<details class="bupd" data-k="hid"><summary>Ausgeblendet (${hid.length})</summary><div class="wlist" style="margin:0">${hid.map((x) => dev(x, `<button type="button" class="lnk" data-act="prob-show" data-key="${esc(x.key)}">Wieder anzeigen</button>`)).join("")}</div></details>`;
     // Integrationen: direkt neu laden (ohne KI). Meldungen von Home Assistant: dafür braucht es Erklärung → Chat
     const ents = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale && !reloading(d).includes(e.id)) : []);
-    const reps = (probs || []).flatMap((f) => f.kind === "repairs" ? f.refs.filter((x) => x.space == null && !x.restart).map((x) => x.name) : []);
+    const reps = (probs || []).flatMap((f) => f.kind === "repairs" ? f.refs.filter((x) => x.space == null && !x.restart && !x.backup).map((x) => x.name) : []);
     const w = reps.length ? `Repariere diese Meldungen von Home Assistant unter Reparaturen und biete mir die Schritte an: ${reps.join("; ")}.` : "Prüfe mein System und repariere, was nicht passt";
     return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
       (ents.length > 1 ? `<button class="primary" data-act="reload" data-ids="${esc(ents.map((e) => e.id).join(","))}">Alle neu laden</button>` : "")

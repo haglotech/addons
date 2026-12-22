@@ -128,7 +128,7 @@ def entry_why(e: dict, networks: list | None = None, names: dict | None = None) 
 
 # Häufige Meldungen von Home Assistant in Klartext (sonst steht nur eine interne Kennung da)
 ISSUE_TEXT = {
-    "automatic_backup_failed_upload_agents": "Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
+    "automatic_backup_failed_upload_agents": "Automatische Sicherung kam nicht an allen Speicherorten an",
     "automatic_backup_failed_create": "Automatische Sicherung konnte nicht erstellt werden",
     "automatic_backup_failed_addons": "Automatische Sicherung: einige Apps fehlen darin",
     "automatic_backup_failed_folders": "Automatische Sicherung: einige Ordner fehlen darin",
@@ -145,6 +145,9 @@ ISSUE_OWN_TITLE = {"integration_not_found", "deprecated_yaml"}
 
 def issue_text(i: dict) -> str:
     key = i.get("translation_key") or i.get("issue_id") or ""
+    where = str((i.get("translation_placeholders") or {}).get("failed_agents") or "")[:80]
+    if key == "automatic_backup_failed_upload_agents" and where:
+        return f"Automatische Sicherung kam nicht an: {where}"
     own = ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "")
     if own and not (key in ISSUE_OWN_TITLE and i.get("title")):
         return own
@@ -186,6 +189,8 @@ def issue_key(i: dict) -> str:
 def issue_ref(i: dict) -> dict:
     free = _num((i.get("translation_placeholders") or {}).get("free_space")) if i.get("translation_key") == "issue_system_free_space" else None
     return {"key": issue_key(i), "name": issue_text(i), "url": "/config/repairs",
+            # eine neue Sicherung, die klappt, räumt die Meldung in Home Assistant von selbst weg
+            **({"backup": True} if i.get("domain") == "backup" and str(i.get("issue_id")).startswith("automatic_backup_failed") else {}),
             **({"space": free} if free is not None else {}), **({"restart": True} if i.get("translation_key") == "restart_required" else {})}
 
 
