@@ -190,3 +190,74 @@ def test_home_storage_phone_and_inverter_batteries_are_not_device_batteries():
            {"entity_id": "sensor.fenster_batterie", "device_id": "f"}, {"entity_id": "sensor.fenster_batterie_2", "device_id": "f"}]
     f = waechter.analyse(states, reg, [{"id": "f", "name": "Fensterkontakt Bad"}], [], [], NOW)["findings"]
     assert len(f) == 1 and f[0]["items"] == ["Fensterkontakt Bad · 12 %"]
+
+
+# ---------------------------------------------------------------- 1.2.4: Funde vom 21.12.2026
+def test_haengendes_neuladen_bricht_pruefung_nicht_ab(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    entries = [{"entry_id": "e1", "domain": "fritz", "title": "Repeater", "state": "setup_retry"}]
+
+    async def ha(typ, **kw):
+        if typ == "config_entries/get":
+            return entries
+        return {"issues": []} if typ == "repairs/list_issues" else []
+
+    async def core(method, path):
+        raise TimeoutError()
+
+    out = asyncio.run(waechter.run(ha, core, wait=0))
+    assert out["failed"] == ["Repeater"] and out["ts"]
+
+
+def test_fehlversuche_hoechstens_drei_je_nacht():
+    from datetime import datetime
+    now = datetime(2026, 12, 21, 5, 0)
+    st = {}
+    for _ in range(3):
+        assert waechter.due(st, now)
+        waechter.note_error(st, TimeoutError(), now)
+    assert not waechter.due(st, now)
+    assert waechter.due(st, datetime(2026, 12, 22, 4, 45))      # nächste Nacht wieder
+
+
+def test_dienste_handys_und_kaputte_integrationen_nicht_als_offline():
+    old = "2026-12-01T00:00:00+00:00"
+    states = [
+        {"entity_id": "sensor.gemeinde_warnstufe", "state": "unavailable", "last_changed": old, "attributes": {}},
+        {"entity_id": "sensor.iphone_batterie_zustand", "state": "unavailable", "last_changed": old, "attributes": {}},
+        {"entity_id": "switch.garage", "state": "unavailable", "last_changed": old, "attributes": {"friendly_name": "Garage"}},
+    ]
+    registry = [
+        {"entity_id": "sensor.gemeinde_warnstufe", "device_id": "d1", "config_entry_id": "dwd"},
+        {"entity_id": "sensor.iphone_batterie_zustand", "device_id": "d2", "platform": "mobile_app"},
+        {"entity_id": "switch.garage", "device_id": "d3", "config_entry_id": "tasmota"},
+    ]
+    devices = [{"id": "d1", "name": "Gemeinde Schechen", "entry_type": "service"}, {"id": "d2", "name": "iPhone"},
+               {"id": "d3", "name": "Garage-Steckdose"}]
+    entries = [{"entry_id": "dwd", "domain": "dwd_weather_warnings", "title": "jonas_handy", "state": "setup_retry"}]
+    res = waechter.analyse(states, registry, devices, entries, [])
+    off = [f for f in res["findings"] if f["kind"] == "offline"]
+    assert off and off[0]["items"] == ["Garage-Steckdose"]
+
+
+def test_meldungen_in_klartext():
+    issues = [{"domain": "backup", "issue_id": "automatic_backup_failed", "translation_key": "automatic_backup_failed_upload_agents"},
+              {"domain": "hassio", "issue_id": "x", "translation_key": "issue_system_free_space"}]
+    res = waechter.analyse([], [], [], [], issues)
+    rep = [f for f in res["findings"] if f["kind"] == "repairs"][0]
+    assert rep["items"] == ["Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
+                            "Wenig freier Speicherplatz auf dem Hub"]
+
+
+def test_alte_meldungs_kennungen_gelten_nicht_als_neu(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    waechter.save_state({"known": ["repairs:issue_system_free_space"]})
+    issues = [{"domain": "hassio", "issue_id": "x", "translation_key": "issue_system_free_space"}]
+
+    async def ha(typ, **kw):
+        return {"issues": issues} if typ == "repairs/list_issues" else []
+
+    out = asyncio.run(waechter.run(ha, None, fix=False))
+    assert out["new"] == []

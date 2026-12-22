@@ -10,6 +10,7 @@ selbst verschlüsselten Backups dann über vorsignierte Links direkt in den Spei
 from __future__ import annotations
 
 import asyncio
+import re
 import json
 import os
 import secrets
@@ -161,6 +162,30 @@ NOTE_PLAN = "Der Fernzugriff ist in Assist PRO enthalten."
 NOTE_NOT_YET = "Der Fernzugriff ist noch nicht freigeschaltet."
 
 
+# Harmlos: Beim Laden der Oberfläche öffnet der Browser viele Verbindungen auf einmal, der Relay bekommt mehr
+# vorbereitete Tunnel-Verbindungen, als er braucht, und wirft die übrigen weg. frpc meldet das als Fehler (rot),
+# Kunden lesen es im Log als Störung. Alles andere von frpc bleibt sichtbar.
+FRPC_HARMLESS = ("work connection pool is full",)
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def frpc_line(raw: bytes) -> str | None:
+    """Zeile aus der Ausgabe von frpc fürs Log – None, wenn sie harmlos ist. Farbcodes werden entfernt."""
+    line = ANSI.sub("", raw.decode(errors="replace")).strip()
+    if not line or any(h in line for h in FRPC_HARMLESS):
+        return None
+    return line
+
+
+async def forward_frpc_log(stream):
+    if stream is None:
+        return
+    async for raw in stream:
+        line = frpc_line(raw)
+        if line:
+            print(f"[Fernzugriff] {line}", flush=True)
+
+
 # ------------------------------------------------------------------ Laufzeit
 class Cloud:
     """backend(method, path, body=None) → dict (wirft bei Fehler), supervisor(method, path, body=None) → dict,
@@ -177,6 +202,7 @@ class Cloud:
         self.note = ""                          # letzte Meldung für die Karte
         self.backup_note = ""
         self.backup_restart = False
+        self.backup_last = ""                   # letzter Stand fürs Log: nur Änderungen schreiben
         self.lock = asyncio.Lock()
         self.task: asyncio.Task | None = None
 
@@ -245,7 +271,9 @@ class Cloud:
         if self.frpc and self.frpc.returncode is None:
             self.frpc.terminate()
             await self.frpc.wait()
-        self.frpc = await asyncio.create_subprocess_exec("frpc", "-c", str(FRPC_CONFIG))
+        self.frpc = await asyncio.create_subprocess_exec("frpc", "-c", str(FRPC_CONFIG), stdout=asyncio.subprocess.PIPE,
+                                                         stderr=asyncio.subprocess.STDOUT)
+        self._frpc_log = asyncio.create_task(forward_frpc_log(self.frpc.stdout))
         self.since = time.time()
         self.url = d["remote"]["url"]
         self.note = ""
@@ -358,6 +386,7 @@ class Cloud:
         if r.get("type") == "create_entry" or r.get("reason") == "already_configured":
             self.backup_restart = False
             return "bereit"
+        self.backup_note = f"Einrichtung in Home Assistant abgelehnt: {r.get('reason') or r.get('type') or 'ohne Angabe'}"
         return "fehler"
 
     async def set_cloud_backup(self, on: bool) -> bool:
@@ -420,7 +449,14 @@ class Cloud:
                 await self._start()
         # Plan oder Server gewechselt: Backup-Integration sofort auf den aktuellen Stand bringen
         # (connection.json zeigt sonst bis zu 30 Min. auf den alten Server)
-        print(f"[Backup] {await self.backup_setup()}", flush=True)
+        self.log_backup(await self.backup_setup())
+
+    def log_backup(self, state: str):
+        """Nur bei Änderung ins Log (bis 1.2.3 alle 30 Minuten „[Backup] bereit“ – Hunderte Zeilen), bei Fehlern mit Grund."""
+        line = state + (f": {self.backup_note}" if state == "fehler" and self.backup_note else "")
+        if line != self.backup_last:
+            print(f"[Backup] {line}", flush=True)
+            self.backup_last = line
 
     # ---- Hintergrund
     async def run(self, every: int = 300):
@@ -432,7 +468,7 @@ class Cloud:
                     async with self.lock:
                         await self._start()
                 if time.time() >= backup_due:
-                    print(f"[Backup] {await self.backup_setup()}", flush=True)
+                    self.log_backup(await self.backup_setup())
                     backup_due = time.time() + 1800
             except Exception as e:
                 self.note = str(e)

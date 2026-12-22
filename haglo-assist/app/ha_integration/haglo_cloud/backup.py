@@ -71,6 +71,10 @@ class HagloCloudAgent(BackupAgent):
             raise BackupAgentError(f"Haglo Cloud nicht erreichbar: {e}") from e
         if r.status == 404 and data.get("error") == "backup_not_found":
             raise _not_found()
+        if data.get("error") == "consent_required":
+            # neue Fassung der Nutzungsbedingungen noch nicht angenommen: sagen, wo man zustimmt
+            raise BackupAgentError("Haglo Cloud-Backup pausiert: Bitte öffne „Haglo Assist“ in der Seitenleiste und "
+                                   "stimme den aktualisierten Nutzungsbedingungen zu.")
         if r.status != 200 or not data.get("ok"):
             raise BackupAgentError(data.get("message") or f"Haglo Cloud: Fehler {r.status}")
         return data
