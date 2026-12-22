@@ -140,6 +140,16 @@ def install_integration(api: str, hub: dict, src: Path | None = None, ha_config:
     return new
 
 
+def foreign_connection(hub: dict, ha_config: Path | None = None) -> bool:
+    """True = die Integration gehört schon einem anderen Haglo-Add-on auf diesem Hub (andere Hub-ID)."""
+    con = (ha_config or HA_CONFIG) / "custom_components" / "haglo_cloud" / "connection.json"
+    try:
+        other = json.loads(con.read_text()).get("hub_id")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(other) and other != hub["hub_id"]
+
+
 def new_backup_key() -> str:
     """Schlüssel im Format von Home Assistant: 7 Gruppen à 4 Zeichen (A–Z, 0–9)."""
     abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -202,6 +212,7 @@ class Cloud:
         self.note = ""                          # letzte Meldung für die Karte
         self.backup_note = ""
         self.backup_restart = False
+        self.slug: str | None = None            # eigene Add-on-Kennung (einmal nachgefragt)
         self.backup_last = ""                   # letzter Stand fürs Log: nur Änderungen schreiben
         self.lock = asyncio.Lock()
         self.task: asyncio.Task | None = None
@@ -359,8 +370,17 @@ class Cloud:
             raise RuntimeError("lokaler Proxy (nginx) startet nicht")
 
     # ---- Backup
+    async def is_local(self) -> bool:
+        """Lokal eingespieltes Add-on (Testfassung, Kennung local_…), nicht aus dem Haglo-Verzeichnis."""
+        if self.slug is None:
+            try:
+                self.slug = (await self.supervisor("GET", "/addons/self/info")).get("slug") or ""
+            except Exception:
+                return False
+        return self.slug.startswith("local_")
+
     async def backup_setup(self) -> str:
-        """'aus', 'gesperrt', 'neustart', 'bereit' oder 'fehler'."""
+        """'aus', 'gesperrt', 'neustart', 'bereit', 'nebenbei' (Integration gehört dem normalen Add-on) oder 'fehler'."""
         try:
             b = (await self.backend("GET", "/v1/backup/status"))["backup"]
         except Exception as e:
@@ -370,6 +390,11 @@ class Cloud:
             return "aus"
         if not b.get("allowed"):
             return "gesperrt"
+        if foreign_connection(self.hub()) and await self.is_local():
+            # Testfassung neben dem normalen Add-on: beide schrieben abwechselnd ihre Hub-ID in die Integration.
+            # Der Upload begann dann mit der einen und endete mit der anderen: „Backup nicht gefunden“.
+            self.backup_restart = False
+            return "nebenbei"
         try:
             new = install_integration(self.api(), self.hub())
         except OSError as e:
@@ -468,12 +493,16 @@ class Cloud:
                     async with self.lock:
                         await self._start()
                 if time.time() >= backup_due:
-                    self.log_backup(await self.backup_setup())
-                    backup_due = time.time() + 1800
+                    state = await self.backup_setup()
+                    self.log_backup(state)
+                    # Fehlt nur noch der Neustart, jede Minute nachsehen: „Einmal neu starten“ blieb sonst danach bis zu
+                    # eine halbe Stunde stehen, und wer es ein zweites Mal antippte, startete umsonst neu
+                    # War der Haglo-Server oder Home Assistant kurz weg, in ein paar Minuten noch einmal
+                    backup_due = time.time() + (0 if self.backup_restart or state == "fehler" else 1800)
             except Exception as e:
                 self.note = str(e)
                 print(f"[Fernzugriff] {e}", flush=True)
-            await asyncio.sleep(every)
+            await asyncio.sleep(min(every, 60) if self.backup_restart else every)
 
     def start(self):
         self.task = asyncio.create_task(self.run())

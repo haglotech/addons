@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HAGLO Assist</title>
+<script>
+// Hell oder dunkel: wie in Home Assistant gewählt (die App läuft dort in einem Rahmen derselben Adresse),
+// sonst wie am Gerät eingestellt. Steht im Kopf, damit beim Öffnen nichts aufblitzt.
+function applyTheme() {
+  let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  try { const h = parent.document.querySelector("home-assistant"); if (h && h.hass && h.hass.themes) dark = !!h.hass.themes.darkMode; } catch (e) {}
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+</script>
 <style>
   @font-face { font-family: "Work Sans"; font-weight: 400; font-display: swap; src: url("static/fonts/work-sans-latin-400-normal.woff2") format("woff2"); }
   @font-face { font-family: "Work Sans"; font-weight: 600; font-display: swap; src: url("static/fonts/work-sans-latin-600-normal.woff2") format("woff2"); }
@@ -12,12 +23,13 @@
     --bg: #ffffff; --surface: #f4f5f4; --text: #1a1c1b; --heading: #111312; --muted: #5f6662; --line: #e1e4e2; --glow: #f1f6f2;
     --logo: #267b42; --sub: #7d827e; --brand: #2e7d32; --brand-hover: #1b5e20; --brand-ink: #ffffff; --brand-soft: #e7f3e8;
     --warn: #8a5300; --warn-soft: #fdf1df; --err: #b3261e; --err-soft: #fbe9e7; --shadow: 0 1px 6px rgba(0, 0, 0, .10);
+    --prog: var(--brand); color-scheme: light;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #131514; --surface: #1c1f1d; --text: #eceeed; --heading: #ffffff; --muted: #a2a9a5; --line: #2e3330; --glow: #181b19;
+  /* Hell oder dunkel wie in Home Assistant gewählt (data-theme, siehe applyTheme) */
+  :root[data-theme=dark] { color-scheme: dark;
+            --bg: #131514; --surface: #1c1f1d; --text: #eceeed; --heading: #ffffff; --muted: #a2a9a5; --line: #2e3330; --glow: #181b19;
             --logo: #81c784; --sub: #9aa39c; --brand: #81c784; --brand-hover: #a5d6a7; --brand-ink: #10130f; --brand-soft: #223127;
-            --warn: #f0b45a; --warn-soft: #2e2416; --err: #f2b8b5; --err-soft: #321d1b; --shadow: 0 1px 6px rgba(0, 0, 0, .5); }
-  }
+            --warn: #f0b45a; --warn-soft: #2e2416; --err: #f2b8b5; --err-soft: #321d1b; --shadow: 0 1px 6px rgba(0, 0, 0, .5); --prog: #ffffff; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -61,6 +73,7 @@
   .menu .tool.mi { font-size: 14px !important; gap: 10px !important; padding: 9px 10px !important; border: 0; border-radius: 8px;
                    justify-content: flex-start; width: 100%; color: var(--text); white-space: nowrap; text-align: left; }
   .menu .tool.mi.hidden { display: none; }
+  @media (min-width: 601px) { .menu .tool.mi.phone { display: none; } }
   .menu .tool.mi svg { width: 16px !important; height: 16px !important; color: var(--brand); }
   .tool { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; color: var(--muted); background: transparent;
           border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
@@ -81,6 +94,7 @@
   .bub p { margin: 0 0 10px; color: var(--muted); }
   .bub > :last-child, .bub .ask-q > :last-child { margin-bottom: 0; }
   .bub .actions { justify-content: flex-start; margin-top: 4px; }
+  .bub .actions + .hint { margin-top: 10px; }
   .bub .actions .primary, .bub .actions .btn2 { padding: 8px 14px; font-size: 14px; }
   .bub .err { color: var(--err); }
   .bub .links { margin-top: 8px; font-size: 13px; }
@@ -114,7 +128,7 @@
   .stp details.code summary { cursor: pointer; color: var(--brand); font-size: 13px; }
   .stp details.code pre { margin: 6px 0 0; padding: 8px; max-height: 260px; overflow: auto; background: var(--surface); border: 1px solid var(--line);
     border-radius: 8px; font-size: 12px; line-height: 1.4; white-space: pre; max-width: 100%; }
-  .stp .tx b { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stp .tx b { font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
   .stp .tx small { color: var(--muted); font-size: 12.5px; }
   .stp .go2 { color: var(--muted); font-size: 20px; line-height: 1; }
   .mdx { color: var(--text); }
@@ -164,12 +178,12 @@
   body.has-thread .tl > .beta { visibility: visible; }
   .tag { color: var(--muted); margin-top: 18px; font-size: 16px; }
 
-  .search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 28px;
+  .search { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 28px;
             padding: 6px 6px 6px 22px; background: var(--bg); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
   .search:hover { border-color: var(--brand); }
   .search:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft), var(--shadow); }
-  .search input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text);
-                  font: inherit; font-size: 17px; padding: 10px 0; min-width: 0; }
+  .search textarea { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); resize: none; overflow-y: hidden; display: block;
+                     font: inherit; font-size: 17px; line-height: 24px; height: 44px; max-height: 164px; padding: 10px 0; min-width: 0; }
   .send { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--brand); color: var(--brand-ink);
           display: grid; place-items: center; cursor: pointer; flex: none; transition: background .15s, transform .1s; }
   .send:hover { background: var(--brand-hover); }
@@ -186,9 +200,9 @@
   #meta:empty + .fsep { display: none; }
   .auto { text-align: left; border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
   .auto b { color: var(--heading); font-size: 15px; }
-  .kind { font-size: 12px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 4px; white-space: nowrap; }
+  .kind { display: inline-block; font-size: 12px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
   .opts2 { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
-  .opts2 label { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); cursor: pointer; margin: 0; }
+  .sheet .opts2 label { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); cursor: pointer; margin: 0; }
   .opts2 b { color: var(--text); font-size: 14px; }
   .gift { display: flex; gap: 16px; align-items: stretch; margin: 2px 0 14px; }
   .gift-n { flex: none; width: 118px; border-radius: 16px; background: linear-gradient(160deg, var(--brand), var(--brand-hover)); color: var(--brand-ink);
@@ -260,19 +274,23 @@
   .links button { background: none; border: 0; color: var(--muted); font: inherit; cursor: pointer; text-decoration: underline; }
 
   footer { text-align: center; font-size: 11.5px; color: var(--muted); padding: 10px 16px 12px; flex: none; opacity: .85; }
-  footer a { color: var(--muted); cursor: pointer; }
+  footer a { color: var(--muted); cursor: pointer; text-decoration: underline; }
 
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
-  .sheet { background: var(--bg); width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 24px 20px 28px; }
+  .sheet { background: var(--bg); width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 24px 20px max(24px, env(safe-area-inset-bottom));
+           position: relative; max-height: 92vh; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; outline: 0; }
   .sheet h3 { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--heading); }
-  .sheet ul { margin: 0 0 16px; padding-left: 20px; color: var(--muted); font-size: 15px; }
-  .sheet label { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin-bottom: 18px; cursor: pointer; }
+  .sheet .close ~ h3, #modBody .card h2 { padding-right: 44px; }
+  .sheet ul:not([class]) { margin: 0 0 16px; padding-left: 20px; color: var(--muted); font-size: 15px; }
+  .sheet label:not([class]) { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin-bottom: 18px; cursor: pointer; }
   .sheet input[type=checkbox] { width: 20px; height: 20px; margin-top: 1px; accent-color: var(--brand); flex: none; }
   .sheet .primary { width: 100%; }
   .sheet .primary:disabled { opacity: .4; cursor: default; }
-  .sheet.wide { max-width: 720px; max-height: 92vh; overflow-y: auto; position: relative; }
-  .sheet .close { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; border-radius: 50%; border: 0;
+  .sheet.wide { max-width: 720px; }
+  /* Bleibt beim Scrollen stehen, damit man auch aus langen Listen (z. B. Updates) jederzeit herauskommt */
+  .sheet .close { position: sticky; top: 0; display: block; z-index: 6; margin: -8px -6px -32px auto; width: 40px; height: 40px; border-radius: 50%; border: 0;
                   background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+  .sheet .close:hover { background: var(--line); }
   .sheet .now { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
   .seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
   .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600;
@@ -292,7 +310,7 @@
   .cmp th, .cmp td { padding: 9px 10px; text-align: center; border-bottom: 1px solid var(--line); }
   .cmp th:first-child, .cmp td:first-child { text-align: left; position: sticky; left: 0; background: var(--bg); min-width: 170px; }
   .cmp th { vertical-align: bottom; font-weight: 400; }
-  .cmp .pn { font-weight: 600; color: var(--heading); } .cmp .pp { font-size: 17px; font-weight: 600; color: var(--heading); } .cmp .pp small { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .cmp .pn { font-weight: 600; color: var(--heading); } .cmp .pp { font-size: 17px; font-weight: 600; color: var(--heading); } .cmp .pp small { font-size: 12px; color: var(--muted); font-weight: 400; white-space: nowrap; }
   .cmp .rec { background: var(--brand-soft); } .cmp th.rec { border-radius: 12px 12px 0 0; } .cmp tr.act td.rec { border-radius: 0 0 12px 12px; }
   .cmp .cur { box-shadow: inset 2px 0 0 var(--brand), inset -2px 0 0 var(--brand); }
   .cmp .pbadge { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; margin-bottom: 4px; background: var(--brand); color: var(--brand-ink); }
@@ -305,7 +323,9 @@
     .cmpwrap { overflow: visible; margin: 4px 0 0; }
     .cmp { min-width: 0; font-size: 13px; display: block; }
     .cmp thead, .cmp tbody { display: block; }
-    .cmp thead { position: sticky; top: -24px; z-index: 2; background: var(--bg); }
+    .cmp thead { position: sticky; top: 26px; z-index: 2; background: var(--bg); }
+    .cmp thead::before { content: ""; position: absolute; left: -20px; right: -20px; bottom: 100%; height: 50px; background: var(--bg); }
+    #seg { position: relative; z-index: 3; }
     .cmp tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .cmp thead th { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: 92px; }
     .cmp .pp small { display: block; font-size: 11px; } .cmp .pp { line-height: 1.2; }
@@ -341,7 +361,7 @@
   .sheet .row { display: flex; gap: 10px; }
   .sheet .row > * { flex: 1; }
   .sheet .row .btn2 { justify-content: center; cursor: pointer; padding: 12px; }
-  .vtoggle, .vitem { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .vtoggle, .vitem { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14px; }
   .vtoggle { margin: 0 0 14px; }
   .vitem { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; align-items: center; }
   .vitem .info { flex: 1; min-width: 0; }
@@ -392,6 +412,9 @@
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
   #vFilter { width: 100%; margin: 0 0 10px; box-sizing: border-box; }
+  .savebar { --pad: max(24px, env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--pad)); z-index: 4; background: var(--bg);
+             padding: 12px 0 var(--pad); }
+  @media (min-width: 760px) { .savebar { --pad: 28px; } }
   .lok { margin-top: 8px; font-size: 12px; color: var(--brand); }
   .lok.cloud { color: var(--muted); }
   .lok a { color: var(--brand); cursor: pointer; text-decoration: underline; }
@@ -399,7 +422,16 @@
   .ver { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
   .ver .info { flex: 1; min-width: 0; }
   .ver .when { font-weight: 600; color: var(--heading); font-size: 15px; }
-  .ver .what { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ver .what { color: var(--muted); font-size: 13px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .ver .lnks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 13px; }
+  /* Schalter ein/aus */
+  .sw { flex: none; display: inline-flex; padding: 8px 0 8px 8px; cursor: pointer; }
+  .sheet .sw input { appearance: none; -webkit-appearance: none; width: 42px; height: 26px; margin: 0; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  .sw input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+  .sw input:checked { background: var(--brand); } .sw input:checked::after { transform: translateX(16px); } .sw input:disabled { opacity: .5; }
+  /* Knöpfe, die wie ein Link aussehen */
+  .lnk { background: none; border: 0; padding: 4px 0; margin: -4px 0; font: inherit; color: var(--brand); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .lnk:hover { color: var(--brand-hover); } .lnk.del { color: var(--err); }
   .ver .btn2 { cursor: pointer; flex: none; }
   .ask-q { text-align: left; }
   .ask-q .step { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
@@ -421,6 +453,7 @@
   .fld:focus { border-color: var(--brand); }
   .ask-q .links { text-align: center; }
   .hint { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+  .vdone .hint { display: block; margin-top: 6px; }
   .hint.err { color: var(--err); }
   details.ask { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
   details.ask summary { cursor: pointer; font-weight: 600; color: var(--brand); font-size: 15px; }
@@ -436,7 +469,7 @@
     .sub { font-size: 19px; margin-top: 14px; }
     .tag { font-size: 17px; }
     .search { padding-left: 26px; }
-    .search input { font-size: 18px; padding: 12px 0; }
+    .search textarea { font-size: 18px; height: 48px; padding: 12px 0; }
     .send { width: 48px; height: 48px; }
     .sheet-bg { align-items: center; }
     .sheet { border-radius: 12px; padding: 28px; }
@@ -448,8 +481,12 @@
     .tl { gap: 8px; }
     .minilogo { width: 64px; }
     .pill { font-size: 12px; padding: 5px 10px; }
-    #feedback { padding: 6px 8px; }
-    #feedback > span { display: none; }
+    #feedback { display: none; }
+    .top { flex-wrap: nowrap; }
+    .pill { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    a.pill.cta { padding: 8px 12px; font-size: 13px; }
+    #moreBtn { padding: 9px 11px; }
+    body:not(.view-ov) .tl { display: none; }
     .wordmark { font-size: 11px; margin-left: -4px; }
     main { padding: 6px 12px 4px; }
     .brand { margin-bottom: 14px; }
@@ -461,20 +498,15 @@
     .chip { font-size: 13px; padding: 6px 11px 6px 9px; gap: 5px; }
     .composer { padding: 4px 12px 0; }
     .search { padding: 4px 4px 4px 16px; }
-    .search input { font-size: 16px; padding: 8px 0; }
-    .send { width: 38px; height: 38px; }
+    .search textarea { font-size: 16px; line-height: 22px; height: 40px; max-height: 130px; padding: 9px 0; }
+    .send { width: 40px; height: 40px; }
     .crow { padding-top: 6px; }
     .tools { gap: 5px; flex-wrap: nowrap; }
     .crow { flex-wrap: nowrap; }
     .talk .long { display: none; }
-    .tool { font-size: 12px; padding: 4px 9px; gap: 4px; }
-    /* Handy: Verlauf, Automationen, Versionen nur als Symbol – sonst passt die Zeile mit Auto/Lokal/Cloud nicht */
-    .tool { font-size: 0; gap: 0; padding: 7px 9px; }
-    .tool svg { width: 16px; height: 16px; }
+    .tool { font-size: 12.5px; padding: 7px 11px; gap: 5px; }
     .mode button { padding: 4px 9px; font-size: 12px; }
-    .crow { flex-wrap: wrap; }
-    .tools { flex-wrap: nowrap; margin-left: auto; }
-    .tool svg { width: 13px; height: 13px; }
+    .tool svg { width: 14px; height: 14px; }
     footer { font-size: 10.5px; padding: 6px 12px 8px; }
     footer #meta, footer #meta + .fsep { display: none; }
     body.has-thread footer { display: none; }
@@ -488,6 +520,7 @@
     .mdx th, .mdx td { padding: 4px 7px; }
   }
   @media (max-width: 520px) { .pill .long { display: none; } }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; } .search textarea:focus-visible, .sheet:focus-visible, .fld:focus-visible, .own input:focus-visible { outline: 0; }
   @media (max-width: 380px) { .btn2 .long { display: none; } }
   .spin { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -510,12 +543,9 @@
   .hero .hdot { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--brand); color: var(--brand-ink);
                 box-shadow: 0 0 0 7px color-mix(in srgb, var(--brand) 18%, transparent); }
   .hero.warn .hdot { background: var(--warn); box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn) 18%, transparent); }
+  .hero .hdot .spin { width: 24px; height: 24px; margin: 0; border-width: 3px; }
   .hero h1 { margin: 0; font-size: 24px; font-weight: 600; color: var(--heading); line-height: 1.2; }
   .hero p { margin: 3px 0 0; color: var(--muted); font-size: 14.5px; }
-  .hero .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .hero .pills span { font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; }
-  .hero .pills i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; }
-  .hero .pills i.w { background: var(--warn); } .hero .pills i.o { background: var(--muted); opacity: .5; }
   body:not(.view-ov) #ovChips { display: none; }
   body.view-ov .composer .search { border: 2px solid var(--brand); }
   .ovchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; justify-content: center; }
@@ -538,6 +568,13 @@
   .mod .ms i.w { background: var(--warn); } .mod .ms i.o { background: var(--muted); opacity: .5; }
   .mod .chev { color: var(--muted); font-size: 22px; opacity: .6; }
   .sheet .card { background: none; border: 0; padding: 0; min-height: 0; }
+  #modBody .card > .row:last-child:not(:empty) { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding: 12px 0 0; }
+  #modBody .card > .row:last-child:not(:empty)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: max(24px, env(safe-area-inset-bottom)); background: var(--bg); }
+  @media (min-width: 760px) { #modBody .card > .row:last-child:not(:empty)::after { height: 28px; } }
+  #modBody .card > .row:empty { display: none; } #modBody .card > .row > * { white-space: nowrap; } #modBody .card > .row { margin-top: 0; }
+  #modBody .card .primary { width: auto; padding: 10px 18px; font-size: 15px; } #modBody .card .btn2 { padding: 9px 14px; }
+  @media (max-width: 600px) { #modBody .card > .row > * { flex: 1 1 auto; justify-content: center; text-align: center; } #modBody .card > .row > .primary, #modBody .card > .row > .btn2 { padding: 10px 12px; font-size: 14px; } }
+  .acterr { color: var(--err); font-size: 14px; }
   .blist li .bm { grid-column: 2; grid-row: 1 / span 2; position: relative; }
   .blist .tag3 { font-size: 11px; border-radius: 6px; padding: 1px 6px; background: var(--surface); color: var(--muted); margin-right: 4px; }
   .blist .tag3.c { background: var(--brand-soft); color: var(--brand); }
@@ -549,14 +586,13 @@
     .hero h1 { font-size: 19px; } .hero p { font-size: 13px; }
     .hero .hdot { width: 36px; height: 36px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 18%, transparent); }
     .hero .hdot svg { width: 18px; height: 18px; }
-    .hero .pills { gap: 6px; margin-top: 8px; } .hero .pills span { font-size: 12px; padding: 2px 9px; }
     .ovh { margin: 16px 0 8px; }
     .todo { padding: 12px; gap: 10px; } .todo .ti { width: 30px; height: 30px; } .todo .tt div { font-size: 13px; }
     .ovgrid { grid-template-columns: 1fr 1fr; gap: 10px; }
     .mod { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; min-height: 118px; border-radius: 16px; }
     .mod .mi { width: 36px; height: 36px; border-radius: 10px; }
     .mod .mt b { font-size: 15px; }
-    .mod .ms { font-size: 12.5px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 2px; }
+    .mod .ms { font-size: 12.5px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
     .mod .chev { display: none; }
     .ovchips { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; margin: 0 -16px 8px; padding: 0 16px; scrollbar-width: none;
                -webkit-mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent); mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent); }
@@ -581,25 +617,35 @@
   .blist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
   .blist li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--line); }
   .blist li span.n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-  .blist li span.st { grid-column: 1; font-size: 12.5px; }
-  .bmenu summary { list-style: none; cursor: pointer; padding: 2px 8px; color: var(--muted); font-size: 18px; border-radius: 8px; }
+  .blist li span.st { grid-column: 1; font-size: 12.5px; overflow-wrap: anywhere; }
+  .bmenu summary { list-style: none; cursor: pointer; padding: 6px 12px; color: var(--muted); font-size: 18px; line-height: 1.2; border-radius: 8px; }
   .bmenu summary::-webkit-details-marker { display: none; }
   .bmenu[open] summary { background: var(--surface); }
   .bmenu > div { position: absolute; right: 0; top: 100%; z-index: 5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--shadow); white-space: nowrap; }
   .blist li button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; cursor: pointer; }
   .blist li button:hover { color: var(--brand); border-color: var(--brand); }
-  .blist label.upck { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
-  .blist label.upck input { margin: 0; accent-color: var(--brand); flex: none; }
+  .blist .bmenu > div button { display: block; width: 100%; text-align: left; border: 0; font-size: 14px; padding: 9px 12px; color: var(--text); }
+  .blist .bmenu > div button:hover { background: var(--surface); }
+  .blist .bmenu > div button.del { color: var(--err); }
+  .ups li { grid-template-columns: 1fr; padding: 9px 0; }
+  .upck { display: flex; align-items: flex-start; gap: 10px; min-width: 0; cursor: pointer; }
+  .sheet .upck input { margin: 0; }
+  .blist .upck span.n { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .ups li span.st { padding-left: 30px; }
+  .ups li.hand { padding-left: 30px; } .ups li.hand span.st { padding-left: 0; } .ups li.hand span.n { white-space: normal; }
+  .uphead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13.5px; color: var(--muted); }
+  .ugrp { font-size: 13px; color: var(--muted); margin: 8px 0 0; } .ugrp b { color: var(--heading); font-weight: 600; }
   .jlist { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13.5px; }
   .jlist li { display: grid; grid-template-columns: 20px 1fr; gap: 0 8px; padding: 7px 0; border-top: 1px solid var(--line); color: var(--muted); }
   .jlist li b { font-weight: 500; color: var(--text); }
   .jlist .ji { text-align: center; }
   .jlist li.j-ok .ji { color: var(--brand); }
-  .jlist li.j-fehler .ji { color: #d9822b; font-weight: 600; }
-  .rb { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .jlist li.j-fehler .ji { color: var(--warn); font-weight: 600; }
+  .rbar { display: block; height: 3px; border-radius: 2px; background: rgba(127,127,127,.25); margin-top: 6px; overflow: hidden; }
+  .rbar i { display: block; height: 100%; background: var(--prog); border-radius: 2px; transition: width .6s; }
 .bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
-.bprog.err{color:#b45309}
-#wnSheet{z-index:11} .sheet.wn{max-width:460px;position:relative;text-align:center}
+.bprog.err{color:var(--warn)}
+#wnSheet{z-index:11} .sheet.wn{max-width:460px;text-align:center}
 .wn .wnart{height:150px;display:grid;place-items:center;margin:4px 0 14px;border-radius:14px;background:var(--surface);overflow:hidden}
 .wn .wnart svg{width:220px;height:130px;color:var(--brand)}
 .wn .wnk{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
@@ -621,21 +667,23 @@
 .wlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .wlist li{padding:10px 0;border-top:1px solid var(--line)}
 .wlist .ri{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0;font-size:14px}
-.wlist .ri .btn2{padding:5px 10px;font-size:13px;white-space:nowrap} .wlist li b{color:var(--heading);font-weight:600}
+.wlist .ri > span:first-child{min-width:0;overflow-wrap:anywhere} .wlist .ri a{color:var(--text);text-underline-offset:2px} .wlist .ri .lnk{flex:none;font-size:13px;color:var(--muted)}
+.wlist .rx{margin:10px 0 14px;font-size:14px} .wlist .rn{color:var(--text);overflow-wrap:anywhere} .wlist .rx .st{margin:2px 0 0}
+.wlist .ra{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px} .wlist .ra .lnk{font-size:13px;color:var(--muted)}
+#modBody .wlist .ra .btn2{padding:6px 11px;font-size:13px;white-space:nowrap;flex:none} .wlist li b{color:var(--heading);font-weight:600}
 .st.m{color:var(--muted);font-size:13px}
-.blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px -10px}
+.blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px 0}
 .blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
 .blist li.upl span.st{color:var(--text)}
-.blist li.upl .rbar{grid-column:1 / -1;height:3px;border-radius:2px;background:rgba(127,127,127,.25);margin-top:8px;overflow:hidden}
-.blist li.upl .rbar i{display:block;height:100%;background:#fff;border-radius:2px;transition:width .6s}
+.blist li.upl .rbar{grid-column:1 / -1;margin-top:8px}
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin:8px 0 0;max-width:none;overflow:hidden}
-.bprog .bar i{display:block;height:100%;background:#fff;border-radius:3px;animation:none;transition:width .6s}
-.bmenu .del{color:#dc2626}
+.bprog .bar i{display:block;height:100%;background:var(--prog);border-radius:3px;animation:none;transition:width .6s}
+
 .ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
 .week{margin:18px 2px 0;color:var(--muted);font-size:14px;text-align:center}
 .blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
-.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
-.bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px} .blist .where.c{vertical-align:-2px}
+.bupd{margin-top:8px} .bupd > summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
 
 /* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
 .todo { border: 0; background: var(--surface); border-radius: 16px; padding: 14px 16px 14px 18px; margin-top: 22px; }
@@ -651,16 +699,28 @@
 .mod .ms { font-size: 13.5px; margin-top: 2px; }
 .mod .ms i { width: 6px; height: 6px; vertical-align: 2px; }
 .mod .chev { font-size: 18px; opacity: .35; }
+.mod[data-mod=plan] { grid-column: 1 / -1; }
+@media (max-width: 600px) { .mod[data-mod=plan] { min-height: 0; flex-direction: row; align-items: center; } }
 .week { text-align: left; margin: 20px 2px 0; font-size: 13.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
 .week span { color: var(--text); font-weight: 600; }
 .ovchips button { border: 0; background: var(--surface); color: var(--muted); }
 .ovchips button:hover { color: var(--text); border: 0; }
 @media (max-width: 600px) { .mod { padding: 14px; min-height: 104px; } .todo { margin-top: 16px; } .ovgrid { margin-top: 16px; } }
+/* Rückfrage in der App (statt der grauen Browser-Fenster) und kurze Rückmeldung unten */
+#dlg { z-index: 30; align-items: center; padding: 16px; }
+#dlg .sheet { max-width: 420px; border-radius: 16px; padding: 22px; }
+#dlg p { margin: 0 0 20px; color: var(--muted); font-size: 15px; white-space: pre-line; }
+#dlg .row { justify-content: flex-end; } #dlg .row > * { flex: 1; padding: 11px 14px; font-size: 15px; justify-content: center; cursor: pointer; }
+#dlg .primary.danger { background: var(--err); color: var(--bg); } #dlg .primary.danger:hover { filter: brightness(.94); }
+#toast { position: fixed; left: 50%; top: max(16px, env(safe-area-inset-top)); transform: translate(-50%, -12px); z-index: 40; max-width: min(92vw, 460px); width: max-content;
+         background: var(--heading); color: var(--bg); font-size: 14.5px; line-height: 1.4; padding: 11px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
 .bkey{font-family:ui-monospace,Menlo,monospace;font-size:15px;letter-spacing:.5px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--bg);user-select:all;overflow-wrap:anywhere}
 .stp.fail small{color:var(--warn)} .stp.fail .ic{color:var(--warn)}
 .bset{margin-top:12px;padding:10px 0 0;border-top:1px solid var(--line)} .bset summary{cursor:pointer;color:var(--muted);font-size:14px}
-.bset label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;font-size:14px}
-.bset select{font:inherit;background:var(--surface);color:var(--text);border:0;border-radius:8px;padding:6px 10px}
+.sheet .bset label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.bset select{font:inherit;background:var(--surface);color:var(--text);border:0;border-radius:8px;padding:8px 10px;max-width:66%;min-width:0}
+.bset .row{margin-top:12px} .bset .row + .st{margin-top:10px}
 </style>
 </head>
 <body>
@@ -669,6 +729,7 @@
     <button class="btn2" id="feedback" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Feedback</span></button>
     <div class="more"><button class="btn2" id="moreBtn" type="button" aria-label="Mehr" aria-haspopup="true" aria-expanded="false" title="Mehr"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
       <div class="menu hidden" id="moreMenu" role="menu">
+        <button type="button" class="tool mi phone" id="feedbackMenu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Feedback geben</button>
         <button type="button" class="tool mi hidden" id="voiceLink" title="Sprachsteuerung" aria-label="Sprachsteuerung"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/></svg>Sprachsteuerung</button>
         <button type="button" class="tool mi hidden" id="localLink" title="Haglo Local – KI direkt auf dem Hub" aria-label="Haglo Local"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>Lokal</button>
         <div class="devbar hidden" id="devbar" role="group" aria-label="Entwickler"><span class="dl">Entwickler · Plan zum Testen</span>
@@ -692,7 +753,7 @@
     </div>
   </section>
 
-  <div class="sheet-bg hidden" id="wnSheet" role="dialog" aria-modal="true" aria-labelledby="wnTitle"><div class="sheet wn"><button class="close" id="wnClose" aria-label="Schließen">×</button><div id="wnBody"></div></div></div>
+  <div class="sheet-bg hidden" id="wnSheet"><div class="sheet wn"><button class="close" id="wnClose" aria-label="Schließen">×</button><div id="wnBody"></div></div></div>
   <div class="sheet-bg hidden" id="modSheet"><div class="sheet"><button class="close" id="modClose" aria-label="Schließen">×</button><div id="modBody"></div></div></div>
 
   <main id="main">
@@ -707,13 +768,13 @@
 
   <div class="composer">
     <div class="ovchips" id="ovChips">
-        <button type="button" data-ask="Prüfe mein System, spiele offene Updates ein und repariere, was nicht passt">System prüfen</button>
+        <button type="button" data-open="repair">System prüfen</button>
         <button type="button" data-ask="Wie viel Strom habe ich heute verbraucht und wo kann ich sparen?">Strom sparen</button>
         <button type="button" data-ask="Bau mir ein übersichtliches Dashboard für mein Zuhause">Dashboard bauen</button>
         <button type="button" data-ask="Welche Automationen würden mir im Alltag am meisten helfen?">Ideen für Automationen</button>
       </div>
     <form class="search" id="form">
-      <input id="wish" autocomplete="off" placeholder="Was soll ich bauen, ändern oder schalten?">
+      <textarea id="wish" rows="1" autocomplete="off" enterkeyhint="send" aria-label="Dein Wunsch" placeholder="Was soll ich bauen, ändern oder schalten?"></textarea>
       <button class="send" id="send" aria-label="Los">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
@@ -724,7 +785,7 @@
         <div class="mode" role="group" aria-label="Antwortart">
           <button type="button" data-mode="auto" title="Auto: erst direkt auf dem Hub (Schnellweg, Haglo Local), was dort nicht geht, über die Cloud. Empfohlen.">Auto</button>
           <button type="button" data-mode="lokal" title="Lokal: nur direkt auf deinem Hub – ohne Internet, ohne Kontingent. Die Cloud wird nie gefragt.">Lokal</button>
-          <button type="button" data-mode="cloud" title="Cloud: alles über die Cloud-KI. Haglo Assist wählt selbst, ob schnell oder gründlich – große Aufgaben bekommen mehr Denkzeit.">☁ Cloud</button>
+          <button type="button" data-mode="cloud" title="Cloud: alles über die Cloud-KI. Haglo Assist wählt selbst, ob schnell oder gründlich – große Aufgaben bekommen mehr Denkzeit.">Cloud</button>
         </div>
         <button type="button" class="tool" id="histLink" title="Verlauf" aria-label="Verlauf"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>Verlauf</button>
         <button type="button" class="tool hidden" id="autosLink" title="Automationen" aria-label="Automationen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Automationen</button>
@@ -736,6 +797,7 @@
 
   <div class="sheet-bg hidden" id="consent">
     <div class="sheet">
+      <button class="close" id="consentClose" aria-label="Schließen">×</button>
       <h3 id="consentTitle">Kostenlos starten</h3>
       <ul>
         <li id="consentNew" class="hidden"><b>Wir haben die Nutzungsbedingungen bzw. die Datenschutzerklärung aktualisiert.</b>
@@ -750,7 +812,7 @@
       <label><input type="checkbox" id="agree">
         <span>Ich akzeptiere die <a id="termsLink" target="_blank" rel="noopener">Nutzungsbedingungen</a> und habe die <a id="privacyLink" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen.</span></label>
       <button class="primary" id="accept" disabled>Zustimmen &amp; loslegen</button>
-      <button class="btn2 hidden" id="consentLater" type="button" style="margin-top:8px;width:100%;justify-content:center">Später</button>
+      <button class="btn2 hidden" id="consentLater" type="button" style="margin-top:8px;width:100%;justify-content:center;cursor:pointer">Später</button>
     </div>
   </div>
 
@@ -758,7 +820,7 @@
     <div class="sheet wide">
       <button class="close" id="autosClose" aria-label="Schließen">×</button>
       <h3>Automationen, Skripte, Szenen</h3>
-      <p class="now">Das hat Haglo Assist für dich angelegt. Löschen kannst du hier nur, was von Haglo Assist stammt.</p>
+      <p class="now">Das hat Haglo Assist für dich angelegt. Deine eigenen Automationen findest du in Home Assistant unter <a href="/config/automation/dashboard" target="_top">Automationen</a>.</p>
       <div class="vlist" id="alist"></div>
       <p class="hint" id="aHint"></p>
       <div class="opts2">
@@ -772,16 +834,17 @@
     <div class="sheet wide">
       <button class="close" id="voiceClose" aria-label="Schließen">×</button>
       <h3>Sprachsteuerung</h3>
-      <p class="now">Schalte ausgewählte Geräte per Sprache mit Alexa – auch Google Home und Apple Home funktionieren. Die Verbindung läuft direkt in deinem Heimnetz über Matter, ohne Haglo-Server und ohne Cloud-Konto bei uns.</p>
+      <p class="now">Schalte ausgewählte Geräte per Sprache, mit Alexa, Google Home oder Apple Home. Die Verbindung läuft direkt in deinem Heimnetz über Matter, ohne Haglo-Server und ohne Cloud-Konto bei uns.</p>
       <label class="vtoggle"><input type="checkbox" id="vOn"><span><b>Sprachsteuerung einschalten</b><br>Nur die Geräte, die du unten anhakst, sind für Alexa, Google und Apple sichtbar.</span></label>
       <div id="vPair" class="vpair hidden"></div>
       <div id="vBody" class="hidden">
         <input id="vFilter" class="fld" placeholder="Gerät suchen …" autocomplete="off">
         <div class="vlist" id="vItems"></div>
-        <div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="primary" id="vSave" disabled>Auswahl übernehmen</button></div>
+        <div class="savebar"><button class="primary" id="vSave" disabled>Auswahl übernehmen</button></div>
       </div>
       <p class="hint" id="vMsg"></p>
-      <p class="hint">Das Echo braucht Matter-Unterstützung (z. B. Echo 4. Gen., Echo Dot ab 4. Gen., Echo Show). In Home Assistant tragen freigegebene Geräte das Label „Sprachsteuerung“. <a role="button" tabindex="0" id="vReset">Kopplung zurücksetzen</a></p>
+      <p class="hint">Du brauchst einen Lautsprecher oder ein Display mit Matter im Heimnetz, z. B. Echo oder Echo Dot ab 4. Generation, Echo Show, Google Nest Mini, Nest Hub, HomePod oder Apple TV. In Home Assistant tragen freigegebene Geräte das Label „Sprachsteuerung“.</p>
+      <p class="hint hidden" id="vResetRow"><button type="button" class="lnk" id="vReset">Kopplung zurücksetzen</button></p>
     </div>
   </div>
 
@@ -793,7 +856,7 @@
       <ul id="updateNotes"></ul>
       <div class="actions">
         <a class="primary" id="updateGo" target="_top" rel="noopener" style="display:block;text-align:center">Jetzt aktualisieren</a>
-        <button class="btn2" id="updateLater" type="button">Später</button>
+        <button class="btn2" id="updateLater" type="button" style="cursor:pointer;width:100%;justify-content:center">Später</button>
       </div>
       <p class="hint">Vorher legt Home Assistant eine Sicherung an. Haglo Assist startet danach neu, deine Einstellungen bleiben erhalten.</p>
     </div>
@@ -804,9 +867,9 @@
       <button class="close" id="localClose" aria-label="Schließen">×</button>
       <h3>Haglo Local <span class="kind">Beta</span></h3>
       <p class="now">Das eigene Haglo-Sprachmodell läuft direkt auf deinem Hub. Einfache Befehle – schalten, dimmen, Rollläden, Heizung, Szenen, Fragen nach Werten – versteht es ohne Internet und ohne dein Kontingent. Für alles Größere (Dashboards, Automationen, Reparaturen) den Modus „Auto“ wählen – im Modus „Lokal“ geht nichts in die Cloud.</p>
-      <label class="vtoggle"><input type="checkbox" id="lOn"><span><b>Modus „⚡ Lokal“ verwenden</b><br>Gleich wie der Knopf unter dem Eingabefeld. Beim ersten Mal lädt der Hub das Modell (etwa 400 MB).</span></label>
+      <label class="vtoggle"><input type="checkbox" id="lOn"><span><b>Modus „Lokal“ verwenden</b><br>Gleich wie der Knopf unter dem Eingabefeld. Beim ersten Mal lädt der Hub das Modell (etwa 400 MB).</span></label>
       <div class="vpair" id="lState">–</div>
-      <p class="hint">Probier es: „Schreibtisch aus“, „mach es im Büro wärmer“, „ist die Garage zu?“. Antworten von Haglo Local tragen das Zeichen ⚡.</p>
+      <p class="hint">Probier es: „Schreibtisch aus“, „mach es im Büro wärmer“, „ist die Garage zu?“. Unter Antworten von Haglo Local steht „Lokal“.</p>
     </div>
   </div>
 
@@ -821,12 +884,12 @@
   </div>
 
   <div class="sheet-bg hidden" id="fb">
-    <div class="sheet" style="position:relative">
+    <div class="sheet">
       <button class="close" id="fbClose" aria-label="Schließen">×</button>
       <h3>Feedback geben</h3>
-      <p class="hint" style="margin-top:0">Was fehlt dir, was nervt, was sollte besser gehen? Deine Nachricht geht direkt an Haglo.</p>
+      <p class="hint" style="margin:0 0 12px">Was fehlt dir, was nervt, was sollte besser gehen? Deine Nachricht geht direkt an Haglo.</p>
       <form id="fbForm" style="display:flex;flex-direction:column;gap:8px">
-        <textarea id="fbMsg" class="fld" maxlength="2000" rows="5" required placeholder="Dein Feedback …"></textarea>
+        <textarea id="fbMsg" data-focus class="fld" maxlength="2000" rows="5" required placeholder="Dein Feedback …"></textarea>
         <input id="fbMail" class="fld" type="email" maxlength="200" placeholder="E-Mail, falls wir antworten sollen (optional)">
         <button class="primary">Senden</button>
       </form>
@@ -862,6 +925,10 @@
     </div>
   </div>
 
+  <div class="sheet-bg hidden" id="dlg"><div class="sheet"><h3 id="dlgTitle"></h3><p id="dlgText"></p>
+    <div class="row"><button type="button" class="btn2" id="dlgNo">Abbrechen</button><button type="button" class="primary" id="dlgYes" data-focus>OK</button></div></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 let trial = null, pending = null, busy = false;
@@ -880,6 +947,97 @@ let local = { marker: false, maybe: false };
 let wasExpired = false, resetTimer = null;
 let ownerHidden = true;  // Kauf-Hinweis: bleibt verborgen, bis der Status sagt, dass er nicht weggeklickt wurde
 let dialog = [], asking = null;  // Rückfragen der KI: bisherige Antworten und die offene Frage
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+// ---------------------------------------------------------------- Fenster, Rückfragen, kurze Rückmeldungen
+// Alle Fenster (.sheet-bg) verhalten sich gleich: Esc, X oder Tippen daneben schließt das oberste. Der Fokus springt
+// hinein und beim Schließen zurück, dahinter ist nichts bedienbar.
+const stack = [];                       // offene Fenster, das oberste zuletzt: { el, back }
+function sheetChanged(el) {
+  const i = stack.findIndex((s) => s.el === el), shown = !el.classList.contains("hidden");
+  if (shown === i >= 0) return;
+  if (shown) stack.push({ el, back: document.activeElement });
+  const gone = shown ? null : stack.splice(i, 1)[0], top = stack.length ? stack[stack.length - 1].el : null;
+  document.querySelectorAll("body > :not(script):not(#toast)").forEach((x) => { x.inert = !!top && x !== top; });
+  if (shown) {
+    const sh = el.querySelector(".sheet"), first = sh.querySelector("[data-focus]");
+    sh.scrollTop = 0;
+    if (!sh.contains(document.activeElement)) (first || sh).focus({ preventScroll: true });
+  } else if (gone.back && gone.back.isConnected && gone.back !== document.body) gone.back.focus({ preventScroll: true });
+}
+const sheetWatch = new MutationObserver((l) => l.forEach((m) => sheetChanged(m.target)));
+document.querySelectorAll(".sheet-bg").forEach((el) => {
+  const sh = el.querySelector(".sheet"), h = sh.querySelector("h3");
+  sh.tabIndex = -1; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true");
+  if (h) { h.id = h.id || el.id + "H"; sh.setAttribute("aria-labelledby", h.id); }
+  sheetWatch.observe(el, { attributes: true, attributeFilter: ["class"] });
+});
+const anySheet = () => !!document.querySelector(".sheet-bg:not(.hidden)");
+function closeTop() {
+  const s = stack[stack.length - 1]; if (!s) return;
+  (s.el.querySelector(".close") || $("dlgNo")).click();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.isComposing) return;
+  if (!$("moreMenu").classList.contains("hidden")) { $("moreMenu").classList.add("hidden"); return $("moreBtn").focus(); }
+  const m = document.querySelector(".bmenu[open]"); if (m) { m.open = false; return; }
+  closeTop();
+});
+// Schließen nur, wenn schon das Drücken daneben war – sonst schließt sich das Fenster beim Markieren von Text
+let pressed = null, touched = false;    // touched: Nutzer hat schon etwas getan, dann springt kein Hinweis mehr von selbst auf
+document.addEventListener("pointerdown", (e) => { pressed = e.target; touched = true; }, true);
+document.addEventListener("keydown", () => { touched = true; }, true);
+document.addEventListener("click", (e) => {
+  if (e.target.classList.contains("sheet-bg") && pressed === e.target) closeTop();
+  document.querySelectorAll(".bmenu[open]").forEach((m) => { if (!m.contains(e.target)) m.open = false; });
+});
+// Hinweise, die von selbst aufgehen (neue Bedingungen, neue Version, Was ist neu): höchstens einer je Öffnen,
+// nie über einem anderen Fenster und nie, während jemand schon etwas tut
+let autoShown = false;
+const autoOk = () => !autoShown && !touched && !busy && !anySheet();
+
+// Rückfrage in der App statt der grauen Browser-Fenster → true/false
+let dlgEnd = null;
+function askUser({ title, text = "", ok = "OK", no = "Abbrechen", danger = false }) {
+  if (dlgEnd) dlgEnd(false);
+  $("dlgTitle").textContent = title; $("dlgText").textContent = text; $("dlgText").classList.toggle("hidden", !text);
+  $("dlgYes").textContent = ok; $("dlgYes").classList.toggle("danger", danger);
+  $("dlgNo").textContent = no || ""; $("dlgNo").classList.toggle("hidden", !no);
+  $("dlg").classList.remove("hidden");
+  return new Promise((res) => { dlgEnd = (v) => { dlgEnd = null; $("dlg").classList.add("hidden"); res(v); }; });
+}
+$("dlgYes").addEventListener("click", () => dlgEnd && dlgEnd(true));
+$("dlgNo").addEventListener("click", () => dlgEnd && dlgEnd(false));
+const failed = (e) => askUser({ title: "Das hat nicht geklappt", text: e.message || String(e), no: "" });
+let toastTimer = null;
+function toast(text) {
+  $("toast").textContent = text; $("toast").classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), Math.max(2500, text.length * 65));
+}
+// Die Zwischenablage gibt der Browser nur bei https frei; im Heimnetz (http://homeassistant.local) geht es über ein Textfeld
+async function copyText(text) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const t = document.createElement("textarea"), back = document.activeElement;
+    t.value = text; t.readOnly = true; t.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px";
+    (stack.length ? stack[stack.length - 1].el : document.body).append(t);
+    t.focus({ preventScroll: true }); t.select(); t.setSelectionRange(0, text.length);
+    try { ok = document.execCommand("copy"); } catch (x) {}
+    t.remove(); if (back && back.focus) back.focus({ preventScroll: true });
+  }
+  if (ok) toast("Kopiert"); else askUser({ title: "Bitte von Hand kopieren", text, no: "" });
+}
+// Nur neu zeichnen, was sich geändert hat, und den Fokus behalten: Die Übersicht holt alle 20 Sekunden den neuen Stand
+const upper = (t) => t ? t[0].toUpperCase() + t.slice(1) : "";
+function setHtml(el, html) {
+  if (el._html === html) return false;
+  const a = el.contains(document.activeElement) ? document.activeElement : null;
+  const sel = !a ? "" : a.id ? "#" + CSS.escape(a.id) : ["act", "mod", "id", "up", "key"].filter((k) => a.dataset[k] != null).map((k) => `[data-${k}="${CSS.escape(a.dataset[k])}"]`).join("");
+  el.innerHTML = html; el._html = html;
+  const n = sel && el.querySelector(sel); if (n) n.focus({ preventScroll: true });
+  return true;
+}
 
 // Antwortet Home Assistant statt der App (Fehlerseite 502/503, z. B. weil Haglo Assist gerade neu startet oder ein
 // Update einspielt), kam die Anfrage nie bei der App an. Bis 1.2.3 stand dann nur „Ungültige Antwort“ da.
@@ -920,35 +1078,46 @@ async function api(path, body, retried) {
   if (data.trial) setTrial(data.trial);
   if ("terms_update" in data) showTermsUpdate(data.terms_update);
   if ("update" in data) showUpdate(data.update);
-  if (!data.ok) { const e = new Error(data.error || "Etwas ist schiefgelaufen. Bitte noch einmal versuchen."); e.code = data.error; throw e; }
+  if (!data.ok) { const e = new Error(data.error || "Etwas ist schiefgelaufen. Bitte noch einmal versuchen."); e.code = data.error; e.status = data.status; throw e; }
   return data;
 }
 
 // Neue Nutzungsbedingungen/Datenschutzerklärung: freundlich fragen, nichts sperren (Chat und KI laufen weiter).
 // Die aktuelle Fassung brauchen nur Fernzugriff und Cloud-Backup. „Später“ blendet den Hinweis für einen Tag aus;
 // force zeigt ihn sofort, z. B. wenn der Haglo-Server beim Fernzugriff consent_required meldet.
-let termsBlocked = false;
+let termsMode = false;     // Fenster zeigt „Neue Bedingungen“ statt „Kostenlos starten“
 function showTermsUpdate(on, force) {
-  $("consentNew").classList.toggle("hidden", !on);
-  $("consentLater").classList.toggle("hidden", !on);
-  if (!on) { termsBlocked = false; return; }
+  if (!on) { termsMode = false; return; }
   let later = 0;
   try { later = +localStorage.getItem("haglo.termsLater") || 0; } catch (e) {}
-  if (!force && Date.now() - later < 86400000) return;
-  termsBlocked = true;
-  for (const id of ["consentOffer", "consentBought"]) $(id).classList.add("hidden");
-  $("consentTitle").textContent = "Neue Bedingungen";
-  $("accept").textContent = "Zustimmen";
+  if (!force && (Date.now() - later < 86400000 || !autoOk())) return;
+  autoShown = termsMode = true;
+  openConsent(true);
+}
+// Ein Fenster für zwei Anlässe: zum ersten Mal zustimmen oder der neuen Fassung zustimmen
+function openConsent(keep) {
+  if (!keep) termsMode = !!(trial && trial.accepted);
+  // Gerät mit Zettel der Haglo-Einrichtung: schon vor dem Start zeigen, dass Lite inklusive ist
+  const bought = !termsMode && local.marker;
+  $("consentNew").classList.toggle("hidden", !termsMode);
+  $("consentLater").classList.toggle("hidden", !termsMode);
+  $("consentOffer").classList.toggle("hidden", termsMode);
+  $("consentBought").classList.toggle("hidden", termsMode || bought);
+  $("consentTitle").textContent = termsMode ? "Neue Bedingungen" : bought ? "Lite aktivieren" : "Kostenlos starten";
+  $("consentOffer").innerHTML = bought ? "Dieses Gerät wurde bei Haglo gekauft: <b>Lite ist mindestens 12 Monate ohne Aufpreis inklusive</b> – kein Abo, keine Zahlungsdaten"
+    : "Free für alle – kein Abo, keine Zahlungsdaten";
+  $("accept").textContent = termsMode ? "Zustimmen" : bought ? "Zustimmen & Lite aktivieren" : "Zustimmen & loslegen";
+  $("agree").checked = false; $("accept").disabled = true;
   $("consent").classList.remove("hidden");
-  $("updateSheet").classList.add("hidden");
 }
 
 // Neue Version der App: Hinweis mit den Neuerungen; „Später“ blendet ihn für einen Tag aus
-function showUpdate(u) {
-  if (!u || termsBlocked) return;
+function showUpdate(u, force) {
+  if (!u) return;
   let later = null;
   try { later = JSON.parse(localStorage.getItem("haglo.updateLater") || "null"); } catch (e) {}
-  if (later && later.v === u.version && Date.now() - later.t < 86400000) return;
+  if (!force && ((later && later.v === u.version && Date.now() - later.t < 86400000) || !autoOk())) return;
+  autoShown = true;
   $("updateTitle").textContent = `Neue Version ${u.version} verfügbar`;
   $("updateFrom").textContent = `Du nutzt Version ${u.current}. Neu:`;
   $("updateNotes").innerHTML = (u.notes.length ? u.notes : ["Verbesserungen und Fehlerbehebungen"]).map((n) => `<li>${esc(n)}</li>`).join("");
@@ -979,6 +1148,7 @@ document.querySelectorAll(".mode [data-mode]").forEach((b) => b.addEventListener
 showMode();
 
 function setTrial(t) {
+  if (t.unknown && trial && !trial.unknown) return;      // Haglo-Server gerade nicht erreichbar: letzter bekannter Stand gilt weiter
   trial = t;
   for (const id of ["terms", "termsLink"]) $(id).href = t.terms_url;
   for (const id of ["privacy", "privacyLink"]) $(id).href = t.privacy_url;
@@ -996,14 +1166,8 @@ function setTrial(t) {
   $("owner").classList.toggle("hidden", !gift || ownerHidden);
   if (gift) $("owner").innerHTML = `<span class="txt" data-plans-open>Danke für deinen Kauf bei Haglo: <b>${esc(t.plan_name)} ist bei deinem Gerät inklusive</b>${until ? `, mindestens bis ${until}` : ""}.</span>
     <button class="x" id="ownerClose" aria-label="Hinweis schließen" title="Nicht mehr anzeigen">×</button>`;
-  // Vom Server bestätigtes Haglo-Gerät: schon vor dem Start zeigen, dass Lite inklusive ist
-  // Gerät mit Zettel der Haglo-Einrichtung: schon vor dem Start zeigen, dass Lite inklusive ist
   const bought = !t.accepted && local.marker;
-  $("consentTitle").textContent = bought ? "Lite aktivieren" : "Kostenlos starten";
-  $("consentOffer").innerHTML = bought ? "Dieses Gerät wurde bei Haglo gekauft: <b>Lite ist mindestens 12 Monate ohne Aufpreis inklusive</b> – kein Abo, keine Zahlungsdaten"
-    : "Free für alle – kein Abo, keine Zahlungsdaten";
-  $("consentBought").classList.toggle("hidden", bought);
-  $("accept").textContent = bought ? "Zustimmen & Lite aktivieren" : "Zustimmen & loslegen";
+  if (t.unknown) { p.classList.add("hidden"); return; }   // ohne Verbindung zum Haglo-Server nichts anbieten
   if (!t.accepted) { p.textContent = bought ? "Lite inklusive · Loslegen" : "Kostenlos starten"; p.classList.add("cta"); }
   else if (t.expired) { p.textContent = `${t.plan_name || ""} · Cloud-Limit erreicht`; p.classList.add("end"); }
   else if (!t.plan) { p.textContent = "Haglo Assist"; }
@@ -1074,7 +1238,7 @@ function freeze() {
     cur.firstChild.innerHTML = `<span class="ok-dot">✓</span> ${esc(head.textContent.replace(/\?$/, "").replace(/ übertragen$/, ""))} – ${how}`;
     cur = null; return;
   }
-  cur.querySelectorAll("button:not([data-undo]), input").forEach((b) => { b.disabled = true; });
+  cur.querySelectorAll("button:not([data-undo]), input, textarea").forEach((b) => { b.disabled = true; });
   cur.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
   cur.classList.add("was"); cur = null;
 }
@@ -1147,7 +1311,7 @@ async function renderDiagrams(root) {
     const sc = document.createElement("script");
     sc.src = "static/vendor/mermaid.min.js"; sc.onload = ok; sc.onerror = fail; document.head.append(sc);
   }).then(() => window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", fontFamily: "Work Sans, system-ui, sans-serif",
-    theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "neutral" }));
+    theme: document.documentElement.dataset.theme === "dark" ? "dark" : "neutral" }));
   try { await mermaidReady; } catch (e) { return; }      // ohne Bibliothek bleibt der Text stehen
   for (const el of items) {
     el.classList.add("done");
@@ -1240,7 +1404,7 @@ function historyMsg(h) {
       ${s.url ? '<span class="go2" aria-hidden="true">›</span>' : ""}</a>`).join("")}</div>` : "";
   const undo = h.can_undo ? `<div class="links"><button class="undo" data-undo="${esc(h.id)}">Rückgängig</button></div>` : "";
   const lok = h.local ? `<div class="lok" title="Direkt auf dem Hub, ohne Internet und Kontingent">Lokal</div>`
-    : h.route ? `<div class="lok cloud">☁ Cloud${upsell(h)}</div>` : "";
+    : h.route ? `<div class="lok cloud">Cloud${upsell(h)}</div>` : "";
   return (h.wish ? `<div class="msg user"><div class="bub">${esc(shownWish(h.wish))}</div></div>` : "")
     + `<div class="msg bot${h.undone ? " was" : ""}"><div class="bub">${body}${steps}${open ? `<div class="actions">${open}</div>` : ""}${undo}${undone}${lok}</div>
        <span class="when2">${stamp(h.ts)}</span></div>`;
@@ -1283,7 +1447,7 @@ $("result").addEventListener("click", async (e) => {
   if (!b) return;
   b.disabled = true; b.textContent = "Wird rückgängig gemacht …";
   try { await api("api/history/undo", { id: b.dataset.undo }); await loadHistory(); }
-  catch (err) { b.disabled = false; b.textContent = "Rückgängig"; alert(err.message); }
+  catch (err) { b.disabled = false; b.textContent = "Rückgängig"; failed(err); }
 });
 // „Verlauf“ unten: immer ins Gespräch wechseln und den bisherigen Verlauf aufgeklappt zeigen
 $("histLink").addEventListener("click", async () => {
@@ -1300,12 +1464,13 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("click", async (e) => {
   if (!e.target.closest("[data-clear]")) return;
-  if (!confirm("Den Gesprächsverlauf leeren? Deine Dashboards, Automationen und Versionen bleiben erhalten.")) return;
-  try { await api("api/history/clear", {}); cur = null; started = false; $("result").innerHTML = ""; hasThread(); } catch (e) { alert(e.message); }
+  if (!await askUser({ title: "Verlauf leeren?", text: "Deine Dashboards, Automationen und Versionen bleiben erhalten.", ok: "Leeren", danger: true })) return;
+  try { await api("api/history/clear", {}); cur = null; started = false; $("result").innerHTML = ""; hasThread(); toast("Verlauf geleert"); } catch (e) { failed(e); }
 });
 
 // Läuft noch eine Anfrage (z. B. Seite währenddessen verlassen), bis zum Ergebnis warten
 async function waitForJob(job) {
+  setView("chat");                     // sonst wäre die Eingabe auf der Übersicht ohne Erklärung gesperrt
   busy = true; setInputs(false);
   addUser(job.wish); typing("Ich arbeite noch daran …");
   for (let i = 0; i < 120; i++) {
@@ -1317,6 +1482,7 @@ async function waitForJob(job) {
   await loadHistory();
 }
 
+let ready = false;         // Status gelesen: erst dann steht fest, ob jemand schon zugestimmt hat
 async function init() {
   try {
     const s = await api("api/status");
@@ -1327,23 +1493,37 @@ async function init() {
       $("tagline").textContent = "Sag, was du brauchst. Ich baue Dashboards und Automationen und schalte deine Geräte.";
       $("autosLink").classList.remove("hidden");
     }
-    $("wish").value = mem.get("draft") || "";
-    if (innerWidth < 520) $("wish").placeholder = "Was brauchst du?";   // der lange Text passt am Handy nicht
+    if (!$("wish").value) $("wish").value = mem.get("draft") || "";
+    fit();
     await loadHistory();
     if (s.busy) waitForJob(s.busy);
-    else if (trial && !trial.accepted && (s.haglo_marker || s.preinstalled)) showWelcome(s.haglo_marker);
+    else if (trial && !trial.accepted && !trial.unknown && (s.haglo_marker || s.preinstalled)) showWelcome(s.haglo_marker);
     else if (mem.get("question")) { const m = mem.get("question"); dialog = m.dialog || []; showQuestion(m.wish, m.label, m.q); }
     else if (mem.get("automations")) { const m = mem.get("automations"); showAutomations(m.wish, m.erklaerung, m.items); }
     let m = `${s.entities} ${s.entities === 1 ? "Gerät" : "Geräte"} in ${s.areas.length} ${s.areas.length === 1 ? "Raum" : "Räumen"} erkannt`;
     if (!s.api_key) m += " · ⚠ API-Schlüssel fehlt";
     $("meta").textContent = m;
     if (s.hub_id) $("hubId").textContent = "Deine Hub-ID, falls du Fragen zu deinen Daten hast: " + s.hub_id;
+    ready = true;
+    if (ovData) { renderOverview(ovData); maybeWhatsNew(ovData); }
   } catch (e) {
     $("meta").textContent = "Geräte konnten nicht gelesen werden: " + e.message;
   }
 }
 
-$("wish").addEventListener("input", () => mem.set("draft", $("wish").value));
+// Die Eingabe wächst mit dem Text; Enter schickt ab, Umschalt+Enter macht eine neue Zeile
+function fit() {
+  const w = $("wish"); w.style.height = "";
+  if (w.scrollHeight > w.clientHeight + 2) w.style.height = w.scrollHeight + "px";
+  w.style.overflowY = w.scrollHeight > w.clientHeight + 2 ? "auto" : "hidden";
+}
+addEventListener("resize", fit);
+if (innerWidth < 520) $("wish").placeholder = "Was brauchst du?";   // der lange Text passt am Handy nicht
+$("wish").addEventListener("input", () => { mem.set("draft", $("wish").value); fit(); });
+$("wish").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault(); run($("wish").value.trim());
+});
 $("form").addEventListener("submit", (e) => { e.preventDefault(); run($("wish").value.trim()); });
 // „⋯“-Menü: öffnen/schließen; ein Klick auf einen Eintrag schließt es wieder
 $("moreBtn").addEventListener("click", (e) => { e.stopPropagation(); const m = $("moreMenu"); m.classList.toggle("hidden");
@@ -1354,28 +1534,31 @@ $("moreMenu").addEventListener("click", (e) => { if (e.target.closest("#devbar")
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => run(c.dataset.w, c.textContent)));
 
 function run(wish, label) {
-  if (busy || !wish) { if (!wish) $("wish").focus(); return; }
-  if (trial && !trial.accepted) { pending = [wish, label]; $("consent").classList.remove("hidden"); return; }
+  if (!wish) return $("wish").focus();
+  if (busy) return toast("Einen Moment, ich bin noch mit deiner letzten Anfrage beschäftigt.");
+  // Ohne Verbindung zum Haglo-Server trotzdem versuchen: Schalten und einfache Fragen laufen direkt auf dem Hub
+  if (trial && !trial.accepted && !trial.unknown) { pending = [wish, label]; return openConsent(); }
   generate(wish, label);
 }
 
 $("agree").addEventListener("change", (e) => { $("accept").disabled = !e.target.checked; });
-$("consentLater").addEventListener("click", () => {
-  try { localStorage.setItem("haglo.termsLater", String(Date.now())); } catch (e) {}
-  termsBlocked = false; pending = null;
+function closeConsent() {
+  if (termsMode) try { localStorage.setItem("haglo.termsLater", String(Date.now())); } catch (e) {}
+  termsMode = false; pending = null;
   $("consent").classList.add("hidden");
-});
+}
+$("consentLater").addEventListener("click", closeConsent);
+$("consentClose").addEventListener("click", closeConsent);
 $("accept").addEventListener("click", async () => {
   $("accept").disabled = true;
   try {
     await api("api/consent", { version: (trial && trial.terms_version) || "2026-10-14" });
     $("consent").classList.add("hidden");
-    if (termsBlocked) termsBlocked = false;
-    $("consentLater").classList.add("hidden");
     if (welcomed && !pending) dismiss();
     if (pending) generate(...pending);
-    pending = null;
-  } catch (e) { alert(e.message); $("accept").disabled = false; }
+    else { toast(termsMode ? "Danke, das war’s schon." : "Alles bereit. Sag einfach, was du brauchst."); if (document.body.classList.contains("view-ov")) loadOverview(); }
+    pending = null; termsMode = false;
+  } catch (e) { failed(e); $("accept").disabled = false; }
 });
 
 const steps = ["Ich überlege …", "Ich überlege, was am besten passt …", "Ich arbeite daran …", "Fast fertig …"];
@@ -1385,10 +1568,11 @@ async function generate(wish, label, keepDialog, allowStates) {
   granted = allowStates ? { ...granted, ...(allowStates === true ? { states: true } : allowStates) } : (keepDialog ? granted : {});
   if (!keepDialog) dialog = [];
   asking = null; mem.set("question", null); mem.set("automations", null);
+  if (document.body.classList.contains("view-ov")) setView("chat");
   busy = true; setInputs(false);
   if (!keepDialog && !allowStates) addUser(label || wish);   // Antworten auf Rückfragen stehen schon im Faden
   else freeze();
-  $("wish").value = "";
+  $("wish").value = ""; fit();
   let i = 0; typing(steps[0]);
   const t = setInterval(() => { i = Math.min(i + 1, steps.length - 1); if ($("loadText")) $("loadText").textContent = steps[i]; }, 7000);
   try {
@@ -1410,9 +1594,13 @@ async function generate(wish, label, keepDialog, allowStates) {
     if (r.confirm_device) { showConfirmDevice(wish, r.confirm_device); return; }
     dismiss(); await loadHistory();      // das Ergebnis steht jetzt als Eintrag im Verlauf, mit „Rückgängig“
   } catch (e) {
-    if (e.code === "consent_required") { dismiss(); pending = [wish, label]; $("consent").classList.remove("hidden"); }
+    if (e.code === "consent_required") { dismiss(); pending = [wish, label]; openConsent(); }
     else if (e.code === "trial_expired") showExpired();      // nur Cloud-Wünsche; Lokales läuft weiter
-    else showResult(`<p class="err">Das hat nicht geklappt: ${esc(e.message)}</p>`);
+    else {
+      // Bei „dauert länger“ (504) arbeitet Haglo Assist vielleicht noch daran: dann nicht zum Wiederholen einladen
+      showResult(`<p class="err">Das hat nicht geklappt: ${esc(e.message)}</p>${e.status === 504 ? "" : '<div class="actions"><button class="btn2" id="again">Noch einmal versuchen</button></div>'}`);
+      if ($("again")) $("again").onclick = () => { if (busy) return; dismiss(); generate(wish, label, true); };
+    }
   } finally {
     clearInterval(t);
     if (cur && cur.querySelector(".typing")) dismiss();
@@ -1437,7 +1625,7 @@ function showWelcome(sure) {
   : `${gift("Willkommen bei Haglo Assist", ["Bei Haglo gekauft? Dann gehört <b>Lite</b> zu deinem Gerät", "Mindestens 12 Monate ohne Aufpreis", "Kein Abo, keine Zahlungsdaten", "Das bestätigen wir, sobald du loslegst"])}
     ${examples}
     <div class="actions"><button class="primary" id="welcomeGo">Loslegen</button></div>`);
-  $("welcomeGo").onclick = () => $("consent").classList.remove("hidden");
+  $("welcomeGo").onclick = () => openConsent();
 }
 
 // ---------------------------------------------------------------- Rückfragen
@@ -1561,8 +1749,7 @@ function renderPlans() {
       `<th class="${cls(k)}">${k === curKey ? '<span class="pbadge cur">Dein Plan</span>' : k === rec ? '<span class="pbadge">Empfohlen</span>' : ""}<div class="pn">${esc(catalog.plans[k].name)}</div><div class="pp">${trial.included_plan === k ? "inklusive" : price(k)}</div></th>`).join("")}</tr></thead><tbody>${
     rows.map((r) => r.length === 1 ? `<tr class="grp"><td colspan="${keys.length + 1}">${r[0]}</td></tr>`
       : `<tr><td>${r[0]}</td>${r[1].map((v, i) => `<td class="${cls(keys[i])}">${v}</td>`).join("")}</tr>`).join("")}
-    <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>
-    <p class="hint">Zum Vergleich: Home Assistant Link kostet 7,50 € im Monat und hat keine KI.</p>`;
+    <tr class="act"><td></td>${keys.map((k) => `<td class="${cls(k)}">${cell(k)}</td>`).join("")}</tr></tbody></table></div>`;
 }
 
 // Stripe-Seite in neuem Tab öffnen. Der Tab wird sofort beim Klick geöffnet,
@@ -1582,7 +1769,7 @@ async function toStripe(path, body) {
 
 async function devSet(body) {
   try { await api("api/dev", body); if (!trial.expired) { dismiss(); setInputs(true); } renderPlans(); loadOverview(); }
-  catch (e) { alert(e.message); }
+  catch (e) { failed(e); }
 }
 $("devPlan").addEventListener("change", () => devSet({ plan: $("devPlan").value || null }));
 $("devReset").addEventListener("click", () => devSet({ plan: $("devPlan").value || null, reset_limits: true }));
@@ -1595,28 +1782,27 @@ $("owner").addEventListener("click", async (e) => {
   } else if (e.target.closest("[data-plans-open]")) openPlans();
 });
 // Vor der Zustimmung öffnet die Anzeige oben rechts das Zustimmungsfenster, danach die Planübersicht
-const pillAction = () => (trial && !trial.accepted ? $("consent").classList.remove("hidden") : openPlans());
+const pillAction = () => (trial && !trial.accepted && !trial.unknown ? openConsent() : openPlans());
 $("pill").addEventListener("click", pillAction);
 $("pill").addEventListener("keydown", (e) => { if (e.key === "Enter") pillAction(); });
 $("planLink").addEventListener("click", openPlans);
 $("planLink").addEventListener("keydown", (e) => { if (e.key === "Enter") openPlans(); });
-$("consent").addEventListener("click", (e) => { if (e.target === $("consent")) $("consent").classList.add("hidden"); });
 $("plansClose").addEventListener("click", () => $("plans").classList.add("hidden"));
 // Feedback: geht als Nachricht an Haglo (mit Hub-ID, ohne Gesprächsverlauf)
-$("feedback").addEventListener("click", () => { $("fbDone").classList.add("hidden"); $("fbForm").classList.remove("hidden"); $("fb").classList.remove("hidden"); $("fbMsg").focus(); });
+const openFeedback = () => { $("fbDone").classList.add("hidden"); $("fbForm").classList.remove("hidden"); $("fb").classList.remove("hidden"); };
+$("feedback").addEventListener("click", openFeedback);
+$("feedbackMenu").addEventListener("click", openFeedback);
 $("fbClose").addEventListener("click", () => $("fb").classList.add("hidden"));
-$("fb").addEventListener("click", (e) => { if (e.target === $("fb")) $("fb").classList.add("hidden"); });
 $("fbForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("fbForm").querySelector("button"); btn.disabled = true;
   try {
     await api("api/request", { kind: "feedback", item: "Feedback", message: $("fbMsg").value.trim(), contact: $("fbMail").value.trim() });
     $("fbForm").reset(); $("fbForm").classList.add("hidden"); $("fbDone").classList.remove("hidden");
-  } catch (err) { alert("Das hat nicht geklappt: " + err.message); }
+  } catch (err) { failed(err); }
   finally { btn.disabled = false; }
 });
 $("plans").addEventListener("click", (e) => {
-  if (e.target === $("plans")) return $("plans").classList.add("hidden");
   const plan = e.target.closest("[data-plan]");
   if (plan) return toStripe("api/checkout", { plan: plan.dataset.plan, interval });
   if (e.target.closest("[data-portal]")) toStripe("api/portal");
@@ -1632,14 +1818,17 @@ $("seg").addEventListener("click", (e) => {
 $("result").addEventListener("click", (e) => { if (e.target.closest("[data-plans]")) openPlans(); });
 $("askForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const btn = $("askForm").querySelector("button"); btn.disabled = true;
   try {
     await api("api/request", { kind: "integration", item: $("askItem").value.trim(), message: $("askMsg").value.trim(), contact: $("askMail").value.trim() });
     $("askForm").reset(); $("askDone").classList.remove("hidden");
-  } catch (err) { planHint(err.message, true); }
+  } catch (err) { failed(err); }
+  btn.disabled = false;
 });
 // Nach der Rückkehr von Stripe den Plan neu laden.
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || busy) return;
+  if (document.body.classList.contains("view-ov")) loadOverview();      // im Hintergrund ruht das Nachladen
   try { await api("api/status"); renderPlans(); } catch (e) {}
 });
 
@@ -1657,7 +1846,7 @@ function showAutomations(wish, erklaerung, items) {
     ${items.map(autoCard).join("")}
     <div class="actions" style="justify-content:flex-start"><button class="primary" id="autoYes">${change && one ? "Ändern" : "Anlegen"}</button>
       <button class="btn2" id="autoNo">Verwerfen</button></div>
-    <p class="hint">Du findest alles später unter „Automationen“ und kannst es dort wieder löschen.</p></div>`);
+    <p class="hint">Du findest alles später unter „Automationen“ und kannst es dort ausschalten oder löschen.</p></div>`);
   $("autoNo").onclick = () => { mem.set("automations", null); dismiss(); };
   $("autoYes").onclick = async () => {
     $("autoYes").disabled = true;
@@ -1774,6 +1963,7 @@ async function runRepair(steps, wish, erklaerung, btn, other) {
   try {
     const r = await api("api/repair/apply", { steps, wish, erklaerung });
     dismiss(); await loadHistory();
+    if (steps.some((x) => x.art === "update_installieren")) pollJob();
     // Was nicht geklappt hat und was du tun kannst, steht schon im Verlauf – hier nur noch andere Wege, falls es welche gibt
     const alts = r.alternatives || [];
     if (!(r.failed || []).length || !alts.length) return;
@@ -1886,25 +2076,35 @@ async function openAutos() {
   try {
     const r = await api("api/automations");
     $("alist").innerHTML = r.automations.length ? r.automations.map((a) => `<div class="ver">
-        <div class="info"><div class="when">${esc(a.alias)} <span class="kind">${ART[a.art] || ""}${a.on ? "" : " · ausgeschaltet"}</span></div>
-        <div class="what">${esc([a.wann, a.was].filter(Boolean).join(" → "))}</div></div>
-        <button class="btn2" data-del="${esc(a.id)}">Löschen</button></div>`).join("")
+        <div class="info"><div class="when">${esc(a.alias)} <span class="kind">${ART[a.art] || ""}</span></div>
+        <div class="what">${esc([a.wann, a.was].filter(Boolean).join(" → "))}</div>
+        <div class="lnks">${a.url ? `<a class="lnk" href="${esc(a.url)}" target="_top">Bearbeiten</a>` : ""}<button type="button" class="lnk del" data-del="${esc(a.id)}" data-name="${esc(a.alias)}">Löschen</button></div></div>
+        ${a.can_switch ? `<label class="sw" title="${a.on ? "Ist eingeschaltet" : "Ist ausgeschaltet"}"><input type="checkbox" role="switch" data-sw="${esc(a.id)}" data-name="${esc(a.alias)}" aria-label="${esc(a.alias)} eingeschaltet"${a.on ? " checked" : ""}></label>` : ""}</div>`).join("")
       : `<p class="now">Noch nichts. Schreib zum Beispiel: „Wenn sich im Flur etwas bewegt, mach das Licht an.“</p>`;
     $("optForeign").checked = r.foreign_automations; $("optStates").checked = r.states_allowed;
   } catch (e) { $("aHint").textContent = e.message; $("aHint").classList.add("err"); }
 }
-$("optForeign").addEventListener("change", (e) => api("api/prefs", { foreign_automations: e.target.checked }).catch(() => {}));
-$("optStates").addEventListener("change", (e) => api("api/prefs", { states_allowed: e.target.checked }).catch(() => {}));
+async function setPref(box, key) {
+  try { await api("api/prefs", { [key]: box.checked }); toast("Gespeichert"); } catch (e) { box.checked = !box.checked; failed(e); }
+}
+$("optForeign").addEventListener("change", (e) => setPref(e.target, "foreign_automations"));
+$("optStates").addEventListener("change", (e) => setPref(e.target, "states_allowed"));
 $("autosLink").addEventListener("click", openAutos);
 $("autosLink").addEventListener("keydown", (e) => { if (e.key === "Enter") openAutos(); });
 $("autosClose").addEventListener("click", () => $("autos").classList.add("hidden"));
-$("autos").addEventListener("click", async (e) => {
-  if (e.target === $("autos")) return $("autos").classList.add("hidden");
+$("alist").addEventListener("change", async (e) => {
+  const b = e.target, id = b.dataset.sw; if (!id) return;
+  const on = b.checked; b.disabled = true;
+  try { await api("api/automations/switch", { id, on }); b.parentNode.title = on ? "Ist eingeschaltet" : "Ist ausgeschaltet"; toast(`„${b.dataset.name}“ ist ${on ? "eingeschaltet" : "ausgeschaltet"}.`); }
+  catch (err) { b.checked = !on; failed(err); }
+  b.disabled = false;
+});
+$("alist").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-del]");
-  if (!b) return;
+  if (!b || !await askUser({ title: `„${b.dataset.name}“ löschen?`, text: "Sie wird aus Home Assistant entfernt und läuft dann nicht mehr.", ok: "Löschen", danger: true })) return;
   b.disabled = true;
-  try { await api("api/automations/delete", { id: b.dataset.del }); openAutos(); loadHistory(); }
-  catch (err) { $("aHint").textContent = err.message; $("aHint").classList.add("err"); b.disabled = false; }
+  try { await api("api/automations/delete", { id: b.dataset.del }); toast("Gelöscht"); openAutos(); loadHistory(); }
+  catch (err) { failed(err); b.disabled = false; }
 });
 
 // ---------------------------------------------------------------- Sprachsteuerung
@@ -1914,10 +2114,11 @@ function vRender() {
   const list = vItems.filter((i) => !q || (i.name + " " + i.area + " " + i.art).toLowerCase().includes(q));
   $("vItems").innerHTML = list.length ? list.map((i) => `<label class="vitem"><input type="checkbox" data-v="${esc(i.id)}"${vChosen.has(i.id) ? " checked" : ""}>
       <div class="info"><div class="n">${esc(i.name)} <span class="kind">${esc(i.art)}</span></div>
-      <div class="d">${esc([i.area, i.alexa !== i.name ? `in Alexa: „${i.alexa}“` : ""].filter(Boolean).join(" · "))}</div></div></label>`).join("")
+      <div class="d">${esc([i.area, i.alexa !== i.name ? `per Sprache: „${i.alexa}“` : ""].filter(Boolean).join(" · "))}</div></div></label>`).join("")
     : `<p class="now">${vItems.length ? "Nichts gefunden." : "Keine schaltbaren Geräte gefunden."}</p>`;
   const before = new Set(vItems.filter((i) => i.on).map((i) => i.id));
   $("vSave").disabled = before.size === vChosen.size && [...vChosen].every((x) => before.has(x));
+  $("vSave").textContent = `Auswahl übernehmen (${vChosen.size})`;
 }
 const PAIR_SVG = '<svg viewBox="0 0 52 52" width="52" height="52"><circle class="ring" cx="26" cy="26" r="23" fill="none" stroke-width="3"/><path class="tick" d="M15 27l7 7 15-16" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let qrLib = null;
@@ -1992,7 +2193,7 @@ async function openVoice(keep) {
   try {
     const r = await api("api/voice");
     vItems = r.items; if (!keep) vChosen = new Set(r.items.filter((i) => i.on).map((i) => i.id));
-    $("vOn").checked = r.enabled; $("vBody").classList.toggle("hidden", !r.enabled);
+    $("vOn").checked = r.enabled; $("vBody").classList.toggle("hidden", !r.enabled); $("vResetRow").classList.toggle("hidden", !r.enabled);
     vPair(r); vRender();
     clearTimeout(vTimer);
     if (r.enabled && !r.paired && !$("voice").classList.contains("hidden")) vTimer = setTimeout(() => openVoice(true), 4000);
@@ -2002,38 +2203,34 @@ function closeVoice() { $("voice").classList.add("hidden"); clearTimeout(vTimer)
 $("voiceLink").addEventListener("click", () => openVoice());
 $("voiceLink").addEventListener("keydown", (e) => { if (e.key === "Enter") openVoice(); });
 $("voiceClose").addEventListener("click", closeVoice);
-$("voice").addEventListener("click", (e) => { if (e.target === $("voice")) closeVoice(); });
 $("vFilter").addEventListener("input", vRender);
 $("vItems").addEventListener("change", (e) => {
   const id = e.target.dataset.v; if (!id) return;
   e.target.checked ? vChosen.add(id) : vChosen.delete(id); vRender();
 });
 $("vOn").addEventListener("change", async (e) => {
-  if (!e.target.checked && !confirm("Sprachsteuerung wirklich ausschalten?\n\nAlexa, Google Home und Apple Home können deine Geräte dann nicht mehr schalten. Die Kopplung bleibt erhalten und geht beim Wiedereinschalten weiter.")) {
-    e.target.checked = true; return;
-  }
-  e.target.disabled = true;
-  try { await api("api/voice", { enabled: e.target.checked }); await openVoice(true); }
-  catch (err) { $("vMsg").textContent = err.message; $("vMsg").classList.add("err"); e.target.checked = !e.target.checked; }
-  e.target.disabled = false;
+  const box = e.target, on = box.checked;
+  if (!on && !await askUser({ title: "Sprachsteuerung ausschalten?", text: "Alexa, Google Home und Apple Home können deine Geräte dann nicht mehr schalten. Die Kopplung bleibt erhalten und geht beim Wiedereinschalten weiter.", ok: "Ausschalten" })) { box.checked = true; return; }
+  box.disabled = true;
+  try { await api("api/voice", { enabled: on }); await openVoice(true); }
+  catch (err) { box.checked = !on; failed(err); }
+  box.disabled = false;
 });
 $("vSave").addEventListener("click", async () => {
   $("vSave").disabled = true; $("vSave").textContent = "Wird übernommen …";
   try {
     const r = await api("api/voice", { entities: [...vChosen] });
     $("vMsg").classList.remove("err");
-    $("vMsg").textContent = r.changed ? "Übernommen. In etwa einer Minute sieht Alexa die Änderung." : "Keine Änderung.";
+    $("vMsg").textContent = "";
+    toast(r.changed ? "Übernommen. In etwa einer Minute steht die Änderung in deiner Sprach-App." : "Keine Änderung.");
     await openVoice(true);
-  } catch (err) { $("vMsg").textContent = err.message; $("vMsg").classList.add("err"); }
-  $("vSave").textContent = "Auswahl übernehmen";
+  } catch (err) { failed(err); vRender(); }
 });
 $("vReset").addEventListener("click", async () => {
-  const b = $("vReset");
-  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Wirklich zurücksetzen? Alexa verliert die Geräte."; setTimeout(() => { delete b.dataset.sure; b.textContent = "Kopplung zurücksetzen"; }, 6000); return; }
-  delete b.dataset.sure; b.textContent = "Kopplung zurücksetzen";
+  if (!await askUser({ title: "Kopplung zurücksetzen?", text: "Alexa, Google Home und Apple Home verlieren die Geräte. Danach koppelst du neu.", ok: "Zurücksetzen", danger: true })) return;
   $("vMsg").classList.remove("err"); $("vMsg").textContent = "Kopplung wird zurückgesetzt …";
-  try { await api("api/voice/reset", {}); $("vMsg").textContent = "Zurückgesetzt. In der Alexa-App die alten Geräte entfernen und neu koppeln."; openVoice(true); }
-  catch (err) { $("vMsg").textContent = err.message; $("vMsg").classList.add("err"); }
+  try { await api("api/voice/reset", {}); $("vMsg").textContent = "Zurückgesetzt. Entferne in deiner Sprach-App die alten Geräte und koppele neu."; openVoice(true); }
+  catch (err) { $("vMsg").textContent = ""; failed(err); }
 });
 
 // ---------------------------------------------------------------- Haglo Local
@@ -2052,7 +2249,6 @@ async function openLocal() {
 }
 $("localLink").addEventListener("click", openLocal);
 $("localClose").addEventListener("click", () => { $("local").classList.add("hidden"); clearTimeout(lTimer); });
-$("local").addEventListener("click", (e) => { if (e.target === $("local")) { $("local").classList.add("hidden"); clearTimeout(lTimer); } });
 $("lOn").addEventListener("change", async (e) => {
   e.target.disabled = true;
   try { await api("api/local", { enabled: e.target.checked }); showMode(e.target.checked ? "lokal" : "auto"); await openLocal(); } catch (err) { $("lState").textContent = err.message; }
@@ -2070,7 +2266,7 @@ async function openVersions() {
     $("vlist").innerHTML = r.versions.length ? r.versions.map((v) => `<div class="ver">
         <div class="info"><div class="when">${when(v.saved_at)} Uhr</div>
         <div class="what">${esc(v.dashboard)} · ${esc(v.label || "Gesicherter Stand")} · ${v.auto ? "automatische Ansicht von Home Assistant" : `${v.views.length} ${v.views.length === 1 ? "Seite" : "Seiten"}, ${v.cards} Kacheln`}</div></div>
-        <button class="btn2" data-restore="${esc(v.id)}">Wiederherstellen</button></div>`).join("")
+        <button class="btn2" data-restore="${esc(v.id)}" data-name="${esc(v.dashboard)}" data-when="${when(v.saved_at)}">Wiederherstellen</button></div>`).join("")
       : `<p class="now">Noch keine Versionen. Die erste entsteht bei deiner nächsten Änderung.</p>`;
     if (r.versions.length) $("vHint").textContent = `Die letzten ${r.max} Versionen bleiben gespeichert.`;
   } catch (e) { $("vHint").textContent = e.message; $("vHint").classList.add("err"); }
@@ -2079,15 +2275,14 @@ async function openVersions() {
 $("versionsLink").addEventListener("click", openVersions);
 $("versionsLink").addEventListener("keydown", (e) => { if (e.key === "Enter") openVersions(); });
 $("versionsClose").addEventListener("click", () => $("versions").classList.add("hidden"));
-$("versions").addEventListener("click", async (e) => {
-  if (e.target === $("versions")) return $("versions").classList.add("hidden");
+$("vlist").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-restore]");
   if (!b) return;
   b.disabled = true;
   try {
     await api("api/restore", { id: b.dataset.restore }); loadHistory();
-    $("versions").classList.add("hidden");
-  } catch (err) { $("vHint").textContent = err.message; $("vHint").classList.add("err"); b.disabled = false; }
+    $("versions").classList.add("hidden"); toast(`„${b.dataset.name}“ ist wieder auf dem Stand vom ${b.dataset.when} Uhr.`);
+  } catch (err) { failed(err); b.disabled = false; }
 });
 
 async function undo() {
@@ -2095,8 +2290,12 @@ async function undo() {
   catch (e) { showResult(`<p class="err">${esc(e.message)}</p>`); }
 }
 
+let typedHere = false;
 function setInputs(on) {
+  if (!on) typedHere = typedHere || document.activeElement === $("wish");
   $("wish").disabled = !on; $("send").disabled = !on;
+  // Am Rechner gleich weiterschreiben können; am Handy würde sonst die Tastatur über der Antwort aufgehen
+  if (on && typedHere) { typedHere = false; if (matchMedia("(pointer: fine)").matches && !anySheet()) $("wish").focus({ preventScroll: true }); }
   document.querySelectorAll(".chip").forEach((c) => (c.disabled = !on));
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -2115,7 +2314,7 @@ const ICON = {
 // Größen genau wie Home Assistant (Einstellungen → Backups): 1024er-Schritte, bis zu 2 Nachkommastellen
 const gb = (b) => { b = b || 0; if (!b) return "0 MB"; const u = ["Bytes", "KB", "MB", "GB", "TB"]; let i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
   let v = parseFloat((b / 1024 ** i).toFixed(2)); if (v >= 1024 && i < u.length - 1) { i++; v = parseFloat((b / 1024 ** i).toFixed(2)); }
-  return `${String(v).replace(".", ",")} ${u[i]}`; };
+  return `${String(v).replace(".", ",")}\u00a0${u[i]}`; };
 const whenIso = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 function card(id, icon, title, badge, body, actions) {
   return `<div class="card" id="card-${id}"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[icon]}</svg>${title}${badge ? " " + badge : ""}</h2>
@@ -2124,7 +2323,7 @@ function card(id, icon, title, badge, body, actions) {
 const svg = (k, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
 const proBadge = '<span class="badge pro">PRO</span>', liteBadge = '<span class="badge pro">Ab Lite</span>';
 let ovData = null, ovTimer = null, ovOpen = "";
-let jobData = null, jobTimer = null, selfState = null;   // direkter Auftrag (Updates / Neu laden), siehe startJob
+let jobData = null, jobTimer = null, selfState = null;   // Updates einspielen, siehe startJob
 
 function setView(v) {
   document.body.classList.toggle("view-ov", v === "ov");
@@ -2133,27 +2332,43 @@ function setView(v) {
   if (v === "ov") loadOverview();
 }
 $("backOv").addEventListener("click", () => setView("ov"));
-// Abschicken auf der Übersicht öffnet den Verlauf
-$("form").addEventListener("submit", () => { if (document.body.classList.contains("view-ov")) setView("chat"); }, true);
-$("ovChips").addEventListener("click", (e) => { const b = e.target.closest("[data-ask]"); if (b) { setView("chat"); run(b.dataset.ask); } });
+$("ovChips").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ask) return run(b.dataset.ask);
+  if (!ovData) await loadOverview();
+  openMod(b.dataset.open);
+});
 
+const reloading = (d) => Object.keys(d.reloads || {}).filter((k) => d.reloads[k].state === "läuft");
+let ovSeq = 0, quickUntil = 0;           // quickUntil: nach einer Aktion kurz öfter nachsehen (z. B. „Verbindet …“)
 async function loadOverview() {
+  const n = ++ovSeq;
+  applyTheme();                         // in Home Assistant inzwischen auf dunkel gestellt?
   try {
-    ovData = await api("api/modules");
+    const d = await api("api/modules");
+    if (n !== ovSeq) return;            // eine neuere Abfrage ist unterwegs
+    for (const [id, x] of Object.entries(d.reloads || {})) if (x.state === "ok" && ((ovData && ovData.reloads || {})[id] || {}).state === "läuft") toast(`${x.name} läuft wieder`);
+    ovData = d;
     // Ein Auftrag läuft (auch nach Neuladen der Seite): Stand abfragen
-    if (ovData.job) { const was = jobBusy(); jobData = ovData.job; if (jobBusy() && !was) pollJob(); }
-    renderOverview(ovData); maybeWhatsNew(ovData);
+    if (d.job) { const was = jobBusy(); jobData = d.job; if (jobBusy() && !was) pollJob(); }
+    renderOverview(d); maybeWhatsNew(d);
+  } catch (e) {
+    if (n !== ovSeq) return;
+    $("ovHero").className = "hero warn";
+    setHtml($("ovHero"), `<div class="hdot"><b style="font-size:26px">!</b></div><div><h1>Übersicht gerade nicht erreichbar</h1><p>${esc(e.status === 504 ? "Home Assistant antwortet gerade nicht." : e.message)} Ich versuche es von selbst weiter.</p></div>`);
   }
-  catch (e) { $("ovHero").innerHTML = `<div class="st">Übersicht nicht ladbar: ${esc(e.message)}</div>`; }
   clearTimeout(ovTimer);
-  if (document.body.classList.contains("view-ov")) { const g = ovData && ovData.backup && backupProgress(ovData.backup); ovTimer = setTimeout(loadOverview, g && g.busy ? 3000 : 20000); }
+  if (!document.body.classList.contains("view-ov") || document.hidden) return;
+  const g = ovData && ovData.backup && backupProgress(ovData.backup);
+  ovTimer = setTimeout(loadOverview, (g && g.busy) || Date.now() < quickUntil || (ovData && (ovData.starting || (ovData.waechter || {}).running || reloading(ovData).length)) ? 3000 : 20000);
 }
 
 // Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
 function backupLabel(x) {
+  if (x.app) return { kind: "Vor Update", title: x.app };
   if (x.automatic || /^automatic backup/i.test(x.name || "")) return { kind: "Automatisch", title: "" };
   const m = /^(.+?) (v?\d[\w.\-]*)$/.exec(x.name || "");
-  if (m && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
+  if (m && x.part !== false && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
   return { kind: "Von Hand", title: /^Haglo \d/.test(x.name || "") ? "" : x.name || "" };
 }
 function niceDay(d) {
@@ -2172,70 +2387,77 @@ function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
   // „Zuletzt gesichert“ zählt nur ganze Sicherungen – die kleinen „Vor Update“-Sicherungen einer App (10 KB) zeigten
   // sonst „Heute“, obwohl die letzte vollständige Sicherung Tage alt sein konnte
-  const rows = b.backups || [], last = rows.find((x) => backupLabel(x).kind !== "Vor Update") || rows[0], lastCloud = rows.find((x) => x.cloud);
-  const nIss = (d.repairs || {}).open, probs = d.problems;
+  const rows = b.backups || [], last = rows.find((x) => !x.part && backupLabel(x).kind !== "Vor Update"), lastCloud = rows.find((x) => x.cloud && !x.part);
+  const probs = d.problems, iss = probs && probs.flatMap((f) => f.kind === "repairs" ? f.refs : []), nIss = iss ? iss.length : (d.repairs || {}).open;   // ohne Ausgeblendete
   const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
-  const todos = [], pills = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
+  const down = !!d.starting || !d.ha, off = "Gerade nicht abrufbar";      // Home Assistant startet oder antwortet nicht: nichts behaupten
+  const todos = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
+  // Zuerst: loslegen (noch nicht zugestimmt) bzw. der neuen Fassung zustimmen
+  if (ready && p.accepted === false && !p.unknown) todos.push(local.marker
+    ? { title: "Lite ist bei deinem Gerät inklusive", text: "Mindestens 12 Monate ohne Aufpreis, kein Abo. Einmal zustimmen, dann kann es losgehen.", act: "start", btn: "Lite aktivieren" }
+    : { title: "Haglo Assist kostenlos starten", text: "Einmal zustimmen, dann baust du Dashboards und Automationen mit einem Satz. Kein Abo, keine Zahlungsdaten.", act: "start", btn: "Loslegen" });
+  else if (p.accepted && p.terms_update) todos.push({ warn: !!(r.on || cloudOn), title: "Neue Bedingungen", text: "Fernzugriff und Cloud-Backup brauchen deine Zustimmung zur neuen Fassung. Alles andere läuft auch so weiter.", act: "terms", btn: "Ansehen" });
   // Fernzugriff
   let rs, rd = "o";
-  if (!r.available) rs = "Kommt bald";
+  if (r.error) { rs = "Gerade nicht abrufbar"; rd = "w"; }
+  else if (!r.available) rs = "Kommt bald";
   else if (!r.allowed) rs = "In Assist PRO enthalten";
   else if (!r.on) rs = "Aus";
-  else if (r.connected) { rs = "Von unterwegs erreichbar"; rd = ""; pills.push(["", "Von unterwegs erreichbar"]); }
-  else { rs = "Verbindet …"; rd = "w"; pills.push(["w", "Fernzugriff verbindet"]); }
+  else if (r.connected) { rs = "Von unterwegs erreichbar"; rd = ""; }
+  else { rs = "Verbindet …"; rd = "w"; }
   mods.push({ id: "remote", icon: "remote", title: "Fernzugriff", sub: rs, dot: rd, pro: r.available && !r.allowed });
   if (r.allowed && r.on && r.available && !r.connected && r.note) todos.push({ warn: true, title: "Fernzugriff verbindet nicht", text: r.note, act: "remote-on", btn: "Neu verbinden" });
   // Backups
   let bs, bd = "";
-  if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
+  if (b.error) { bs = down ? off : "Nicht lesbar"; bd = down ? "o" : "w"; }
   else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
   else {
     bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} ${(b.count || rows.length) === 1 ? "Sicherung" : "Sicherungen"} auf dem Hub`);
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
-  if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", href: "/config/system", btn: "Neu starten" });
+  if (bp.allowed && b.restart && !b.agent) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", act: "ha-restart", btn: "Neu starten" });
   else if (bp.allowed && b.agent && cloudOn && lastCloud && last && !last.cloud && !(bg && bg.busy)
            && new Date(last.date) - new Date(lastCloud.date) > 20 * 36e5)
     // Hochladen schlägt seit Tagen fehl (z. B. Verbindung abgebrochen): bisher stand nur „In der Cloud: Freitag“ da, ohne Warnung
     todos.push({ warn: true, title: "Sicherungen kommen nicht in der Cloud an", text: `Zuletzt in der Haglo Cloud: ${niceDay(lastCloud.date)}. Die neueren liegen nur auf dem Hub. Einmal neu hochladen?`, act: "backup-now", btn: "Jetzt sichern" });
   else if (bp.allowed && b.agent && cloudOn && !lastCloud && last && !(backupProgress(b) || {}).busy) todos.push({ title: "Erste Sicherung außer Haus fehlt noch", text: "Einmal hochladen, danach landet jede automatische Sicherung auch verschlüsselt in der Haglo Cloud.", act: "backup-now", btn: "Jetzt sichern" });
   else if (bp.allowed && b.agent && !cloudOn && !localStorage.getItem("haglo.tipcloud")) todos.push({ tip: true, title: "Empfehlung: Sicherungen auch in die Haglo Cloud", text: "Verschlüsselt außer Haus, falls dem Hub etwas passiert. Lässt sich jederzeit wieder ausschalten.", act: "cloud-on", btn: "Einschalten", done: "tipcloud" });
-  pills.push(lastCloud ? ["", "Backup in der Haglo Cloud"] : last && ageH <= 72 ? ["", "Gesichert"] : ["w", "Backup prüfen"]);
   if (bg && bg.busy) bs = bg.pct != null && bg.pct < 100 ? `Cloud · ${bg.pct} %${bg.eta || ""}` : bg.short || bg.text;
   mods.push({ id: "backup", icon: "backup", title: "Backups", sub: bs, dot: bd, spin: !!(bg && bg.busy), pro: bp.available && !bp.allowed ? "lite" : false });
   // Sprache
   const apps = v.apps || [];
-  const vs = !v.enabled ? "Aus · Alexa, Google, Apple" : v.paired ? (apps.length ? apps.join(", ") : "Gekoppelt") + (v.count != null ? ` · ${v.count} Geräte` : "") : "An · noch nicht gekoppelt";
+  const vs = !v.enabled ? "Aus · Alexa, Google, Apple" : v.paired ? (apps.length ? apps.join(", ") : "Gekoppelt") + (v.count != null ? ` · ${v.count} ${v.count === 1 ? "Gerät" : "Geräte"}` : "") : "An · noch nicht gekoppelt";
   mods.push({ id: "voice", icon: "voice", title: "Sprachsteuerung", sub: vs, dot: v.enabled ? (v.paired ? "" : "w") : "o" });
-  if (v.enabled && v.paired) pills.push(["", (apps[0] || "Sprachsteuerung") + " verbunden"]);
   // Updates
   const ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id)), nUp = ups.length + (u ? 1 : 0);
-  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : "" });
-  if (jobBusy()) todos.push({ title: jobData.kind === "updates" ? "Updates werden eingespielt" : "Integrationen werden neu geladen", text: `${jobData.ok + jobData.failed} von ${jobData.items.length} erledigt. Läuft am Hub weiter, auch wenn du die Seite schließt.`, act: "open-job", btn: "Ansehen" });
-  else if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Du wählst aus, ich spiele sie nacheinander ein und prüfe jede Version.", act: "open-update", btn: "Einspielen" });
+  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : down ? off : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : down ? "o" : "" });
+  if (jobBusy()) todos.push({ title: "Updates werden eingespielt", text: `${jobData.ok + jobData.failed} von ${jobData.items.length} erledigt. Läuft am Hub weiter, auch wenn du die Seite schließt.`, act: "open-job", btn: "Ansehen" });
+  else if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Du wählst aus, ich spiele sie nacheinander ein und prüfe jede Version.", act: "open-update", btn: "Auswählen" });
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
-  pills.push(u ? ["w", "Update verfügbar"] : ["", "Alles aktuell"]);
   // Reparaturen
-  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
-  if (nIss) todos.push({ warn: true, title: `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Sieh dir an, was nicht rund läuft. Integrationen lädst du mit einem Tipp neu.", act: "open-repair", btn: "Ansehen" });
+  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null || (down && !nRep) ? off : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep == null || (down && !nRep) ? "o" : nRep ? "w" : "" });
+  if (nIss === 1 && iss && iss[0].backup) { if (!(bg && bg.busy)) todos.push({ warn: true, title: iss[0].name, text: "Einmal neu sichern, dann ist die Meldung weg.", act: "backup-now", btn: "Jetzt sichern" }); }
+  else if (nIss) todos.push({ warn: true, title: nIss === 1 && iss ? iss[0].name : `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, act: "open-repair", btn: "Ansehen",
+    text: nIss > 1 && iss ? iss.map((x) => x.name).slice(0, 3).join(", ") + (nIss > 3 ? ` und ${nIss - 3} weitere` : "") + "." : iss && iss[0].space != null ? `Noch ${String(iss[0].space).replace(".", ",")} GB frei. Alte Sicherungen löschen schafft Platz.` : "Sieh dir an, was zu tun ist, oder blende sie aus." });
   // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
   const wa = d.waechter || {}, wl = wa.last;
   let ws, wd = "";
-  if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
+  if (p.unknown) { ws = "Gerade nicht abrufbar"; wd = "o"; }
+  else if (!wa.allowed) { ws = "In Assist PRO enthalten"; wd = "o"; }
   else if (wa.running) ws = "Prüft gerade …";
   else if (!wa.enabled) { ws = "Aus"; wd = "o"; }
   else if (!wl && wa.error) { ws = "Letzte Prüfung hat nicht geklappt · nächster Versuch heute Nacht"; wd = "w"; }
   else if (!wl) { ws = "Passt ab heute Nacht auf"; wd = "o"; }
   else if ((wl.new || []).length) { ws = `${wl.new.length} neu entdeckt · ${niceDay(new Date(wl.ts * 1000).toISOString())}`; wd = "w"; }
   else ws = `Passt auf · zuletzt ${niceDay(new Date(wl.ts * 1000).toISOString())}`;
-  mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed });
+  mods.push({ id: "waechter", icon: "guard", title: "Wächter", sub: ws, dot: wd, spin: !!wa.running, pro: !wa.allowed && !p.unknown });
   // Plan
-  const pro = r.allowed || bp.allowed;
-  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: r.allowed ? "KI, Fernzugriff, Backup, Wächter" : bp.allowed ? "KI, Backup · Fernzugriff mit PRO" : "Backup ab Lite, Fernzugriff ab PRO", dot: "" , plain: true });
+  mods.push({ id: "plan", icon: "plan", title: p.plan_name ? `Plan: ${p.plan_name}` : "Plan & Abo", sub: p.unknown ? "Haglo-Server gerade nicht erreichbar" : r.allowed ? "KI, Fernzugriff, Backup, Wächter" : bp.allowed ? "KI, Backup · Fernzugriff mit PRO" : "Backup ab Lite, Fernzugriff ab PRO", dot: "" , plain: true });
   // Empfehlung, wenn sonst nichts offen ist
   if (!todos.length && r.on && r.connected && !localStorage.getItem("haglo.tip2fa")) todos.push({ tip: true, title: "Tipp: Zwei-Faktor-Anmeldung einschalten", text: "Dein Fernzugriff ist an. Mit 2FA kommt niemand nur mit deinem Passwort hinein.", href: "/profile/security", btn: "Einrichten", done: "tip2fa" });
   const warn = todos.filter((t) => t.warn).length;
+  todos.sort((a, b) => !!b.warn - !!a.warn);      // was dich braucht, steht oben
   // Eine ehrliche Zeile statt Chips: was ist gesichert, und wo
   let line = last ? `Zuletzt gesichert: ${niceDay(last.date)}.` : "Noch keine Sicherung.";
   if (bg && bg.busy) line = bg.pct != null ? `Sicherung lädt in die Haglo Cloud (${bg.pct} %).` : "Sicherung läuft …";
@@ -2244,7 +2466,8 @@ function ovModel(d) {
   const wk = Date.now() - 7 * 864e5, recent = rows.filter((x) => x.date && new Date(x.date) > wk);
   const nUpd = recent.filter((x) => backupLabel(x).kind === "Vor Update").length, nBak = recent.length - nUpd;
   const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} erstellt · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} offen · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"} eingespielt`;
-  return { todos, pills, mods, warn, last, line, week };
+  if (down) return { todos: todos.filter((t) => ["open-job", "start", "terms"].includes(t.act)), mods, warn: 0, line: "Die Übersicht ist gleich von selbst wieder da.", week: "", down };
+  return { todos, mods, warn, line, week };
 }
 
 function renderOverview(d) {
@@ -2252,15 +2475,15 @@ function renderOverview(d) {
   const name = (d.user || "").split(" ")[0];
   const ok = !m.warn;
   $("ovHero").className = "hero" + (ok ? "" : " warn");
-  $("ovHero").innerHTML = `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
-    <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
-    <p>${esc(ok ? m.line : m.todos.filter((t) => t.warn).map((t) => t.title).join(" · ") + ".")}</p></div>`;
-  $("ovTodo").innerHTML = m.todos.length ? m.todos.slice(0, 3).map((t, i) =>
+  setHtml($("ovHero"), `<div class="hdot">${m.down ? '<span class="spin"></span>' : ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
+    <div><h1>${m.down ? (d.starting ? "Home Assistant startet gerade" : "Home Assistant antwortet gerade nicht") : ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
+    <p>${esc(ok ? m.line : m.todos.filter((t) => t.warn).map((t) => t.title).join(" · ") + ".")}</p></div>`);
+  setHtml($("ovTodo"), m.todos.slice(0, Math.max(3, m.warn)).map((t) =>
     `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
-     <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}" ${t.w ? `data-w="${esc(t.w)}"` : ""}>${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join("") : "";
-  $("ovGrid").innerHTML = m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
-    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + (x.pro === "lite" ? liteBadge : proBadge) : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
-  $("ovWeek").innerHTML = `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`;
+     <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}">${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join(""));
+  setHtml($("ovGrid"), m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
+    <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + (x.pro === "lite" ? liteBadge : proBadge) : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join(""));
+  setHtml($("ovWeek"), m.down ? "" : `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`);
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen && ovOpen !== "msg") openMod(ovOpen, true);
 }
@@ -2279,6 +2502,7 @@ function backupProgress(b) {
     let eta = "";
     if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · 1 Min." : ` · ${Math.round(sec / 60)} Min.`; }
     return { busy: true, pct: pc, eta, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
+  if (p && p.state === "retry") return { busy: true, pct: null, short: "Cloud · neuer Versuch", text: "Verbindung kurz weg, gleich geht es von selbst weiter" };
   if (p && p.state === "check") return { busy: true, pct: 100, short: "Cloud · wird geprüft", text: "Hochgeladen · wird geprüft" };
   if (b.busy) return { busy: true, pct: null, text: BK_STAGE[b.stage] || "Sicherung wird erstellt" };
   if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
@@ -2296,7 +2520,8 @@ function modDetail(id, d) {
   const p = d.plan || {}, r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {};
   if (id === "remote") {
     let rb, ra;
-    if (!r.available) { rb = '<div class="st">Kommt bald: dein Zuhause von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland.</div>'; ra = ""; }
+    if (r.error) { rb = `<div class="st">Der Haglo-Server ist gerade nicht erreichbar. ${r.on ? "Dein Fernzugriff bleibt eingeschaltet und verbindet sich von selbst wieder." : "Bitte versuche es in ein paar Minuten noch einmal."}</div>`; ra = ""; }
+    else if (!r.available) { rb = '<div class="st">Kommt bald: dein Zuhause von unterwegs erreichen – ohne Portfreigabe, Server in Deutschland.</div>'; ra = ""; }
     else if (!r.allowed) { rb = '<div class="st">Erreiche Home Assistant von unterwegs unter einer festen Adresse – ohne Portfreigabe, Server in Deutschland.</div>';
       ra = '<button class="primary" data-act="plans">In Assist PRO freischalten</button>'; }
     else if (!r.on) { rb = '<div class="st"><span class="badge">Aus</span> Schalte ihn ein, dann bekommst du eine feste Adresse. Ich trage sie in Home Assistant als „Adresse im Internet“ ein, damit die App sie unterwegs nutzt. Steht dort schon eine eigene Adresse, frage ich dich vorher.</div>';
@@ -2308,7 +2533,7 @@ function modDetail(id, d) {
               <div class="row"><button class="primary" data-act="ext-replace">Haglo-Adresse eintragen</button><button class="btn2" data-act="ext-keep">Meine behalten</button></div></div>`
           : r.own_url ? `<div class="st">Deine eigene Adresse (${esc(r.own_url.replace(/^https?:\/\//, ""))}) bleibt eingetragen. Willst du unterwegs die Haglo-Adresse nutzen: in der App unter Einstellungen → Begleit-App → Server → „Adresse im Internet“ einfügen. </div><div class="row"><button class="btn2" data-act="ext-replace">Doch Haglo-Adresse eintragen</button></div>`
           : '<div class="st">Sobald die feste Adresse steht, trage ich sie selbst in Home Assistant ein. Bis dahin in der App: Einstellungen → Begleit-App → Server → „Adresse im Internet“ → diese Adresse einfügen.</div>'}
-        <div class="st">Tipp: Zwei-Faktor-Anmeldung einschalten (Profil → Sicherheit).</div>`;
+        <div class="st">Tipp: Schalte die <a class="lnk" href="/profile/security" target="_top">Zwei-Faktor-Anmeldung</a> ein.</div>`;
       ra = (r.url ? '<button class="primary" data-act="copy-url">Link kopieren</button>' : "") + '<button class="btn2" data-act="remote-off">Ausschalten</button>'; }
     if (r.note) rb += `<div class="st">${esc(r.note)}</div>`;
     return card("remote", "remote", "Fernzugriff", r.available && !r.allowed ? proBadge : "", rb, ra);
@@ -2321,25 +2546,27 @@ function modDetail(id, d) {
       if (busyNow) { /* während der Sicherung nur der Fortschritt */ }
       else if (bp.allowed && b.agent && !(b.settings && b.settings.cloud_target)) bb += `<div class="st">Cloud-Sicherung ist aus. Deine Sicherungen liegen nur auf dem Hub.</div><div class="row"><button class="primary" data-act="cloud-on">In die Haglo Cloud sichern</button></div>`
         + (bp.max_total_bytes ? `<div class="st">Dein Plan enthält ${gb(bp.max_total_bytes)} verschlüsselten Speicher (EU).</div>` : "");
-      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
+      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? (Date.now() - new Date(lastCloud.date) > 72 * 36e5 && (b.settings || {}).cloud_target ? `<span class="badge warn">Cloud nicht aktuell</span> zuletzt ${esc(niceDay(lastCloud.date))}` : `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}`) : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
         + (bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes
             ? `<div class="st">Belegt: ${gb(bp.used_bytes)}, dein Plan hat ${gb(bp.max_total_bytes)}. Die Sicherungen bleiben erhalten. Beim nächsten Backup entferne ich die älteste Cloud-Sicherung, damit es wieder passt.</div>`
             : `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}</div>`) : "");
-      else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div>';
+      else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div><div class="row"><button class="btn2" data-act="ha-restart">Home Assistant neu starten</button></div>';
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
-      else if (!busyNow) bb += `<div class="st">Jede Nacht automatisch. ${b.count || 0} Sicherungen auf dem Gerät.</div>`;
-      const main = rows.filter((x) => backupLabel(x).kind !== "Vor Update").slice(0, 6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
+      else if (!busyNow) bb += `<div class="st">${(b.settings || {}).recurrence === "never" ? "Die automatische Sicherung ist aus." : "Home Assistant sichert von selbst."} ${b.count || 0} ${b.count === 1 ? "Sicherung" : "Sicherungen"} auf dem Gerät.</div>`;
+      const whole = rows.filter((x) => backupLabel(x).kind !== "Vor Update"), main = whole.slice(0, 6), old = whole.slice(6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
       const g0 = backupProgress(b), upId = g0 && g0.busy && b.progress && b.progress.backup_id;
       const li = (x) => { const l = backupLabel(x);
         if (x.id === upId) return `<li class="upl"><span class="n"><span class="where" aria-hidden="true"><span class="spin"></span></span><b>${esc(niceDay(x.date))}</b></span><span class="st">${g0.pct != null && g0.pct < 100 ? `Wird hochgeladen · ${g0.pct} %${g0.eta || ""}` : "Hochgeladen · wird geprüft"}</span><span class="bm"></span><span class="rbar"><i style="width:${g0.pct || 0}%"></i></span></li>`;
-        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${gb(x.size)}</span>
-          <span class="bm"><details class="bmenu"><summary aria-label="Mehr">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
+        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind === "Vor Update" && l.title ? esc(l.title) : l.kind + (l.title ? ": " + esc(l.title) : "")}</span>${gb(x.size)}</span>
+          <span class="bm"><details class="bmenu" data-k="m-${esc(x.id)}"><summary aria-label="Mehr zu ${esc(niceDay(x.date))}">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}"${x.part ? ` data-part="${esc(l.title || "Apps")}"` : ""}>Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
       // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
-      if (upId && !main.some((x) => x.id === upId)) { const hit = upd.find((x) => x.id === upId); if (hit) main.unshift(hit); }
+      if (upId && !main.some((x) => x.id === upId)) { const hit = [...old, ...upd].find((x) => x.id === upId); if (hit) main.unshift(hit); }
       b._inRow = !!(upId && main.some((x) => x.id === upId));
+      // Neue Fassung der Integration liegt bereit, die bisherige arbeitet weiter: kein Alarm, nur ein Satz
+      if (bp.allowed && b.agent && b.restart) bb += '<div class="st">Die Haglo Cloud hat eine neue Fassung. Sie gilt, sobald Home Assistant das nächste Mal neu startet.</div>';
       if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
-      const upd2 = upd.filter((x) => !(b._inRow && x.id === upId));
-      if (upd2.length) bb += `<details class="bupd"><summary>Vor Updates (${upd2.length})</summary><ul class="blist">${upd2.map(li).join("")}</ul></details>`;
+      const fold = (k, name, list) => { const l = list.filter((x) => !(b._inRow && x.id === upId)); return l.length ? `<details class="bupd" data-k="${k}"><summary>${name} (${l.length})</summary><ul class="blist">${l.map(li).join("")}</ul></details>` : ""; };
+      bb += fold("old", "Ältere", old) + fold("upd", "Vor Updates", upd);
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     if (!b._inRow) bb = progressHtml(bg) + bb;
@@ -2347,15 +2574,23 @@ function modDetail(id, d) {
       <div class="bkey">${esc(b.key_new)}</div><div class="row"><button class="primary" data-act="copy-key" data-k="${esc(b.key_new)}">Kopieren</button><button class="btn2" data-act="key-saved">Habe ich gespeichert</button></div></div>` + bb;
     // Einstellungen: wie oft, wann, wie viele behalten (gilt für Hub und Haglo Cloud)
     const se = b.settings;
-    if (se && !b.error) { const rec = se.recurrence === "custom_days" ? "weekly" : se.recurrence;
+    if (se && !b.error) {
+      // In Home Assistant gewählte Tage, Uhrzeiten und Mengen stehen hier mit drin, damit „Speichern“ sie nicht überschreibt
+      const DAY = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" }, days = (se.days || []).map((x) => DAY[x] || x).join(", ");
+      const own = se.recurrence === "custom_days" && days !== "So", rec = own ? "keep" : se.recurrence === "custom_days" ? "weekly" : se.recurrence;
       const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`;
-      bb += `<details class="bset"><summary>Einstellungen · ${rec === "never" ? "automatisch aus" : rec === "weekly" ? "jeden Sonntag" : "täglich"}${se.time ? " um " + esc(se.time) : rec !== "never" ? " nachts" : ""} · ${se.copies ? se.copies + " behalten" : "alle behalten, solange Platz ist"}</summary>
-        <label>Wie oft<select id="bsRec">${o("daily", "Täglich", rec)}${o("weekly", "Jeden Sonntag", rec)}${o("never", "Nur von Hand", rec)}</select></label>
-        <label>Uhrzeit<select id="bsTime">${o("", "Automatisch nachts", se.time || "")}${["01:00","02:00","03:00","04:00","05:00","06:00","22:00","23:00"].map((t) => o(t, t + " Uhr", se.time || "")).join("")}</select></label>
-        <label>Behalten<select id="bsCopies">${[3, 7, 14, 30].map((n) => o(n, `die letzten ${n}`, se.copies || "")).join("")}${o("", "Alle, solange Platz ist", se.copies || "")}</select></label>
+      const times = ["01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "22:00", "23:00"], keep = `${se.copies || ""}|${se.keep_days || ""}`;
+      const keepText = se.copies && se.keep_days ? `die letzten\u00a0${se.copies}, höchstens ${se.keep_days} Tage` : se.copies ? `die letzten\u00a0${se.copies}` : se.keep_days ? `${se.keep_days} ${se.keep_days === 1 ? "Tag" : "Tage"} lang` : "alle, solange Platz ist";
+      if (se.time && !times.includes(se.time)) times.push(se.time);
+      const keeps = [3, 7, 14, 30].map((n) => [`${n}|`, `die letzten ${n}`]).concat([["|", "alle, solange Platz ist"]]);
+      if (!keeps.some(([v]) => v === keep)) keeps.unshift([keep, keepText]);
+      bb += `<details class="bset" data-k="set"><summary>Einstellungen · ${rec === "never" ? "automatisch aus" : (rec === "weekly" ? "jeden Sonntag" : own ? days : "täglich") + (se.time ? ` um ${esc(se.time)}` : " nachts")} · behält ${keepText}</summary>
+        <label>Wie oft<select id="bsRec">${own ? o("keep", `Eigene Tage (${days})`, rec) : ""}${o("daily", "Täglich", rec)}${o("weekly", "Jeden Sonntag", rec)}${o("never", "Nur von Hand", rec)}</select></label>
+        <label>Uhrzeit<select id="bsTime">${o("", "Automatisch nachts", se.time || "")}${times.sort().map((t) => o(t, t + " Uhr", se.time || "")).join("")}</select></label>
+        <label>Behalten<select id="bsCopies">${keeps.map(([v, t]) => o(v, t, keep)).join("")}</select></label>
         ${bp.allowed && b.agent ? `<label>In die Haglo Cloud<select id="bsCloud">${o("1", "Ja", se.cloud_target ? "1" : "0")}${o("0", "Nein, nur auf dem Hub", se.cloud_target ? "1" : "0")}</select></label>` : ""}
         <div class="row"><button class="primary" data-act="backup-settings">Speichern</button></div>
-        <div class="st">Gilt für den Hub und die Haglo Cloud. In der Cloud fliegt die älteste Sicherung außerdem raus, wenn der Platz deines Plans voll ist.</div></details>`; }
+        <div class="st">Gilt für den Hub${bp.allowed ? " und die Haglo Cloud. In der Cloud fliegt die älteste Sicherung außerdem raus, wenn der Platz deines Plans voll ist" : ""}.</div></details>`; }
     const ba = `<button class="primary" data-act="backup-now" ${busy ? "disabled" : ""}>Jetzt sichern</button>`
        + (bp.available && !bp.allowed ? '<button class="btn2" data-act="plans">Pläne vergleichen</button>' : "")
        + '<a class="btn2" href="/config/backup/overview" target="_top">Alle Backups</a>';
@@ -2364,14 +2599,22 @@ function modDetail(id, d) {
   if (id === "job") return jobData ? jobCard(jobData) : "";
   if (id === "update") {
     const u = d.update, ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id));
+    const can = ups.filter((x) => x.auto !== false), hand = ups.filter((x) => x.auto === false);
+    const news = (x) => x.url ? ` · <a class="lnk" href="${esc(x.url)}" target="_blank" rel="noopener">Neuerungen</a>` : "";
+    const row = (x) => `<li><label class="upck"><input type="checkbox" data-up="${esc(x.entity_id)}" ${x.busy ? "disabled" : "checked"}><span class="n"><b>${esc(x.name)}</b></span></label>
+      <span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? ` · wird gerade ${x.firmware ? "übertragen" : "installiert"}${x.pct != null ? `, ${x.pct} %` : ""}` : restartOf(x.entity_id) ? ` · ${restartOf(x.entity_id)} startet danach neu` : ""}${news(x)}</span></li>`;
+    const list = (l) => `<ul class="blist ups">${l.map(row).join("")}</ul>`, soft = can.filter((x) => !x.firmware), firm = can.filter((x) => x.firmware);
     return card("update", "update", "Updates", u ? '<span class="badge warn">Neu</span>' : "",
       `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`
-      + (ups.length ? '<ul class="blist">' + ups.map((x) => `<li><label class="upck"><input type="checkbox" data-up="${esc(x.entity_id)}" ${x.busy ? "disabled" : "checked"}><span class="n"><b>${esc(x.name)}</b></span></label><span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? " · wird installiert" : restartOf(x.entity_id) ? ` · ${restartOf(x.entity_id)} startet danach neu` : ""}</span></li>`).join("") + "</ul>"
-        + '<div class="st m">Läuft direkt am Hub, eins nach dem anderen. Home Assistant selbst kommt zuletzt. Wo das Update es anbietet, wird vorher gesichert.</div>' : ""),
+      + (can.length ? (can.length > 1 ? '<div class="uphead"><span id="upCount"></span><button type="button" class="lnk" data-act="up-all" id="upAll"></button></div>' : "")
+        + (soft.length ? list(soft) : "")
+        + (firm.length ? `<div class="ugrp"><b>Firmware deiner Geräte</b><br>Per Funk dauert es je Gerät etwa eine halbe Stunde. Lass die Geräte dabei eingeschaltet, sie laufen normal weiter.</div>${list(firm)}` : "")
+        + '<div class="st m">Läuft direkt am Hub, eins nach dem anderen. Wo das Update es anbietet, wird vorher gesichert. Firmware kommt zuletzt, damit kein Neustart die Übertragung stört.</div>' : "")
+      + (hand.length ? `<div class="ugrp"><b>Nur von Hand</b><br>Diese kann Home Assistant nicht selbst installieren.</div><ul class="blist ups">${hand.map((x) => `<li class="hand"><span class="n"><b>${esc(x.name)}</b></span><span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${news(x)}</span></li>`).join("")}</ul>` : ""),
       (u ? '<button class="primary" data-act="self-update">Haglo Assist aktualisieren</button><button class="btn2" data-act="update">Neuerungen</button>' : "")
-      + (ups.length ? `<button class="primary" data-act="updates-run" ${jobBusy() ? "disabled" : ""}>Einspielen</button>` : "")
-      + (u ? "" : '<button class="btn2" data-act="self-check">Nach Updates suchen</button>')
-      + '<a class="btn2" href="/config/updates" target="_top">Alle Updates</a>');
+      + (jobBusy() ? '<button class="primary" data-act="open-job">Stand ansehen</button>' : can.some((x) => !x.busy) ? `<button class="${u ? "btn2" : "primary"}" data-act="updates-run" id="upRun">Einspielen</button>` : "")
+      + (u || can.length ? "" : '<button class="primary" data-act="self-check">Nach Updates suchen</button>')
+      + '<a class="btn2" href="/config/updates" target="_top">In Home Assistant</a>');
   }
   if (id === "waechter") {
     const w = d.waechter || {}, l = w.last;
@@ -2383,7 +2626,7 @@ function modDetail(id, d) {
     else if (!l && w.error && w.enabled) wb += `<div class="st">Die letzte Prüfung hat nicht geklappt (${esc(niceDay(new Date(w.error.ts * 1000).toISOString()))}). Ich versuche es heute Nacht wieder, oder du startest sie jetzt.</div>`;
     else if (!l) wb += `<div class="st">${w.enabled ? "Prüft jede Nacht gegen 4:40 Uhr. Die erste Prüfung kommt heute Nacht, oder du startest sie jetzt." : "Ist ausgeschaltet."}</div>`;
     else {
-      const n = l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
+      const n = d.problems ? nRepOf(d) : l.count ?? l.findings.reduce((a, f) => a + f.items.length, 0), nw = l.new || [];
       wb += `<div class="st">Zuletzt geprüft: ${esc(niceDay(new Date(l.ts * 1000).toISOString()))}. ${nw.length ? `Neu entdeckt: ${nw.map(esc).join(", ")}.` : n ? "Nichts Neues seit der letzten Prüfung." : "Alles in Ordnung."}</div>`;
       if (l.fixed && l.fixed.length) wb += `<div class="st"><b>Erledigt:</b> ${l.fixed.map(esc).join(", ")} neu gestartet, läuft wieder.</div>`;
       if (n) wb += `<div class="row"><button class="btn2" data-act="open-repair">${n} ${n === 1 ? "Sache" : "Sachen"} unter Reparaturen ansehen</button></div>`;
@@ -2392,7 +2635,7 @@ function modDetail(id, d) {
     if ((w.updates || []).length) wb += `<div class="st" style="margin-top:10px"><b>Updates:</b></div><ul class="wlist">${w.updates.map((u) => `<li><div class="st m">${esc(when(u.ts))}</div><div class="st">${esc(u.text)}</div></li>`).join("")}</ul>`;
     if ((w.pushed || []).length) wb += `<div class="st" style="margin-top:10px"><b>Zuletzt aufs Handy geschickt:</b></div><ul class="wlist">${w.pushed.map((x) => `<li><div class="st m">${esc(when(x.ts))}</div><b>${esc(x.title)}</b><div class="st">${esc(x.message)}</div></li>`).join("")}</ul>`;
     const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`, pm = !w.push ? "off" : w.push_extra ? "extra" : "alarm";
-    wb += `<details class="bset"><summary>Einstellungen · ${w.enabled ? "jede Nacht" : "nachts aus"} · Mitteilungen ${pm === "off" ? "aus" : pm === "extra" ? "erweitert" : "nur Alarme"} · sichere Updates ${w.safe_updates ? "an" : "aus"}</summary>
+    wb += `<details class="bset" data-k="set"><summary>Einstellungen · ${w.enabled ? "jede Nacht" : "nachts aus"} · Mitteilungen ${pm === "off" ? "aus" : pm === "extra" ? "erweitert" : "nur Alarme"} · sichere Updates ${w.safe_updates ? "an" : "aus"}</summary>
       <label>Nachts prüfen<select id="waOn">${o("1", "Ja", w.enabled ? "1" : "0")}${o("0", "Nein", w.enabled ? "1" : "0")}</select></label>
       <label>Mitteilungen aufs Handy<select id="waPush">${o("alarm", "Nur Alarme der Melder", pm)}${o("extra", "Auch Heizung, PV, Kühlgeräte", pm)}${o("off", "Keine", pm)}</select></label>
       <label>Sichere Updates<select id="waSafe">${o("1", "Ja", w.safe_updates ? "1" : "0")}${o("0", "Nein", w.safe_updates ? "1" : "0")}</select></label>
@@ -2404,21 +2647,38 @@ function modDetail(id, d) {
       `<button class="primary" data-act="waechter-run" ${w.running ? "disabled" : ""}>Jetzt prüfen</button>`);
   }
   if (id === "repair") {
-    const probs = d.problems, nIss = (d.repairs || {}).open;
+    const probs = d.problems, nIss = (d.repairs || {}).open, hid = d.problems_hidden || [];
+    const hide = (x) => `<button type="button" class="lnk" data-act="prob-hide" data-key="${esc(x.key)}">Ausblenden</button>`;
+    const dev = (x, btn) => `<div class="ri"><span>${x.url ? `<a href="${esc(x.url)}" target="_top">${esc(x.name)}</a>` : esc(x.name)}</span>${btn}</div>`;
+    const item = (name, text, btns) => `<div class="rx"><div class="rn">${esc(name)}</div>${text ? `<div class="st m">${esc(text)}</div>` : ""}<div class="ra">${btns}</div></div>`;
+    const open = (x, cls) => `<a class="${cls}" href="${esc(x.url)}" target="_top">Öffnen</a>`;
+    const integ = (e) => {
+      const r = (d.reloads || {})[e.id] || {}, busy = r.state === "läuft", tried = r.state === "fehler" && Date.now() / 1000 - r.ts < 3600;
+      const when = tried ? new Date(r.ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
+      const said = !tried ? "" : /^läuft noch nicht/.test(r.sub) || (/^startet noch/.test(r.sub) && !e.busy) ? `Um ${when} neu geladen, startet weiterhin nicht. ` : upper(r.sub) + " ";
+      return item(e.label, said + (e.why || ""), busy ? '<span class="st m"><span class="spin"></span> Wird neu geladen, dauert ein paar Minuten</span>'
+        : (e.stale ? "" : `<button type="button" class="btn2" data-act="reload" data-ids="${esc(e.id)}">Neu laden</button>`) + open(e, "lnk") + hide(e)
+          + (tried ? `<button type="button" class="lnk" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : "")
+          + `<button type="button" class="lnk" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}" data-stale="${e.stale ? 1 : ""}">Entfernen …</button>`); };
+    const bl = (d.backup || {}).local || {};
+    const issue = (x) => x.space != null
+      ? item(x.name, `Noch ${String(x.space).replace(".", ",")} GB frei.${bl.count ? ` ${bl.count} ${bl.count === 1 ? "Sicherung belegt" : "Sicherungen belegen"} ${gb(bl.bytes)} auf dem Hub, alte kannst du löschen.` : ""}`, '<button type="button" class="btn2" data-act="open-backup">Sicherungen ansehen</button>' + hide(x))
+      : x.backup ? item(x.name, "Einmal neu sichern, dann ist die Meldung weg.", ((backupProgress(d.backup || {}) || {}).busy ? '<span class="st m"><span class="spin"></span> Sicherung läuft</span>'
+          : '<button type="button" class="btn2" data-act="backup-now">Jetzt sichern</button>') + open(x, "lnk") + hide(x))
+      : item(x.name, "", (x.restart ? '<button type="button" class="btn2" data-act="ha-restart">Neu starten …</button>' + open(x, "lnk") : open(x, "btn2")) + hide(x));
     let rb = "";
     if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
     else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
-    else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
-      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
-          : `<span class="rb"><button class="btn2" data-act="reload" data-id="${esc(e.id)}" ${jobBusy() ? "disabled" : ""}>Neu laden</button>${failedReload(e.id) ? `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : ""}</span>`}</div>${failedReload(e.id) ? `<div class="st m">${esc(failedReload(e.id))}</div>` : ""}`).join("")
-        : `<div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
-      return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
+    else rb = '<ul class="wlist">' + probs.map((f) => {
+      const items = f.entries ? f.entries.map(integ).join("") : (f.refs || []).map((x) => f.kind === "repairs" ? issue(x) : dev(x, hide(x))).join("");
+      return `<li><b>${esc(f.title)}</b>${items}${f.more ? `<div class="st m">und ${f.more} weitere</div>` : ""}${f.hint ? `<div class="st m">${esc(f.hint)}</div>` : ""}</li>`; }).join("") + "</ul>";
+    if (hid.length) rb += `<details class="bupd" data-k="hid"><summary>Ausgeblendet (${hid.length})</summary><div class="wlist" style="margin:0">${hid.map((x) => dev(x, `<button type="button" class="lnk" data-act="prob-show" data-key="${esc(x.key)}">Wieder anzeigen</button>`)).join("")}</div></details>`;
     // Integrationen: direkt neu laden (ohne KI). Meldungen von Home Assistant: dafür braucht es Erklärung → Chat
-    const ents = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale) : []);
-    const reps = (probs || []).filter((f) => f.kind === "repairs").map((f) => f.title);
-    const w = reps.length ? `Repariere diese Punkte und biete mir die Schritte an: ${reps.map((t) => `${t} unter Reparaturen`).join("; ")}.` : "Prüfe mein System und repariere, was nicht passt";
+    const ents = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale && !reloading(d).includes(e.id)) : []);
+    const reps = (probs || []).flatMap((f) => f.kind === "repairs" ? f.refs.filter((x) => x.space == null && !x.restart && !x.backup).map((x) => x.name) : []);
+    const w = reps.length ? `Repariere diese Meldungen von Home Assistant unter Reparaturen und biete mir die Schritte an: ${reps.join("; ")}.` : "Prüfe mein System und repariere, was nicht passt";
     return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
-      (ents.length > 1 ? `<button class="primary" data-act="reload-all" data-ids="${esc(ents.map((e) => e.id).join(","))}" ${jobBusy() ? "disabled" : ""}>Alle neu laden</button>` : "")
+      (ents.length > 1 ? `<button class="primary" data-act="reload" data-ids="${esc(ents.map((e) => e.id).join(","))}">Alle neu laden</button>` : "")
       + `<button class="${ents.length > 1 ? "btn2" : "primary"}" data-act="ask" data-w="${esc(w)}" ${reps.length ? `data-l="${esc("Repariere: " + reps.join(", "))}"` : ""}>${reps.length ? "Meldungen beheben lassen" : "Genauer prüfen lassen"}</button>`);
   }
   return "";
@@ -2426,48 +2686,67 @@ function modDetail(id, d) {
 // ---- Direkt ausführen (ohne KI): Updates einspielen, Integrationen neu laden, Haglo Assist aktualisieren
 function restartOf(eid) { return /operating_system_update$/.test(eid) ? "der Hub" : /core_update$/.test(eid) ? "Home Assistant" : /supervisor_update$/.test(eid) ? "der Supervisor" : ""; }
 function jobBusy() { return !!(jobData && jobData.running); }
-function failedReload(id) {
-  const j = jobData; if (!j || j.kind !== "reloads" || j.running) return "";
-  const it = j.items.find((x) => x.key === id); return it && it.state === "fehler" ? it.sub : "";
-}
 const JOB_ICON = { wartet: "○", "läuft": '<span class="spin"></span>', neustart: '<span class="spin"></span>', ok: "✓", fehler: "!" };
 function jobCard(j) {
-  const upd = j.kind === "updates", n = j.items.length, done = j.ok + j.failed;
-  const head = j.running ? `${upd ? "Updates werden eingespielt" : "Wird neu geladen"} · ${done} von ${n}`
-    : j.failed ? `Fertig · ${j.ok} von ${n} erledigt, ${j.failed} nicht` : `Fertig · alles erledigt`;
-  const restart = j.items.some((x) => x.state === "neustart");
-  return card("job", upd ? "update" : "repair", upd ? "Updates" : "Neu laden", "",
-    `<div class="st">${esc(head)}</div><ul class="jlist">${j.items.map((x) => `<li class="j-${x.state === "läuft" || x.state === "neustart" ? "run" : x.state}"><span class="ji">${JOB_ICON[x.state] || ""}</span><span><b>${esc(x.title)}</b>${x.sub ? `<div class="st m">${esc(x.sub)}</div>` : ""}</span></li>`).join("")}</ul>`
-    + (restart ? '<div class="st m">Während des Neustarts ist die Seite kurz nicht erreichbar. Sie zeigt danach von selbst den Stand.</div>' : "")
-    + (j.running ? '<div class="st m">Du kannst das Fenster schließen, es läuft am Hub weiter.</div>' : ""),
-    j.running ? "" : '<button class="btn2" data-act="job-close">Fertig</button>');
+  const n = j.items.length, done = j.ok + j.failed, run = (x) => x.state === "läuft" || x.state === "neustart";
+  const head = j.running ? `Updates werden eingespielt · ${done} von ${n}`
+    : j.failed ? `Fertig · ${j.ok} von ${n} erledigt, ${j.failed} nicht` : "Fertig · alles erledigt";
+  const market = j.items.some((x) => x.user), hint = j.items.some((x) => /Hinweis im Marketplace/.test(x.sub || ""));
+  const again = j.running ? [] : j.items.filter((x) => x.state === "fehler" && !/von Hand/.test(x.sub || "")).map((x) => x.key);
+  return card("job", "update", "Updates", "",
+    `<div class="st">${esc(head)}</div><ul class="jlist">${j.items.map((x) => `<li class="j-${run(x) ? "run" : x.state}"><span class="ji">${JOB_ICON[x.state] || ""}</span><span><b>${esc(x.title)}</b>${x.sub ? `<div class="st m">${esc(upper(x.sub))}</div>` : ""}${run(x) && x.pct != null ? `<span class="rbar"><i style="width:${x.pct}%"></i></span>` : ""}</span></li>`).join("")}</ul>`
+    + (j.items.some((x) => x.state === "neustart") ? '<div class="st m">Während des Neustarts ist die Seite kurz nicht erreichbar. Danach geht es von selbst weiter.</div>'
+      : market ? '<div class="st m">Lass die Seite kurz offen: Updates aus dem Marketplace laufen unter deinem Benutzer.</div>'
+      : j.running ? '<div class="st m">Du kannst das Fenster schließen, es läuft am Hub weiter.</div>' : "")
+    + (!j.running && j.restart ? '<div class="st"><b>Neustart nötig:</b> Die neuen Fassungen aus dem Marketplace gelten erst, wenn Home Assistant neu gestartet ist.</div>' : ""),
+    j.running ? "" : (j.restart ? '<button class="primary" data-act="ha-restart">Neu starten …</button>' : "")
+      + (again.length ? `<button class="btn2" data-act="job-again" data-ids="${esc(again.join(","))}">Noch einmal versuchen</button>` : "")
+      + (hint ? '<a class="btn2" href="/marketplace" target="_top">Marketplace öffnen</a>' : "")
+      + (j.restart || again.length ? "" : '<button class="btn2" data-act="job-close">Fertig</button>'));
 }
-async function startJob(kind, ids) {
-  try { const r = await api("api/job/start", { kind, ids }); jobData = r.job; }
-  catch (e) { return showModMsg(kind === "updates" ? "Updates" : "Neu laden", e.message); }
+async function startJob(ids) {
+  try { const r = await api("api/job/start", { ids }); jobData = r.job; }
+  catch (e) { return failed(e); }
   openMod("job"); pollJob();
 }
 async function pollJob() {
   clearTimeout(jobTimer);
   try {
     const r = await api("api/job"); const was = jobBusy(); jobData = r.job;
-    if (ovOpen === "job" && jobData) $("modBody").innerHTML = jobCard(jobData);
+    if (ovOpen === "job" && jobData) paintMod(jobCard(jobData));
     if (was && !jobBusy()) { loadOverview(); loadHistory(); }
+    marketStart();
   } catch (e) {}        // Home Assistant startet gerade neu: weiter warten
-  if (jobBusy() || (jobData && jobData.items.some((x) => x.state === "neustart"))) jobTimer = setTimeout(pollJob, 3000);
+  if (jobBusy()) jobTimer = setTimeout(pollJob, 3000);
+}
+// Updates aus dem Marketplace erlaubt Home Assistant nur Benutzern, die den Hinweis dort bestätigt haben, und lehnt Apps ab.
+// Darum ruft diese Seite sie unter dem angemeldeten Benutzer auf. Der Hub sieht zu, bis die neue Version drauf ist.
+let marketBusy = false;
+async function marketStart() {
+  const it = jobBusy() && jobData.items.find((x) => x.user === "offen"); let hass = null, error = "";
+  try { hass = parent.document.querySelector("home-assistant").hass; } catch (e) {}
+  if (!it || !hass || marketBusy) return;
+  marketBusy = true;
+  try {
+    if (!(await api("api/job/user", { key: it.key, claim: true })).go) return;       // ein anderes Fenster macht es schon
+    if (!(await hass.callWS({ type: "marketplace/info" })).warning_accepted) error = "marketplace warning";
+    else await hass.callWS({ type: "call_service", domain: "update", service: "install", service_data: { entity_id: it.key } });
+  } catch (e) { error = (e && e.message) || "Keine Antwort"; }
+  finally { marketBusy = false; }
+  await api("api/job/user", { key: it.key, error }).catch(() => {});
 }
 function showModMsg(title, text, actions) {
   ovOpen = "msg";
-  $("modBody").innerHTML = card("msg", "update", esc(title), "", `<div class="st">${text}</div>`, actions || "");
+  setHtml($("modBody"), card("msg", "update", esc(title), "", `<div class="st">${text}</div>`, actions || ""));
   $("modSheet").classList.remove("hidden");
 }
 async function selfCheck() {
-  showModMsg("Haglo Assist", '<span class="spin"></span> Suche nach einer neuen Version …');
+  showModMsg("Haglo Assist", '<span class="spin"></span> Suche nach einer neuen Version. Das kann eine halbe Minute dauern …');
   try {
     try { localStorage.removeItem("haglo.updateLater"); } catch (x) {}
     const r = await api("api/self/check", {});     // eine neue Version zeigt api() gleich im Update-Fenster (mit „Jetzt aktualisieren“)
     if (!r.update) return showModMsg("Haglo Assist", `Du hast die neueste Version (${esc(r.current)}).`);
-    closeMod();
+    closeMod(); showUpdate(r.update, true);
   } catch (e) { showModMsg("Haglo Assist", esc(e.message)); }
 }
 async function selfUpdate() {
@@ -2477,12 +2756,27 @@ async function selfUpdate() {
   selfState = { target: r.version, t0: Date.now() };
   showModMsg("Haglo Assist", `<span class="spin"></span> Haglo Assist wird auf ${esc(r.version)} aktualisiert. Das dauert ein paar Minuten. Die Seite lädt danach von selbst neu.`);
   const tick = async () => {
-    try { const s = await fetch("api/job"); const d = await s.json(); if (d.version === selfState.target) return location.reload(); } catch (e) {}
+    try { const s = await fetch("api/job"); const d = await s.json(); if (d.version === selfState.target) return location.reload();
+      if (d.self_error) return showModMsg("Haglo Assist", esc(d.self_error)); } catch (e) {}
     if (Date.now() - selfState.t0 > 15 * 60000)
       return showModMsg("Haglo Assist", "Das Update dauert ungewöhnlich lange. Sieh unter Einstellungen → Apps → Haglo Assist nach, ob es fertig ist.");
     setTimeout(tick, 5000);
   };
   setTimeout(tick, 10000);
+}
+// Neustart von Home Assistant abwarten: Erst ist die Seite kurz weg, danach lädt sie von selbst neu.
+// graceMs: so lange darf es dauern, bis der Neustart überhaupt beginnt (beim Wiederherstellen wird vorher entpackt)
+async function waitRestart(title, text, graceMs, maxMs) {
+  showModMsg(title, `<span class="spin"></span> ${esc(text)}`);
+  const t0 = Date.now(); let down = false;
+  while (Date.now() - t0 < maxMs) {
+    await sleep(3000);
+    let up = false;
+    try { const r = await fetch("api/status"); up = r.ok && (await r.json()).ok === true; } catch (e) {}
+    if (!up) down = true;
+    else if (down || Date.now() - t0 > graceMs) return location.reload();
+  }
+  showModMsg(title, "Das dauert länger als erwartet. Lade die Seite in ein paar Minuten neu.", '<button class="btn2" data-act="reload-page">Seite neu laden</button>');
 }
 $("selfCheckLink").addEventListener("click", () => { $("moreMenu").classList.add("hidden"); selfCheck(); });
 
@@ -2491,10 +2785,34 @@ function openMod(id, refresh) {
   if (id === "plan") return openPlans();
   if (!ovData) return;
   ovOpen = id;
-  if (refresh && $("modBody").querySelector(".bset[open], select:focus")) return;   // Einstellungen offen: nicht überschreiben
-  $("modBody").innerHTML = modDetail(id, ovData);
-  if (!refresh) $("modSheet").classList.remove("hidden");
+  if (refresh && $("modBody").querySelector("select:focus")) return;     // Auswahlliste ist gerade aufgeklappt
+  if (refresh) return paintMod(modDetail(id, ovData));
+  $("modBody").innerHTML = ""; $("modBody")._html = null;
+  paintMod(modDetail(id, ovData)); $("modBody").parentElement.scrollTop = 0;
+  $("modSheet").classList.remove("hidden");
 }
+// Neuer Stand im offenen Fenster: Aufgeklapptes, Häkchen, noch nicht gespeicherte Einstellungen und die Stelle bleiben
+function paintMod(html) {
+  const b = $("modBody"), sh = b.parentElement, y = sh.scrollTop;
+  const open = [...b.querySelectorAll("details[open][data-k]")].map((x) => x.dataset.k);
+  const ticks = [...b.querySelectorAll("[data-up]")].filter((x) => x.checked !== x.defaultChecked).map((x) => [x.dataset.up, x.checked]);
+  const picks = [...b.querySelectorAll("select")].filter((x) => x.selectedOptions[0] && !x.selectedOptions[0].defaultSelected).map((x) => [x.id, x.value]);
+  if (!setHtml(b, html)) return;
+  open.forEach((k) => { const x = b.querySelector(`details[data-k="${CSS.escape(k)}"]`); if (x) x.open = true; });
+  ticks.forEach(([k, v]) => { const x = b.querySelector(`[data-up="${CSS.escape(k)}"]`); if (x && !x.disabled) x.checked = v; });
+  picks.forEach(([k, v]) => { const x = $(k); if (x && [...x.options].some((o) => o.value === v)) x.value = v; });
+  sh.scrollTop = y; upCount();
+}
+// Updates: wie viele sind ausgewählt?
+const upBoxes = () => [...$("modBody").querySelectorAll("[data-up]:not(:disabled)")];
+function upCount() {
+  const run = $("upRun"); if (!run) return;
+  const all = upBoxes(), n = all.filter((x) => x.checked).length;
+  run.textContent = n ? `${n === all.length && n > 1 ? "Alle " : ""}${n} einspielen` : "Nichts ausgewählt";
+  run.disabled = !n;
+  if ($("upCount")) { $("upCount").textContent = `${n} von ${all.length} ausgewählt`; $("upAll").textContent = n ? "Keine auswählen" : "Alle auswählen"; }
+}
+$("modBody").addEventListener("change", (e) => { if (e.target.dataset.up) upCount(); });
 // ------------------------------------------------ Was ist neu (einmal je Version, danach im ⋯-Menü)
 const WHATSNEW = { version: "1.2.0", slides: [
   { k: "Assist PRO", t: "Dein Zuhause, auch von unterwegs", p: "Eine feste Adresse für Home Assistant und die App. Ohne Portfreigabe, über unseren Server in Deutschland.", pro: true,
@@ -2502,7 +2820,7 @@ const WHATSNEW = { version: "1.2.0", slides: [
   { k: "Sprachsteuerung", t: "Alexa, Google Home und Apple Home", p: "Sag einfach „Alexa, Licht im Wohnzimmer an“. Deine Geräte erscheinen über Matter direkt im Heimnetz, ohne Umweg über fremde Clouds. Eingerichtet mit einem QR-Code in der Karte Sprache.",
     art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="92" y="44" width="36" height="52" rx="18"/><path d="M110 60v18" opacity=".5"/><path class="wave" d="M78 52c-8 10-8 26 0 36"/><path class="wave b" d="M66 42c-14 16-14 40 0 56"/><path class="wave" d="M142 52c8 10 8 26 0 36"/><path class="wave b" d="M154 42c14 16 14 40 0 56"/><circle class="pop" cx="34" cy="70" r="9" fill="currentColor" stroke="none"/><circle class="pop b" cx="186" cy="40" r="9" fill="currentColor" stroke="none"/><circle class="pop c" cx="186" cy="100" r="9" fill="currentColor" stroke="none"/></svg>' },
   { k: "Backups", t: "Sicherungen in der Haglo Cloud", p: "Verschlüsselt außer Haus, Speicher in der EU. Du entscheidest, ob, wie oft und wie viele. Beim Hochladen siehst du Prozent und Restzeit.",
-    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M70 84a20 20 0 1 1 4-39 26 26 0 0 1 50-4 18 18 0 0 1 22 18 16 16 0 0 1-6 25z"/><g class="up"><path d="M108 78V54M98 64l10-10 10 10"/></g><rect x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="currentColor" opacity=".2"/><rect class="fill" x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="#fff"/></svg>' },
+    art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M70 84a20 20 0 1 1 4-39 26 26 0 0 1 50-4 18 18 0 0 1 22 18 16 16 0 0 1-6 25z"/><g class="up"><path d="M108 78V54M98 64l10-10 10 10"/></g><rect x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="currentColor" opacity=".2"/><rect class="fill" x="50" y="102" width="120" height="6" rx="3" stroke-width="0" fill="var(--prog)"/></svg>' },
   { k: "Assist PRO", t: "Der Wächter passt nachts auf", p: "Er prüft jede Nacht Geräte, Batterien und Integrationen. Was sich sicher beheben lässt, behebt er, und du siehst morgens, was war.", pro: true,
     art: '<svg viewBox="0 0 220 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M110 14 74 28v28c0 24 15 44 36 52 21-8 36-28 36-52V28z"/><path class="draw" d="m94 62 11 11 22-22"/><circle cx="170" cy="30" r="10" opacity=".5"/><path d="M166 22a8 8 0 0 0 8 12" opacity=".5"/></svg>' },
   { k: "Updates", t: "Updates, die wirklich ankommen", p: "Ich spiele offene Updates ein und prüfe danach jede Version. Klappt etwas nicht, sage ich es dir, statt nur einen Haken zu setzen.",
@@ -2524,90 +2842,98 @@ function closeWhatsNew() { $("wnSheet").classList.add("hidden"); try { localStor
 function maybeWhatsNew(d) {
   let seen = null; try { seen = localStorage.getItem("haglo.whatsnew"); } catch (x) {}
   const dev = trial && trial.dev;
-  if (seen === WHATSNEW.version || !$("wnSheet").classList.contains("hidden")) return;
-  if (dev || verNum(d.version) >= verNum(WHATSNEW.version)) openWhatsNew();
+  // Wer noch nicht losgelegt hat, sieht zuerst „Loslegen“, nicht die Neuerungen
+  if (seen === WHATSNEW.version || !ready || !autoOk() || !trial || !trial.accepted) return;
+  if (dev || verNum(d.version) >= verNum(WHATSNEW.version)) { autoShown = true; openWhatsNew(); }
 }
 $("wnBody").addEventListener("click", (e) => { const b = e.target.closest("[data-wn]"); if (!b) return;
   if (b.dataset.wn === "x") return closeWhatsNew();
   wnIdx = Math.max(0, Math.min(WHATSNEW.slides.length - 1, wnIdx + Number(b.dataset.wn))); renderWhatsNew(); });
 $("wnClose").addEventListener("click", closeWhatsNew);
-$("wnSheet").addEventListener("click", (e) => { if (e.target === $("wnSheet")) closeWhatsNew(); });
 document.addEventListener("keydown", (e) => { if ($("wnSheet").classList.contains("hidden")) return;
-  if (e.key === "Escape") closeWhatsNew(); if (e.key === "ArrowRight" && wnIdx < WHATSNEW.slides.length - 1) { wnIdx++; renderWhatsNew(); } if (e.key === "ArrowLeft" && wnIdx) { wnIdx--; renderWhatsNew(); } });
+  if (e.key === "ArrowRight" && wnIdx < WHATSNEW.slides.length - 1) { wnIdx++; renderWhatsNew(); } if (e.key === "ArrowLeft" && wnIdx) { wnIdx--; renderWhatsNew(); } });
 $("whatsNewLink").addEventListener("click", () => { $("moreMenu").classList.add("hidden"); openWhatsNew(); });
 
 function closeMod() { ovOpen = ""; $("modSheet").classList.add("hidden"); }
 $("modClose").addEventListener("click", closeMod);
-$("modSheet").addEventListener("click", (e) => { if (e.target === $("modSheet")) closeMod(); });
 $("ovGrid").addEventListener("click", (e) => { const m = e.target.closest("[data-mod]"); if (m) openMod(m.dataset.mod); });
 
+// Vor diesen Aktionen wird gefragt
+const SURE = {
+  "remote-off": () => ({ title: "Fernzugriff ausschalten?", text: "Du erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.", ok: "Ausschalten" }),
+  "int-remove": (d) => ({ title: `„${d.name}“ entfernen?`, text: `Die Integration startet nicht${d.stale ? " und gehört nicht zu diesem Hub" : ""}. Sie wird mit ihren Geräten und Einstellungen aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.`, ok: "Entfernen", danger: true }),
+  "backup-del": (d) => ({ title: "Sicherung löschen?", text: `Die Sicherung „${d.name}“ wird auf dem Hub${d.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`, ok: "Löschen", danger: true }),
+  restore: (d) => d.part ? { title: `${d.part} zurücksetzen?`, text: `Die App bekommt Version und Daten vom Stand „${d.name}“ zurück und startet dabei neu. Home Assistant selbst bleibt, wie es ist.`, ok: "Zurücksetzen", danger: true } : ({ title: "Sicherung wiederherstellen?", text: `Einstellungen und Verlauf von Home Assistant werden durch den Stand „${d.name}“ ersetzt. Was danach dazukam, ist weg. Home Assistant startet dabei neu.`, ok: "Wiederherstellen", danger: true }),
+  "ha-restart": () => ({ title: "Home Assistant neu starten?", text: "Das dauert etwa eine Minute. Solange laufen keine Automationen, Lichtschalter an der Wand gehen weiter.", ok: "Neu starten" }),
+};
+const BUSY_TEXT = { "waechter-run": "Prüft …", "backup-now": "Startet …", "remote-on": "Verbindet …", "backup-settings": "Speichert …", "waechter-save": "Speichert …" };
+const DONE_TEXT = { "backup-settings": "Gespeichert", "waechter-save": "Gespeichert", "backup-del": "Sicherung gelöscht", "int-remove": "Entfernt", "cloud-on": "Eingeschaltet. Die nächste Sicherung landet auch in der Haglo Cloud.",
+  "remote-off": "Fernzugriff ist aus", "ext-replace": "Eingetragen", "ext-keep": "Deine Adresse bleibt", "key-saved": "Gut. Du findest den Schlüssel auch in Home Assistant.",
+  "prob-hide": "Ausgeblendet. Zurückholen geht unten in dieser Liste.", "prob-show": "Wird wieder angezeigt", "waechter-run": "Prüfung fertig" };
+async function runAction(act, el) {
+  const d = el.dataset;
+  if (act === "remote-on" || act === "remote-off") { quickUntil = Date.now() + 60000; return api("api/remote", { on: act === "remote-on" }); }
+  if (act === "ext-replace" || act === "ext-keep") return api("api/remote/external", { replace: act === "ext-replace" });
+  if (act === "backup-now") { quickUntil = Date.now() + 30000; await api("api/backup/now", {}); return sleep(1500); }
+  if (act === "backup-settings") {
+    const [c, k] = $("bsCopies").value.split("|"), cloud = $("bsCloud");
+    await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null, keep_days: k ? Number(k) : null });
+    if (cloud && (cloud.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: cloud.value === "1" });
+    return;
+  }
+  if (act === "int-remove") return api("api/integration/remove", { id: d.id, confirm: "entfernen" });
+  if (act === "waechter-run") return api("api/waechter/run", {});
+  if (act === "waechter-save") { const pm = $("waPush").value; return api("api/waechter", { on: $("waOn").value === "1", push: pm !== "off", push_extra: pm === "extra", safe_updates: $("waSafe").value === "1" }); }
+  if (act === "cloud-on") return api("api/backup/cloud", { on: true });
+  if (act === "key-saved") return api("api/backup/key-saved", {});
+  if (act === "backup-del") return api("api/backup/delete", { id: d.id, confirm: "loeschen" });
+  if (act === "prob-hide" || act === "prob-show") return api("api/problems/hide", { key: d.key, hide: act === "prob-hide" });
+}
 async function ovAction(e) {
-  const el = e.target.closest("[data-act]"); if (!el) return;
+  const el = e.target.closest("[data-act]"); if (!el || el.disabled) return;
   const act = el.dataset.act;
   if (act === "plans") { closeMod(); return openPlans(); }
   if (act === "voice") return openVoice();
-  if (act === "chat") return setView("chat");
+  if (act === "start") return openConsent();
+  if (act === "terms") return showTermsUpdate(true, true);
   if (act === "done") { try { localStorage.setItem("haglo." + el.dataset.k, "1"); } catch (x) {} return renderOverview(ovData); }
-  if (act === "update" && ovData && ovData.update) { try { localStorage.removeItem("haglo.updateLater"); } catch (x) {} closeMod(); return showUpdate(ovData.update); }
-  if (act === "ask") { closeMod(); setView("chat"); return run(el.dataset.w, el.dataset.l || undefined); }
-  if (act === "open-update") return openMod("update");
-  if (act === "open-job") return openMod("job");
+  if (act === "update" && ovData && ovData.update) { closeMod(); return showUpdate(ovData.update, true); }
+  if (act === "ask") { closeMod(); return run(el.dataset.w, el.dataset.l || undefined); }
+  if (/^open-(update|job|repair|backup)$/.test(act)) return openMod(act.slice(5));
   if (act === "job-close") { closeMod(); return loadOverview(); }
-  if (act === "self-check") { closeMod(); return selfCheck(); }
-  if (act === "self-update") { closeMod(); return selfUpdate(); }
-  if (act === "updates-run") {
-    const ids = [...document.querySelectorAll("[data-up]")].filter((x) => x.checked).map((x) => x.dataset.up);
-    if (!ids.length) return;
-    return startJob("updates", ids);
+  if (act === "self-check") return selfCheck();
+  if (act === "self-update") return selfUpdate();
+  if (act === "reload-page") return location.reload();
+  if (act === "up-all") { const on = !upBoxes().some((x) => x.checked); upBoxes().forEach((x) => { x.checked = on; }); return upCount(); }
+  if (act === "updates-run") return startJob(upBoxes().filter((x) => x.checked).map((x) => x.dataset.up));
+  if (act === "job-again") return startJob(el.dataset.ids.split(","));
+  if (act === "reload") {
+    try { ovData.reloads = (await api("api/integration/reload", { ids: el.dataset.ids.split(",") })).reloads; } catch (x) { return failed(x); }
+    openMod("repair", true); return loadOverview();
   }
-  if (act === "reload") return startJob("reloads", [el.dataset.id]);
-  if (act === "reload-all") return startJob("reloads", el.dataset.ids.split(","));
-  if (act === "copy-url") { try { await navigator.clipboard.writeText(ovData.remote.url); el.textContent = "Kopiert ✓"; } catch (x) { prompt("Adresse:", ovData.remote.url); } return; }
-  el.disabled = true;
+  if (act === "copy-url") return copyText(ovData.remote.url);
+  if (act === "copy-key") return copyText(el.dataset.k);
+  if (SURE[act] && !await askUser(SURE[act](el.dataset))) return;
+  const text = el.textContent; el.disabled = true; if (BUSY_TEXT[act]) el.textContent = BUSY_TEXT[act];
   try {
-    if (act === "remote-off" && !confirm("Fernzugriff wirklich ausschalten?\n\nDu erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.")) { el.disabled = false; return; }
-    if (act === "remote-on" || act === "remote-off") await api("api/remote", { on: act === "remote-on" });
-    if (act === "ext-replace" || act === "ext-keep") await api("api/remote/external", { replace: act === "ext-replace" });
-    if (act === "backup-now") await api("api/backup/now", {});
-    if (act === "backup-settings") { const c = $("bsCopies").value;
-      await api("api/backup/settings", { recurrence: $("bsRec").value, time: $("bsTime").value || null, copies: c ? Number(c) : null });
-      const bc = $("bsCloud"); if (bc && (bc.value === "1") !== !!(ovData.backup.settings || {}).cloud_target) await api("api/backup/cloud", { on: bc.value === "1" });
-      await loadOverview(); return; }
-    if (act === "open-repair") { el.disabled = false; return openMod("repair"); }
-    if (act === "int-remove") {
-      if (!confirm(`„${el.dataset.name}“ entfernen?\n\nDie Integration startet nicht und gehört nicht zu diesem Hub. Sie wird aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.`)) { el.disabled = false; return; }
-      await api("api/integration/remove", { id: el.dataset.id, confirm: "entfernen" }); await loadOverview(); return; }
-    if (act === "waechter-run") { el.textContent = "Prüft …"; await api("api/waechter/run", {}); await loadOverview(); return; }
-    if (act === "waechter-save") { const pm = $("waPush").value;
-      await api("api/waechter", { on: $("waOn").value === "1", push: pm !== "off", push_extra: pm === "extra", safe_updates: $("waSafe").value === "1" });
-      await loadOverview(); return; }
-    if (act === "cloud-on") { await api("api/backup/cloud", { on: true }); await loadOverview(); return; }
-    if (act === "copy-key") { await navigator.clipboard.writeText(el.dataset.k); el.textContent = "Kopiert"; el.disabled = false; return; }
-    if (act === "key-saved") await api("api/backup/key-saved", {});
-    if (act === "backup-del") {
-      const ok = confirm(`Sicherung „${el.dataset.name}“ löschen?\n\nSie wird auf dem Hub${el.dataset.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`);
-      if (!ok) { el.disabled = false; return; }
-      await api("api/backup/delete", { id: el.dataset.id, confirm: "loeschen" });
-      await loadOverview();
-      return;
-    }
     if (act === "restore") {
-      const ok = confirm(`Sicherung „${el.dataset.name}“ wiederherstellen?\n\nEinstellungen und Verlauf von Home Assistant werden durch den Stand dieser Sicherung ersetzt. Home Assistant startet dabei neu.`);
-      if (!ok) { el.disabled = false; return; }
-      await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
-      el.closest(".card").querySelector(".st").innerHTML = '<span class="badge warn">Wiederherstellung läuft</span> Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.';
+      const part = el.dataset.part, res = await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
+      if (part || res.restarting === false) return showModMsg("Wird zurückgesetzt", `${esc(part || "Die App")} wird aus der Sicherung wiederhergestellt und startet dann neu. Das dauert meist eine Minute.`);
+      return waitRestart("Wird wiederhergestellt", "Home Assistant spielt die Sicherung ein und startet dann neu. Das kann ein paar Minuten dauern. Die Seite lädt danach von selbst neu.", 10 * 60000, 30 * 60000);
     }
+    if (act === "ha-restart") {
+      showModMsg("Neustart", '<span class="spin"></span> Ich prüfe kurz, ob die Konfiguration fehlerfrei ist …');
+      try { await api("api/ha/restart", { confirm: "neustart" }); } catch (x) { closeMod(); throw x; }
+      return waitRestart("Neustart", "Home Assistant startet neu. Die Seite lädt danach von selbst neu.", 120000, 10 * 60000);
+    }
+    await runAction(act, el);
+    if (DONE_TEXT[act]) toast(DONE_TEXT[act]);
   } catch (x) {
-    if (x.code === "consent_required") {
-      // Wer früher schon zugestimmt hat, sieht hier den Hinweis auf die neue Fassung statt „Kostenlos starten“
-      if (trial && trial.accepted) showTermsUpdate(true, true); else $("consent").classList.remove("hidden");
-      el.disabled = false; return;
-    }
-    const c = el.closest(".card, .todo"), n = document.createElement("div");
-    n.className = "st"; n.style.color = "var(--err)"; n.textContent = x.message;
-    c.append(n); el.disabled = false; return;
+    if (x.code === "consent_required") openConsent(); else failed(x);
   }
-  setTimeout(loadOverview, 1500);
+  el.disabled = false; el.textContent = text;
+  $("modBody")._html = $("ovTodo")._html = null;      // Knöpfe wieder im Ausgangszustand zeichnen
+  await loadOverview();
 }
 $("modBody").addEventListener("click", ovAction);
 $("ovTodo").addEventListener("click", ovAction);

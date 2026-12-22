@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from pathlib import Path
@@ -26,6 +27,14 @@ CONNECTION = Path(__file__).parent / "connection.json"
 CHUNK = 1024 * 1024
 # Tagsüber gedrosselt, damit der Upload das Internet zu Hause nicht blockiert; nachts (0–6 Uhr) volle Geschwindigkeit.
 DAY_LIMIT = 400 * 1024          # Bytes pro Sekunde, ~3 Mbit/s
+# Ein Upload dauert tagsüber bis zu einer Stunde. Reißt die Leitung dabei kurz ab (Fund 22.12.2026), nach so vielen
+# Sekunden noch einmal von vorn; Home Assistant erlaubt es, die Sicherung dafür mehrmals zu öffnen.
+RETRY = (30, 180)
+_LOGGER = logging.getLogger(__name__)
+
+
+class _Interrupted(BackupAgentError):
+    """Leitung, Server oder Speicher kurz weg: Ein neuer Versuch lohnt sich."""
 
 
 def _limit() -> int | None:
@@ -67,8 +76,8 @@ class HagloCloudAgent(BackupAgent):
             async with self._session().request(method, con["api"].rstrip("/") + path, json=body, headers=headers,
                                                timeout=aiohttp.ClientTimeout(total=60)) as r:
                 data = await r.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError) as e:
-            raise BackupAgentError(f"Haglo Cloud nicht erreichbar: {e}") from e
+        except (aiohttp.ClientError, TimeoutError, ValueError) as e:      # ValueError: Fehlerseite statt Antwort
+            raise _Interrupted(f"Haglo Cloud nicht erreichbar: {e}") from e
         if r.status == 404 and data.get("error") == "backup_not_found":
             raise _not_found()
         if data.get("error") == "consent_required":
@@ -76,11 +85,34 @@ class HagloCloudAgent(BackupAgent):
             raise BackupAgentError("Haglo Cloud-Backup pausiert: Bitte öffne „Haglo Assist“ in der Seitenleiste und "
                                    "stimme den aktualisierten Nutzungsbedingungen zu.")
         if r.status != 200 or not data.get("ok"):
-            raise BackupAgentError(data.get("message") or f"Haglo Cloud: Fehler {r.status}")
+            raise (_Interrupted if r.status >= 500 else BackupAgentError)(data.get("message") or f"Haglo Cloud: Fehler {r.status}")
         return data
 
     async def async_upload_backup(self, *, open_stream: Callable[[], Coroutine[Any, Any, AsyncIterator[bytes]]],
                                   backup: AgentBackup, **kwargs: Any) -> None:
+        total = backup.size
+        try:
+            await self._again(lambda: self._send(open_stream, backup), backup)
+            await self._progress(backup_id=backup.backup_id, state="check", done=total, total=total)
+            await self._again(lambda: self._api("POST", "/v1/backup/commit", {"backup_id": backup.backup_id}), backup)   # Server prüft die Größe
+        except BackupAgentError:
+            await self._progress(backup_id=backup.backup_id, state="error", done=0, total=total)
+            raise
+        await self._progress(backup_id=backup.backup_id, state="done", done=total, total=total)
+
+    async def _again(self, step: Callable[[], Coroutine[Any, Any, Any]], backup: AgentBackup) -> None:
+        for wait in (*RETRY, None):
+            try:
+                await step()
+                return
+            except _Interrupted as e:
+                if wait is None:
+                    raise
+                _LOGGER.warning("%s – neuer Versuch in %s s", e, wait)
+                await self._progress(backup_id=backup.backup_id, state="retry", done=0, total=backup.size)
+                await asyncio.sleep(wait)
+
+    async def _send(self, open_stream: Callable[[], Coroutine[Any, Any, AsyncIterator[bytes]]], backup: AgentBackup) -> None:
         up = await self._api("POST", "/v1/backup/upload",
                              {"backup_id": backup.backup_id, "size": backup.size, "meta": backup.as_dict()})
         raw = await open_stream()
@@ -105,19 +137,14 @@ class HagloCloudAgent(BackupAgent):
                     last = time.monotonic()
                     await self._progress(backup_id=backup.backup_id, state="upload", done=done, total=total)
                 yield chunk
-        stream = counted()
         try:
-            async with self._session().put(up["url"], data=stream, headers=up.get("headers") or {},
+            async with self._session().put(up["url"], data=counted(), headers=up.get("headers") or {},
                                            timeout=aiohttp.ClientTimeout(total=None, sock_read=600)) as r:
-                if r.status not in (200, 201):
-                    await self._progress(backup_id=backup.backup_id, state="error", done=done, total=total)
-                    raise BackupAgentError(f"Hochladen fehlgeschlagen ({r.status})")
+                status = r.status
         except (aiohttp.ClientError, TimeoutError) as e:
-            await self._progress(backup_id=backup.backup_id, state="error", done=done, total=total)
-            raise BackupAgentError(f"Hochladen fehlgeschlagen: {e}") from e
-        await self._progress(backup_id=backup.backup_id, state="check", done=total, total=total)
-        await self._api("POST", "/v1/backup/commit", {"backup_id": backup.backup_id})   # Server prüft die Größe
-        await self._progress(backup_id=backup.backup_id, state="done", done=total, total=total)
+            raise _Interrupted(f"Hochladen fehlgeschlagen: {str(e) or type(e).__name__}") from e
+        if status not in (200, 201):
+            raise (_Interrupted if status >= 500 else BackupAgentError)(f"Hochladen fehlgeschlagen ({status})")
 
     async def async_download_backup(self, backup_id: str, **kwargs: Any) -> AsyncIterator[bytes]:
         down = await self._api("GET", f"/v1/backup/{backup_id}/download")

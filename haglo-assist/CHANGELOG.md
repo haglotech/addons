@@ -1,5 +1,32 @@
 # Änderungen
 
+## 1.2.5
+
+- Aufgeräumt auf dem Handy: Kopfzeile, Fenster und Knöpfe passen jetzt auf jedes Display, auch im dunklen Design. Der wichtigste Knopf bleibt beim Scrollen sichtbar, und Fenster schließen sich mit dem Kreuz, einem Tipp daneben oder der Esc-Taste
+- „Jetzt aktualisieren“ und „Nach Updates suchen“ funktionieren wieder. Home Assistant lehnt den bisherigen Weg inzwischen ab, die Anzeige wartete dann 15 Minuten, ohne dass etwas passierte. Klappt ein Update nicht, steht der Grund jetzt sofort da
+- „Zuletzt gesichert“ zählt nur noch ganze Sicherungen. Die kleine Sicherung, die Home Assistant vor dem automatischen Update einer App anlegt, zählte mit. Stellst du so eine wieder her, geht jetzt genau diese App zurück statt einer Fehlermeldung
+- Updates bleiben dran, bis sie wirklich fertig sind. Firmware von Thermostaten und Lampen läuft per Funk und dauert je Gerät etwa eine halbe Stunde. Bisher stand nach ein paar Sekunden „nicht installiert“ da, obwohl die Übertragung lief. Jetzt siehst du die Prozent, und Firmware kommt ganz zuletzt, damit kein Neustart sie abbricht
+- Läuft gerade eine Sicherung, warten Updates darauf, statt mit „Backup manager busy“ zu scheitern. Startet Home Assistant oder der ganze Hub dabei neu, geht es danach von selbst weiter
+- Updates aus dem Marketplace gehen jetzt. Home Assistant erlaubt sie nur angemeldeten Benutzern, Haglo Assist ruft sie darum unter deinem Benutzer auf. Braucht eine neue Fassung einen Neustart, steht der Knopf gleich darunter
+- Klappt ein Update nicht, steht der Grund auf Deutsch da und was du tun kannst. „Noch einmal versuchen“ nimmt nur, was offen ist. Gleiche Namen sind unterscheidbar (Heizung Bad, Heizung Büro), und Beispiel-Einträge der Demo-Integration tauchen nicht mehr auf
+- Reparaturen: Jeder Punkt lässt sich ausblenden, auch Integrationen und Meldungen von Home Assistant. Bei Integrationen steht, warum sie nicht starten und was hilft (z. B. „Unter 192.168.0.20 antwortet kein Gerät“), dazu „Neu laden“, „Öffnen“ und „Entfernen“. Neu laden geht auch, während Updates laufen
+- „Einmal neu starten“ steht nur noch in der Übersicht, wenn die Haglo Cloud wirklich noch nicht läuft. Bringt ein Update nur eine neue Fassung mit, reicht der nächste Neustart, und das steht unter Backups
+- Wenig Speicher auf dem Hub: Du siehst, wie viel die Sicherungen belegen, und kommst mit einem Tipp dorthin. Unter Backups stehen jetzt auch ältere Sicherungen zum Löschen. Ist genug Platz da, verschwindet die Meldung sofort
+- Reparaturen: Ein Tipp auf den Namen öffnet das Gerät in Home Assistant. Was absichtlich aus ist (z. B. die Lichterkette im Sommer), blendest du aus. Dann zählt es weder in der Übersicht noch beim Wächter, und du kannst es jederzeit wieder anzeigen
+- Automationen, die Haglo Assist gebaut hat, schaltest du direkt in der Liste ein und aus oder öffnest sie zum Bearbeiten
+- Updates: Firmware deiner Geräte steht getrennt von den Apps, mit „Alle auswählen“ und „Keine auswählen“ und einem Link zu den Neuerungen. Updates, die Home Assistant nicht selbst einspielen kann, stehen extra
+- Backups: Hast du in Home Assistant eigene Tage oder „21 Tage lang behalten“ eingestellt, bleibt das beim Speichern erhalten. Bisher stellte Haglo Assist es auf täglich um
+- Braucht Home Assistant einen Neustart, startest du ihn direkt aus der Übersicht. Vorher wird die Konfiguration geprüft, bei Fehlern startet nichts neu
+- Rückfragen, Löschen und Kopieren gehen jetzt auch in der Home-Assistant-App und unter http://homeassistant.local. Bisher passierte dort bei manchen Knöpfen einfach nichts
+- Längere Wünsche siehst du beim Tippen ganz: Das Eingabefeld wächst mit, Umschalt und Eingabe macht eine neue Zeile. Klappt etwas nicht, schickt „Noch einmal versuchen“ denselben Wunsch noch einmal
+- Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung. Startet Home Assistant gerade, sagt die Übersicht das und lädt sich danach selbst neu
+- Meldungen von Home Assistant stehen immer mit deutschem Titel da, Fehler ohne englische Kürzel davor. Schritte im Verlauf sind auf Deutsch („auf 22 °C gestellt“ statt „set temperature“)
+- Dashboards bauen klappt auch mit älteren Fassungen von Home Assistant. Bisher erschien dort „Unknown command“, obwohl die Seite schon gespeichert war
+- Hat die automatische Sicherung nicht geklappt, steht „Jetzt sichern“ direkt bei der Meldung. Der Wächter zählt nur noch, was gerade wirklich offen ist
+- Cloud-Sicherung: Reißt die Internetverbindung beim Hochladen kurz ab, versucht es der Hub von selbst noch bis zu zweimal. Bisher gab er sofort auf, und die Sicherung blieb nur auf dem Hub. Gilt ab dem nächsten Neustart von Home Assistant
+- Nach dem Neustart verschwindet „Einmal neu starten“ gleich statt erst nach einer halben Stunde
+- Neuigkeiten und Hinweise öffnen sich höchstens einmal je Besuch von selbst und nie, während du gerade etwas tust. Aufgeklappte Einstellungen und Häkchen bleiben stehen, wenn sich die Anzeige aktualisiert
+
 ## 1.2.4
 
 - Neue Nutzungsbedingungen: Wer früher schon zugestimmt hat, sieht jetzt den Hinweis mit „Zustimmen“ (oder „Später“). Bisher fehlte er, und Cloud-Backup sowie Fernzugriff liefen bei diesen Hubs ins Leere („automatische Sicherung fehlgeschlagen“). Chat und KI laufen auch ohne neue Zustimmung weiter; die Fehlermeldung der Sicherung sagt jetzt, wo man zustimmt
