@@ -2632,6 +2632,7 @@ function backupProgress(b) {
     let eta = "";
     if (bkRate.v > 0 && p.total) { const sec = (p.total - p.done) / bkRate.v; eta = sec < 90 ? " · 1 Min." : ` · ${Math.round(sec / 60)} Min.`; }
     return { busy: true, pct: pc, eta, text: `Lädt in die Haglo Cloud · ${pc} %${eta}` }; }
+  if (p && p.state === "retry") return { busy: true, pct: null, short: "Cloud · neuer Versuch", text: "Verbindung kurz weg, gleich geht es von selbst weiter" };
   if (p && p.state === "check") return { busy: true, pct: 100, short: "Cloud · wird geprüft", text: "Hochgeladen · wird geprüft" };
   if (b.busy) return { busy: true, pct: null, text: BK_STAGE[b.stage] || "Sicherung wird erstellt" };
   if (p && p.state === "done") return { busy: false, pct: 100, ok: true, text: "In der Haglo Cloud angekommen und geprüft" };
