@@ -1907,7 +1907,7 @@ async def system_messages(session) -> list[str]:
         async with HAClient(session) as ha:
             pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
                                   await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
-                                  [], machine=await machine(session), hidden=load_prefs().get("problems_hidden"))
+                                  [], machine=await machine(session), hidden=load_prefs().get("problems_hidden"), known=waechter.KNOWN)
         for f in pr["findings"]:
             if f["kind"] == "integration":
                 for e in f.get("entries", []):
@@ -5584,7 +5584,8 @@ async def modules(request):
                 pr = waechter.analyse(states, registry,
                                       await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
                                       issues, machine=await machine(session), hidden=load_prefs().get("problems_hidden"),
-                                      networks=await waechter.hub_networks(ha.call))
+                                      networks=await waechter.hub_networks(ha.call), known=waechter.KNOWN)
+                waechter.remember(pr)
                 out["problems"] = [f for f in pr["findings"] if f["kind"] != "updates"]
                 out["reloads"] = RELOADS
                 out["problems_hidden"] = pr["hidden"]
