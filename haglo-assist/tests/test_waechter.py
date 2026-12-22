@@ -312,6 +312,16 @@ def test_ausgeblendeter_speicher_kommt_erst_wieder_wenn_es_ernst_wird():
     assert waechter.analyse([], [], [], [], [ernst], NOW, hidden=key)["findings"][0]["refs"][0]["space"] == 0.6
 
 
+def test_nach_dem_aufraeumen_ist_die_speichermeldung_weg():
+    """22.12.2026 am Hub: fünf Sicherungen gelöscht, 6,8 GB frei, und es stand weiter „Noch 2,1 GB frei“ da."""
+    andere = {"domain": "x", "issue_id": "y"}
+    assert waechter.fresh_space([VOLL, andere], 6.8) == [andere]
+    knapp = waechter.fresh_space([VOLL], 0.7)
+    assert waechter.analyse([], [], [], [], knapp, NOW)["findings"][0]["refs"][0]["space"] == 0.7
+    assert VOLL["translation_placeholders"]["free_space"] == "2.1"                                  # Original bleibt unberührt
+    assert waechter.fresh_space([VOLL], None) == [VOLL] and waechter.fresh_space(None, 5) == []     # nicht messbar: wie gemeldet
+
+
 def test_ursache_und_naechster_schritt_statt_englischer_meldung():
     states = [st("device_tracker.alt", "unknown", friendly_name="Altes Handy")]
     reg = [{"entity_id": "device_tracker.alt", "id": "cf06f235c826f4960d150b71b4102c14"}]

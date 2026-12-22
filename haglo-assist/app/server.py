@@ -1869,7 +1869,8 @@ async def system_messages(session) -> list[str]:
     lines: list[str] = []
     try:
         async with HAClient(session) as ha:
-            issues = [i for i in (await ha.call("repairs/list_issues") or {}).get("issues", []) if not i.get("ignored")]
+            issues = [i for i in waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []), await free_space(session))
+                      if not i.get("ignored")]
             titles = {}
             domains = sorted({i.get("domain") for i in issues if i.get("domain")})
             if domains:
@@ -5573,7 +5574,7 @@ async def modules(request):
     try:
         async with HAClient(session) as ha:
             out["backup"] = await backups_info(ha)
-            issues = (await ha.call("repairs/list_issues") or {}).get("issues", [])
+            issues = waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []), await free_space(session))
             out["repairs"] = {"open": len(waechter.open_issues(issues))}
             core = await ha.call("get_config") or {}
             states = await ha.call("get_states") or []
@@ -5711,6 +5712,15 @@ async def machine(session) -> str | None:
     return _MACHINE["m"]
 
 
+async def free_space(session) -> float | None:
+    """Freier Speicher auf dem Hub in GB, jetzt gemessen."""
+    try:
+        v = (await supervisor_get(session, "/host/info")).get("disk_free")
+        return float(v) if v is not None else None
+    except Exception:
+        return None
+
+
 def waechter_info(plan: str | None) -> dict:
     st = waechter.load_state()
     return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
@@ -5728,7 +5738,7 @@ async def waechter_run(app) -> dict:
     try:
         async with HAClient(session) as ha:
             return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session),
-                                      hidden=load_prefs().get("problems_hidden"))
+                                      hidden=load_prefs().get("problems_hidden"), free=await free_space(session))
     finally:
         st = waechter.load_state()
         st.pop("running", None)

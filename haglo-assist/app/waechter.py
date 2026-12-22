@@ -21,6 +21,7 @@ BATTERY_LOW = 20                     # Prozent
 OFFLINE_HOURS = 6                    # erst melden, wenn ein Gerät so lange weg ist
 BROKEN = ("setup_error", "setup_retry", "migration_error", "failed_unload")
 RELOADABLE = ("setup_error", "setup_retry")
+MIN_FREE_GB = 2             # ab hier meldet der Supervisor „wenig Speicher“
 BETWEEN = ("setup_in_progress", "not_loaded", "unload_in_progress")
 SKIP_DOMAINS = ("button", "scene", "event", "update", "automation", "script", "persistent_notification", "zone",
                 "conversation", "tts", "stt", "wake_word", "image", "notify")
@@ -147,6 +148,21 @@ def issue_ref(i: dict) -> dict:
     free = _num((i.get("translation_placeholders") or {}).get("free_space")) if i.get("translation_key") == "issue_system_free_space" else None
     return {"key": issue_key(i), "name": issue_text(i), "url": "/config/repairs",
             **({"space": free} if free is not None else {}), **({"restart": True} if i.get("translation_key") == "restart_required" else {})}
+
+
+def fresh_space(issues: list, free: float | None) -> list[dict]:
+    """„Wenig Speicher“ mit dem Stand von jetzt. Home Assistant prüft nur ab und zu nach und merkt sich die alte Zahl:
+    Wer aufgeräumt hat, sah die Meldung sonst noch stundenlang (22.12.2026: „Noch 2,1 GB frei“ bei 6,8 GB)."""
+    if free is None:
+        return issues or []
+    out = []
+    for i in issues or []:
+        if i.get("translation_key") == "issue_system_free_space":
+            if free > MIN_FREE_GB:
+                continue
+            i = {**i, "translation_placeholders": {**(i.get("translation_placeholders") or {}), "free_space": str(free)}}
+        out.append(i)
+    return out
 
 
 def open_issues(issues: list) -> list[dict]:
@@ -326,7 +342,8 @@ async def hub_networks(ha) -> list[str]:
         return []
 
 
-async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None) -> dict:
+async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None,
+              free: float | None = None) -> dict:
     """Eine Prüfung. ha(typ, **daten) = WebSocket-Aufruf, core(method, path) = REST (Status, Antwort)."""
     async def read():
         states = await ha("get_states") or []
@@ -337,7 +354,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
             issues = (await ha("repairs/list_issues") or {}).get("issues", [])
         except Exception:
             issues = []
-        return states, registry, devices, entries, issues
+        return states, registry, devices, entries, fresh_space(issues, free)
 
     data = await read()
     networks = await hub_networks(ha)

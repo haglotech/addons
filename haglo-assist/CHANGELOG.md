@@ -11,7 +11,7 @@
 - Klappt ein Update nicht, steht der Grund auf Deutsch da und was du tun kannst. „Noch einmal versuchen“ nimmt nur, was offen ist. Gleiche Namen sind unterscheidbar (Heizung Bad, Heizung Büro), und Beispiel-Einträge der Demo-Integration tauchen nicht mehr auf
 - Reparaturen: Jeder Punkt lässt sich ausblenden, auch Integrationen und Meldungen von Home Assistant. Bei Integrationen steht, warum sie nicht starten und was hilft (z. B. „Unter 192.168.0.20 antwortet kein Gerät“), dazu „Neu laden“, „Öffnen“ und „Entfernen“. Neu laden geht auch, während Updates laufen
 - „Einmal neu starten“ steht nur noch in der Übersicht, wenn die Haglo Cloud wirklich noch nicht läuft. Bringt ein Update nur eine neue Fassung mit, reicht der nächste Neustart, und das steht unter Backups
-- Wenig Speicher auf dem Hub: Du siehst, wie viel die Sicherungen belegen, und kommst mit einem Tipp dorthin. Unter Backups stehen jetzt auch ältere Sicherungen zum Löschen
+- Wenig Speicher auf dem Hub: Du siehst, wie viel die Sicherungen belegen, und kommst mit einem Tipp dorthin. Unter Backups stehen jetzt auch ältere Sicherungen zum Löschen. Ist genug Platz da, verschwindet die Meldung sofort
 - Reparaturen: Ein Tipp auf den Namen öffnet das Gerät in Home Assistant. Was absichtlich aus ist (z. B. die Lichterkette im Sommer), blendest du aus. Dann zählt es weder in der Übersicht noch beim Wächter, und du kannst es jederzeit wieder anzeigen
 - Automationen, die Haglo Assist gebaut hat, schaltest du direkt in der Liste ein und aus oder öffnest sie zum Bearbeiten
 - Updates: Firmware deiner Geräte steht getrennt von den Apps, mit „Alle auswählen“ und „Keine auswählen“ und einem Link zu den Neuerungen. Updates, die Home Assistant nicht selbst einspielen kann, stehen extra
