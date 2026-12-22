@@ -739,7 +739,7 @@
       <h3 id="consentTitle">Kostenlos starten</h3>
       <ul>
         <li id="consentNew" class="hidden"><b>Wir haben die Nutzungsbedingungen bzw. die Datenschutzerklärung aktualisiert.</b>
-          Bitte lies sie dir durch und stimme zu, um Haglo Assist weiter zu nutzen.</li>
+          Bitte lies sie dir durch und stimme zu. Fernzugriff und Cloud-Backup brauchen die neue Fassung, alles andere läuft auch so weiter.</li>
         <li id="consentOffer">Free für alle – kein Abo, keine Zahlungsdaten</li>
         <li id="consentBought">Bei Haglo gekauft? Dann ist Lite bei deinem Gerät mindestens 12 Monate ohne Aufpreis inklusive</li>
         <li>Dein Dashboard bleibt erhalten, frühere Versionen liegen nur lokal auf deinem Gerät</li>
@@ -750,6 +750,7 @@
       <label><input type="checkbox" id="agree">
         <span>Ich akzeptiere die <a id="termsLink" target="_blank" rel="noopener">Nutzungsbedingungen</a> und habe die <a id="privacyLink" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen.</span></label>
       <button class="primary" id="accept" disabled>Zustimmen &amp; loslegen</button>
+      <button class="btn2 hidden" id="consentLater" type="button" style="margin-top:8px;width:100%;justify-content:center">Später</button>
     </div>
   </div>
 
@@ -923,19 +924,23 @@ async function api(path, body, retried) {
   return data;
 }
 
-// Neue Nutzungsbedingungen/Datenschutzerklärung: zustimmen, bevor es weitergeht (auch lokal)
+// Neue Nutzungsbedingungen/Datenschutzerklärung: freundlich fragen, nichts sperren (Chat und KI laufen weiter).
+// Die aktuelle Fassung brauchen nur Fernzugriff und Cloud-Backup. „Später“ blendet den Hinweis für einen Tag aus;
+// force zeigt ihn sofort, z. B. wenn der Haglo-Server beim Fernzugriff consent_required meldet.
 let termsBlocked = false;
-function showTermsUpdate(on) {
-  termsBlocked = !!on;
+function showTermsUpdate(on, force) {
   $("consentNew").classList.toggle("hidden", !on);
-  for (const id of ["consentOffer", "consentBought"]) if (on) $(id).classList.add("hidden");
-  if (on) {
-    $("consentTitle").textContent = "Neue Bedingungen";
-    $("accept").textContent = "Zustimmen";
-    $("consent").classList.remove("hidden");
-    $("updateSheet").classList.add("hidden");
-    setInputs(false);
-  }
+  $("consentLater").classList.toggle("hidden", !on);
+  if (!on) { termsBlocked = false; return; }
+  let later = 0;
+  try { later = +localStorage.getItem("haglo.termsLater") || 0; } catch (e) {}
+  if (!force && Date.now() - later < 86400000) return;
+  termsBlocked = true;
+  for (const id of ["consentOffer", "consentBought"]) $(id).classList.add("hidden");
+  $("consentTitle").textContent = "Neue Bedingungen";
+  $("accept").textContent = "Zustimmen";
+  $("consent").classList.remove("hidden");
+  $("updateSheet").classList.add("hidden");
 }
 
 // Neue Version der App: Hinweis mit den Neuerungen; „Später“ blendet ihn für einen Tag aus
@@ -1355,12 +1360,18 @@ function run(wish, label) {
 }
 
 $("agree").addEventListener("change", (e) => { $("accept").disabled = !e.target.checked; });
+$("consentLater").addEventListener("click", () => {
+  try { localStorage.setItem("haglo.termsLater", String(Date.now())); } catch (e) {}
+  termsBlocked = false; pending = null;
+  $("consent").classList.add("hidden");
+});
 $("accept").addEventListener("click", async () => {
   $("accept").disabled = true;
   try {
     await api("api/consent", { version: (trial && trial.terms_version) || "2026-10-14" });
     $("consent").classList.add("hidden");
-    if (termsBlocked) { termsBlocked = false; setInputs(true); }
+    if (termsBlocked) termsBlocked = false;
+    $("consentLater").classList.add("hidden");
     if (welcomed && !pending) dismiss();
     if (pending) generate(...pending);
     pending = null;
@@ -2587,7 +2598,11 @@ async function ovAction(e) {
       el.closest(".card").querySelector(".st").innerHTML = '<span class="badge warn">Wiederherstellung läuft</span> Home Assistant startet gleich neu – lade die Seite in ein paar Minuten neu.';
     }
   } catch (x) {
-    if (x.code === "consent_required") { $("consent").classList.remove("hidden"); el.disabled = false; return; }
+    if (x.code === "consent_required") {
+      // Wer früher schon zugestimmt hat, sieht hier den Hinweis auf die neue Fassung statt „Kostenlos starten“
+      if (trial && trial.accepted) showTermsUpdate(true, true); else $("consent").classList.remove("hidden");
+      el.disabled = false; return;
+    }
     const c = el.closest(".card, .todo"), n = document.createElement("div");
     n.className = "st"; n.style.color = "var(--err)"; n.textContent = x.message;
     c.append(n); el.disabled = false; return;

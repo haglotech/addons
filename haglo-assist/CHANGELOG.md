@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Neue Nutzungsbedingungen: Wer früher schon zugestimmt hat, sieht jetzt den Hinweis mit „Zustimmen“ (oder „Später“). Bisher fehlte er, und Cloud-Backup sowie Fernzugriff liefen bei diesen Hubs ins Leere („automatische Sicherung fehlgeschlagen“). Chat und KI laufen auch ohne neue Zustimmung weiter; die Fehlermeldung der Sicherung sagt jetzt, wo man zustimmt
 - Updates einspielen ohne Umweg über den Chat: „Einspielen“ zeigt alle offenen Updates mit Häkchen, dann laufen sie direkt am Hub nacheinander, Home Assistant selbst zuletzt. Ohne Obergrenze, mit Stand je Zeile, und es läuft weiter, auch wenn du die Seite schließt
 - Integrationen, die nicht starten, lädst du unter Reparaturen mit einem Tipp neu („Neu laden“ bzw. „Alle neu laden“). Erst wenn das nicht hilft, sucht Haglo Assist im Chat nach der Ursache
 - Neu im ⋯-Menü: „Nach Updates suchen“. Ist eine neue Version von Haglo Assist da, aktualisiert „Jetzt aktualisieren“ die App direkt (mit Sicherung vorher), statt nur die App-Seite in Home Assistant zu öffnen
