@@ -183,10 +183,12 @@ def test_home_storage_phone_and_inverter_batteries_are_not_device_batteries():
               st("sensor.iphone_battery_level", "10", device_class="battery", friendly_name="iPhone Battery Level"),
               st("sensor.wr_akku", "5", device_class="battery", friendly_name="Akku"),
               st("sensor.wr_leistung", "300", device_class="power"),
+              st("sensor.outside_temperature_battery", "12", device_class="battery", friendly_name="Outside Temperature"),
               st("sensor.fenster_batterie", "12", device_class="battery", friendly_name="Fenster Batterie"),
               st("sensor.fenster_batterie_2", "15", device_class="battery", friendly_name="Fenster Batterie 2")]
     reg = [{"entity_id": "sensor.wr_akku", "device_id": "wr"}, {"entity_id": "sensor.wr_leistung", "device_id": "wr"},
            {"entity_id": "sensor.iphone_battery_level", "platform": "mobile_app"},
+           {"entity_id": "sensor.outside_temperature_battery", "platform": "demo"},      # Beispiel-Geräte von Home Assistant
            {"entity_id": "sensor.fenster_batterie", "device_id": "f"}, {"entity_id": "sensor.fenster_batterie_2", "device_id": "f"}]
     f = waechter.analyse(states, reg, [{"id": "f", "name": "Fensterkontakt Bad"}], [], [], NOW)["findings"]
     assert len(f) == 1 and f[0]["items"] == ["Fensterkontakt Bad · 12 %"]

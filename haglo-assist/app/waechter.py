@@ -56,7 +56,7 @@ DOMAIN_NAMES = {"dwd_weather_warnings": "Unwetterwarnungen (DWD)", "mobile_app":
                 "tuya": "Tuya", "hue": "Philips Hue", "sonos": "Sonos", "cast": "Chromecast", "openems": "FENECON"}
 NOT_DEVICE_BATTERY = (r"speicher|storage|marstek|wechselrichter|inverter|\bess\b|\bsoc\b|state of charge|hausbatterie|"
                       r"powerwall|ladestand|fahrzeug|\bauto\b|\bcar\b|\bev\b|handy|iphone|phone|ipad|tablet|laptop|macbook|watch|uhr\b")
-NOT_DEVICE_BATTERY_PLATFORMS = {"mobile_app", "icloud", "tesla", "tesla_fleet", "teslemetry", "bmw_connected_drive", "mercedes_me",
+NOT_DEVICE_BATTERY_PLATFORMS = {"demo", "mobile_app", "icloud", "tesla", "tesla_fleet", "teslemetry", "bmw_connected_drive", "mercedes_me",
                                 "renault", "volkswagen_we_connect_id", "skoda_connect", "kia_uvo", "hyundai", "openems", "marstek",
                                 "victron", "solaredge", "fronius", "huawei_solar", "sma", "growatt", "goodwe", "enphase_envoy",
                                 "powerwall", "sonnen", "e3dc", "senec", "ecoflow", "anker_solix", "zendure"}
