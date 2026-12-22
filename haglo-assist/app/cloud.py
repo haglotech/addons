@@ -494,11 +494,13 @@ class Cloud:
                         await self._start()
                 if time.time() >= backup_due:
                     self.log_backup(await self.backup_setup())
-                    backup_due = time.time() + 1800
+                    # Fehlt nur noch der Neustart, jede Minute nachsehen: „Einmal neu starten“ blieb sonst danach bis zu
+                    # eine halbe Stunde stehen, und wer es ein zweites Mal antippte, startete umsonst neu
+                    backup_due = time.time() + (0 if self.backup_restart else 1800)
             except Exception as e:
                 self.note = str(e)
                 print(f"[Fernzugriff] {e}", flush=True)
-            await asyncio.sleep(every)
+            await asyncio.sleep(min(every, 60) if self.backup_restart else every)
 
     def start(self):
         self.task = asyncio.create_task(self.run())

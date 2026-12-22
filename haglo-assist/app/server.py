@@ -143,7 +143,7 @@ async def _backend_request(session, method: str, path: str, body, headers: dict,
                 data = {}
             if r.status != 200 or not data.get("ok"):
                 raise BackendError(data.get("error") or "backend_error",
-                                   data.get("message") or f"Haglo-Server antwortet mit Fehler {r.status}.",
+                                   data.get("message") or f"Der Haglo-Server hat gerade ein Problem (Fehler {r.status}). Bitte in ein paar Minuten noch einmal versuchen.",
                                    r.status, data)
             return data
     except (aiohttp.ClientError, TimeoutError):
@@ -330,15 +330,15 @@ async def welcome_setup(session, prefs: dict) -> None:
         panels = await ha.call("get_panels")
         if slug not in panels:
             raise RuntimeError("Eintrag in der Seitenleiste noch nicht da")
-        if not ((await ha.call("frontend/get_system_data", key="sidebar")) or {}).get("value"):
+        if not await system_data(ha, "sidebar"):
             order = ["lovelace", slug] + [k for k in panels if k not in ("lovelace", slug)]
-            await ha.call("frontend/set_system_data", key="sidebar", value={"panelOrder": order, "hiddenPanels": []})
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+            await set_system_data(ha, "sidebar", {"panelOrder": order, "hiddenPanels": []})
+        core_data = await system_data(ha, "core")
         if core_data.get("default_panel") in (None, "", "home", "lovelace") and "default_panel_before" not in prefs:
             prefs["default_panel_before"] = core_data.get("default_panel") or ""
             prefs["default_panel_since"] = int(time.time())
             write_prefs(prefs)
-            await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": slug})
+            await set_system_data(ha, "core", {**core_data, "default_panel": slug})
         await ha.call("call_service", domain="persistent_notification", service="create", service_data={
             "notification_id": WELCOME_ID, "title": "Danke für deinen Kauf bei Haglo",
             "message": (f"Auf deinem Gerät ist **Haglo Assist** schon eingerichtet. Sag in einem Satz, was du brauchst – "
@@ -354,12 +354,12 @@ async def welcome_done(session) -> str:
     try:
         slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
         async with HAClient(session) as ha:
-            core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+            core_data = await system_data(ha, "core")
             if core_data.get("default_panel") == slug:      # nur zurückstellen, wenn es noch unsere Einstellung ist
                 value = {k: v for k, v in core_data.items() if k != "default_panel"}
                 if prefs["default_panel_before"]:
                     value["default_panel"] = prefs["default_panel_before"]
-                await ha.call("frontend/set_system_data", key="core", value=value)
+                await set_system_data(ha, "core", value)
             await ha.call("call_service", domain="persistent_notification", service="dismiss",
                           service_data={"notification_id": WELCOME_ID})
     except Exception as e:
@@ -396,7 +396,7 @@ async def show_start_page(session, ha: "HAClient", path: str | None) -> bool:
     if path is None:
         return False                # klassische Übersicht: ist schon die Startseite
     prefs = load_prefs()
-    core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+    core_data = await system_data(ha, "core")
     current = core_data.get("default_panel")
     if "default_panel_before" in prefs:
         # Willkommens-Phase: Haglo Assist ist noch Startseite – danach geht es auf die gebaute Seite
@@ -407,9 +407,10 @@ async def show_start_page(session, ha: "HAClient", path: str | None) -> bool:
         return False
     if current not in BUILTIN_START:
         return False
+    if not await set_system_data(ha, "core", {**core_data, "default_panel": path}):
+        return False
     prefs["start_before"] = current or ""
     write_prefs(prefs)
-    await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": path})
     return True
 
 
@@ -422,12 +423,12 @@ async def reset_start_page(ha: "HAClient") -> None:
     if prefs.get("default_panel_before") == START_PATH:
         prefs["default_panel_before"] = before
     else:
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+        core_data = await system_data(ha, "core")
         if core_data.get("default_panel") == START_PATH:    # nur zurückstellen, wenn es noch unsere Einstellung ist
             value = {k: v for k, v in core_data.items() if k != "default_panel"}
             if before:
                 value["default_panel"] = before
-            await ha.call("frontend/set_system_data", key="core", value=value)
+            await set_system_data(ha, "core", value)
     write_prefs(prefs)
 
 
@@ -862,6 +863,27 @@ class HAError(Exception):
     def __init__(self, code, message):
         super().__init__(f"{code}: {message}")
         self.code = code
+
+
+async def system_data(ha: "HAClient", key: str) -> dict:
+    """Startseite und Seitenleiste für alle Benutzer. Ältere Fassungen von Home Assistant kennen das nicht: Dort meldete
+    Haglo Assist beim Bauen eines Dashboards „Unknown command“, obwohl die Seite längst gespeichert war."""
+    try:
+        return ((await ha.call("frontend/get_system_data", key=key)) or {}).get("value") or {}
+    except HAError as e:
+        if e.code != "unknown_command":
+            raise
+        return {}
+
+
+async def set_system_data(ha: "HAClient", key: str, value) -> bool:
+    try:
+        await ha.call("frontend/set_system_data", key=key, value=value)
+        return True
+    except HAError as e:
+        if e.code != "unknown_command":
+            raise
+        return False
 
 
 async def collect_entities(ha: HAClient) -> list[dict]:
@@ -1871,19 +1893,8 @@ async def system_messages(session) -> list[str]:
         async with HAClient(session) as ha:
             issues = [i for i in waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []), await free_space(session))
                       if not i.get("ignored")]
-            titles = {}
-            domains = sorted({i.get("domain") for i in issues if i.get("domain")})
-            if domains:
-                try:
-                    res = (await ha.call("frontend/get_translations", language="de", category="issues", integration=domains)).get("resources", {})
-                    titles = {k: v for k, v in res.items() if k.endswith(".title")}
-                except Exception:
-                    pass
-            for i in issues[:15]:
-                key = i.get("translation_key") or i.get("issue_id")
-                title = titles.get(f"component.{i.get('domain')}.issues.{key}.title") or str(key).replace("_", " ")
-                for k, v in (i.get("translation_placeholders") or {}).items():
-                    title = title.replace("{" + k + "}", str(v))
+            for i in (await waechter.issue_titles(ha.call, issues))[:15]:
+                title = i.get("title") or waechter.issue_text(i)
                 fix = ""
                 if i.get("is_fixable"):
                     opts = await repair_options(session, i.get("domain"), i.get("issue_id"))
@@ -3474,6 +3485,66 @@ async def rename_items(session, items: list) -> list[dict]:
     return steps
 
 
+ACTION_WORDS = {
+    "turn_on": ("on", "eingeschaltet"), "turn_off": ("off", "ausgeschaltet"), "toggle": ("action", "umgeschaltet"),
+    "open_cover": ("on", "geöffnet"), "close_cover": ("off", "geschlossen"), "stop_cover": ("action", "angehalten"),
+    "open_valve": ("on", "geöffnet"), "close_valve": ("off", "geschlossen"),
+    "lock": ("off", "verriegelt"), "unlock": ("on", "entriegelt"), "open": ("on", "geöffnet"),
+    "press": ("action", "gedrückt"), "trigger": ("action", "ausgelöst"), "start": ("on", "gestartet"), "pause": ("action", "pausiert"),
+    "stop": ("off", "gestoppt"), "return_to_base": ("action", "fährt zur Ladestation"), "dock": ("action", "fährt zur Ladestation"),
+    "locate": ("action", "meldet sich"), "cancel": ("off", "abgebrochen"), "finish": ("off", "beendet"), "reset": ("action", "zurückgesetzt"),
+    "increment": ("action", "eins hoch"), "decrement": ("action", "eins runter"), "start_mowing": ("on", "mäht"),
+    "media_play": ("on", "spielt"), "media_pause": ("action", "pausiert"), "media_stop": ("off", "gestoppt"), "play_media": ("on", "spielt"),
+    "media_play_pause": ("action", "Wiedergabe umgeschaltet"), "media_next_track": ("action", "nächster Titel"),
+    "media_previous_track": ("action", "voriger Titel"), "volume_up": ("action", "lauter"), "volume_down": ("action", "leiser"),
+    "alarm_disarm": ("off", "unscharf"), "alarm_arm_away": ("on", "scharf (abwesend)"), "alarm_arm_home": ("on", "scharf (zu Hause)"),
+    "alarm_arm_night": ("on", "scharf (Nacht)"),
+}
+HVAC_WORDS = {"heat": "Heizen", "cool": "Kühlen", "off": "Aus", "auto": "Automatik", "heat_cool": "Heizen und Kühlen", "dry": "Entfeuchten",
+              "fan_only": "Lüften"}
+
+
+def action_words(service: str, data: dict) -> tuple[str, str]:
+    """(Symbol, was passiert ist) auf Deutsch. Bis 1.2.4 stand z. B. „set temperature (temperature: 22)“ da."""
+    def num(v):
+        return f"{v:g}".replace(".", ",") if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)[:40]
+    icon, word = ACTION_WORDS.get(service, ("action", ""))
+    if service == "set_temperature":
+        t = data.get("temperature")
+        if t is None and data.get("target_temp_low") is not None and data.get("target_temp_high") is not None:
+            return icon, f"auf {num(data['target_temp_low'])} bis {num(data['target_temp_high'])} °C gestellt"
+        return icon, f"auf {num(t)} °C gestellt" if t is not None else "Temperatur gestellt"
+    if service in ("set_cover_position", "set_valve_position") and data.get("position") is not None:
+        return icon, f"auf {num(data['position'])} % gefahren"
+    if service == "set_cover_tilt_position" and data.get("tilt_position") is not None:
+        return icon, f"Lamellen auf {num(data['tilt_position'])} %"
+    if service == "volume_set" and isinstance(data.get("volume_level"), (int, float)):
+        return icon, f"Lautstärke {round(data['volume_level'] * 100)} %"
+    if service == "volume_mute":
+        return icon, "stumm" if data.get("is_volume_muted") else "Ton an"
+    if service == "set_hvac_mode":
+        return icon, f"Modus: {HVAC_WORDS.get(str(data.get('hvac_mode')), str(data.get('hvac_mode')))}"
+    if service in ("set_value", "set_percentage", "set_humidity", "select_option", "select_source", "set_preset_mode", "set_fan_mode"):
+        v = next((data[k] for k in ("value", "percentage", "humidity", "option", "source", "preset_mode", "fan_mode") if data.get(k) is not None), None)
+        if v is not None:
+            return icon, f"auf {num(v)}{' %' if service in ('set_percentage', 'set_humidity') else ''} gestellt"
+    if not word:
+        return icon, "ausgeführt"
+    if service == "turn_on":
+        pct = data.get("brightness_pct")
+        if pct is None and isinstance(data.get("brightness"), (int, float)):
+            pct = round(data["brightness"] / 2.55)
+        extra = [f"Helligkeit {num(pct)} %"] if pct is not None else []
+        if data.get("color_temp_kelvin"):
+            extra.append(f"{num(data['color_temp_kelvin'])} K")
+        elif any(k in data for k in ("rgb_color", "color_name", "hs_color", "xy_color")):
+            extra.append("Farbe geändert")
+        if data.get("percentage") is not None:
+            extra.append(f"Stufe {num(data['percentage'])} %")
+        word += f", {', '.join(extra)}" if extra else ""
+    return icon, word
+
+
 async def action_steps(session, actions: list, by_id: dict, registry: dict | None = None) -> list[dict]:
     """Was geschaltet wurde, für die Anzeige: je Gerät eine Zeile mit Link."""
     if registry is None:
@@ -3482,20 +3553,15 @@ async def action_steps(session, actions: list, by_id: dict, registry: dict | Non
                 registry = {e["entity_id"]: e for e in await ha.call("config/entity_registry/list") or []}
         except Exception:
             registry = {}
-    words = {"turn_on": ("on", "eingeschaltet"), "turn_off": ("off", "ausgeschaltet"), "toggle": ("action", "umgeschaltet"),
-             "open_cover": ("on", "geöffnet"), "close_cover": ("off", "geschlossen"), "lock": ("off", "verriegelt"), "unlock": ("on", "entriegelt")}
     steps = []
     for a in actions:
         if a["action"] in TARGETLESS_ACTIONS:
             steps.append({"icon": "action", "title": TARGETLESS_ACTIONS[a["action"]], "sub": "", "url": None})
             continue
-        service = a["action"].split(".", 1)[1]
-        icon, word = words.get(service, ("action", service.replace("_", " ")))
-        data = a.get("data") if isinstance(a.get("data"), dict) else {}
-        extra = ", ".join(f"{k}: {v}" for k, v in list(data.items())[:2])
+        icon, word = action_words(a["action"].split(".", 1)[1], a.get("data") if isinstance(a.get("data"), dict) else {})
         for e in ((a.get("target") or {}).get("entity_id") or [])[:6]:
             name = (by_id.get(e) or {}).get("attributes", {}).get("friendly_name") or e
-            steps.append({"icon": icon, "title": name, "sub": word + (f" ({extra})" if extra else ""),
+            steps.append({"icon": icon, "title": name, "sub": word,
                           "url": device_url((registry.get(e) or {}).get("device_id"))})
     return steps[:12]
 
@@ -3873,7 +3939,7 @@ async def ensure_start_dashboard(ha: "HAClient") -> None:
 
 
 async def is_start_page(ha: "HAClient", path: str) -> bool:
-    core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+    core_data = await system_data(ha, "core")
     return core_data.get("default_panel") == path
 
 
@@ -4263,14 +4329,16 @@ async def fach_startseite(app) -> dict:
         if await is_start_page(ha, START_PATH):
             return {"answer": f"„{START_TITLE}“ ist schon deine Startseite."}
         prefs = load_prefs()
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+        core_data = await system_data(ha, "core")
         if "default_panel_before" in prefs:
             prefs["start_before"] = prefs.pop("default_panel_before") or ""      # Willkommens-Phase beenden
             prefs.pop("default_panel_since", None)
         else:
             prefs["start_before"] = core_data.get("default_panel") or ""
+        if not await set_system_data(ha, "core", {**core_data, "default_panel": START_PATH}):
+            return {"answer": f"In deiner Version von Home Assistant geht das nur von Hand: Tippe links unten auf dein Profil und wähle "
+                              f"bei „Dashboard“ den Eintrag „{START_TITLE}“."}
         write_prefs(prefs)
-        await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": START_PATH})
     return {"answer": f"Erledigt: „{START_TITLE}“ ist jetzt deine Startseite. Zurück geht es jederzeit mit „alte Startseite zurück“."}
 
 
@@ -4545,10 +4613,27 @@ def upper(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def ha_error_text(e: "HAError") -> str:
+    """Ablehnung von Home Assistant in Klartext, statt „home_assistant_error: Backup manager busy“."""
+    m = str(e).split(": ", 1)[-1].strip()
+    low = m.lower()
+    if "backup manager busy" in low:
+        return "Gerade läuft schon eine Sicherung oder Wiederherstellung. Bitte warte, bis sie fertig ist."
+    if "free space" in low or "no space left" in low:
+        return "Auf dem Hub ist zu wenig Speicher frei. Lösche unter Backups alte Sicherungen, dann klappt es."
+    if "password" in low and re.search(r"incorrect|wrong|invalid", low):
+        return "Der Schlüssel passt nicht zu dieser Sicherung."
+    if e.code == "unauthorized":
+        return "Home Assistant erlaubt das der App nicht. Bitte mach es direkt in Home Assistant."
+    return f"Home Assistant meldet: {redact(m)[:300]}" if m else "Home Assistant hat das abgelehnt und keinen Grund genannt."
+
+
 def err_text(e: BaseException) -> str:
     """Fehlertext für die Oberfläche – nie leer, nie „Unbekannter Fehler“."""
     if isinstance(e, asyncio.TimeoutError):
         return "Das hat zu lange gedauert. Bitte gleich noch einmal versuchen."
+    if isinstance(e, HAError):
+        return ha_error_text(e)
     msg = str(e).strip()
     return msg or f"Es ist ein interner Fehler aufgetreten ({type(e).__name__}). Bitte noch einmal versuchen."
 
@@ -5574,7 +5659,8 @@ async def modules(request):
     try:
         async with HAClient(session) as ha:
             out["backup"] = await backups_info(ha)
-            issues = waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []), await free_space(session))
+            issues = await waechter.issue_titles(ha.call, waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []),
+                                                                               await free_space(session)))
             out["repairs"] = {"open": len(waechter.open_issues(issues))}
             core = await ha.call("get_config") or {}
             states = await ha.call("get_states") or []
@@ -5813,6 +5899,20 @@ async def problems_hide(request):
     return web.json_response({"ok": True})
 
 
+RESTART: dict = {}
+
+
+async def after_restart(app, gone: int = 30) -> None:
+    """Sobald Home Assistant wieder da ist, die Haglo Cloud dort einrichten – nicht erst bei der nächsten Runde.
+    gone: so lange (Sekunden) auf das Herunterfahren warten; eine Wiederherstellung packt vorher erst aus."""
+    end = time.monotonic() + gone
+    while time.monotonic() < end and await ha_ready(app["session"], 0):
+        await asyncio.sleep(2)
+    if await ha_ready(app["session"]):
+        c = app["cloud"]
+        c.log_backup(await c.backup_setup())
+
+
 @routes.post("/api/ha/restart")
 async def ha_restart(request):
     """Home Assistant neu starten – nur auf Knopfdruck mit Bestätigung und nur, wenn die Konfiguration fehlerfrei ist
@@ -5845,6 +5945,7 @@ async def ha_restart(request):
         status = 504            # die Verbindung bricht beim Neustart ab, das ist normal
     if status not in (200, 201, 502, 504):
         return web.json_response({"ok": False, "error": f"Home Assistant hat den Neustart abgelehnt ({status})."}, status=502)
+    RESTART["task"] = asyncio.create_task(after_restart(request.app))
     return web.json_response({"ok": True, "restarting": True})
 
 
@@ -5941,10 +6042,15 @@ async def backup_restore(request):
             if not details:
                 return web.json_response({"ok": False, "error": "Diese Sicherung gibt es nicht mehr."}, status=404)
             args = restore_args({"backup_id": body["id"], **details}, cfg.get("password"))
+            if args.get("restore_homeassistant", True):
+                # der alte Stand kennt die Haglo Cloud vielleicht noch nicht: danach gleich wieder einrichten
+                RESTART["task"] = asyncio.create_task(after_restart(request.app, 1800))
             await ha.call("backup/restore", **args)
     except Exception as e:
         if HA_RESTARTING in str(e):
             return web.json_response({"ok": True, "restarting": bool(args.get("restore_homeassistant", True))})
+        if args.get("restore_homeassistant") and RESTART.get("task"):
+            RESTART["task"].cancel()
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True, "restarting": bool(args["restore_homeassistant"])})
 
