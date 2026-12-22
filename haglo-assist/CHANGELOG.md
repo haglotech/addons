@@ -22,6 +22,7 @@
 - Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung. Startet Home Assistant gerade, sagt die Übersicht das und lädt sich danach selbst neu
 - Meldungen von Home Assistant stehen immer mit deutschem Titel da, Fehler ohne englische Kürzel davor. Schritte im Verlauf sind auf Deutsch („auf 22 °C gestellt“ statt „set temperature“)
 - Dashboards bauen klappt auch mit älteren Fassungen von Home Assistant. Bisher erschien dort „Unknown command“, obwohl die Seite schon gespeichert war
+- Cloud-Sicherung: Reißt die Internetverbindung beim Hochladen kurz ab, versucht es der Hub von selbst noch bis zu zweimal. Bisher gab er sofort auf, und die Sicherung blieb nur auf dem Hub. Gilt ab dem nächsten Neustart von Home Assistant
 - Nach dem Neustart verschwindet „Einmal neu starten“ gleich statt erst nach einer halben Stunde
 - Neuigkeiten und Hinweise öffnen sich höchstens einmal je Besuch von selbst und nie, während du gerade etwas tust. Aufgeklappte Einstellungen und Häkchen bleiben stehen, wenn sich die Anzeige aktualisiert
 
