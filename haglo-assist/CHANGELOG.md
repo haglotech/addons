@@ -3,6 +3,8 @@
 ## 1.2.5
 
 - Aufgeräumt auf dem Handy: Kopfzeile, Fenster und Knöpfe passen jetzt auf jedes Display, auch im dunklen Design. Der wichtigste Knopf bleibt beim Scrollen sichtbar, und Fenster schließen sich mit dem Kreuz, einem Tipp daneben oder der Esc-Taste
+- „Jetzt aktualisieren“ und „Nach Updates suchen“ funktionieren wieder. Home Assistant lehnt den bisherigen Weg inzwischen ab, die Anzeige wartete dann 15 Minuten, ohne dass etwas passierte. Klappt ein Update nicht, steht der Grund jetzt sofort da
+- „Zuletzt gesichert“ zählt nur noch ganze Sicherungen. Die kleine Sicherung, die Home Assistant vor dem automatischen Update einer App anlegt, zählte mit. Stellst du so eine wieder her, geht jetzt genau diese App zurück statt einer Fehlermeldung
 - Reparaturen: Ein Tipp auf den Namen öffnet das Gerät in Home Assistant. Was absichtlich aus ist (z. B. die Lichterkette im Sommer), blendest du aus. Dann zählt es weder in der Übersicht noch beim Wächter, und du kannst es jederzeit wieder anzeigen
 - Automationen, die Haglo Assist gebaut hat, schaltest du direkt in der Liste ein und aus oder öffnest sie zum Bearbeiten
 - Updates: Firmware deiner Geräte steht getrennt von den Apps, mit „Alle auswählen“ und „Keine auswählen“ und einem Link zu den Neuerungen. Updates, die Home Assistant nicht selbst einspielen kann, stehen extra

@@ -4740,24 +4740,53 @@ async def job_route(request):
     job_load()
     if JOB.get("recheck") or any(x.get("state") == "neustart" for x in JOB.get("items") or []):
         await job_recheck(request.app["session"])
-    return web.json_response({"ok": True, "job": job_public(JOB) if JOB else None, "version": ADDON_VERSION})
+    return web.json_response({"ok": True, "job": job_public(JOB) if JOB else None, "version": ADDON_VERSION,
+                              "self_error": SELF_UPDATE.get("error")})
+
+
+# Eigene Version suchen und einspielen: über das Update-Element der App in Home Assistant. Direkt beim Supervisor
+# geht es nicht, der lehnt solche Befehle von Apps ab („Unauthorized“, Funde 22.12.2026: Knopf tat nichts).
+SELF_UPDATE: dict = {}
+SELF_WAIT = 32          # Home Assistant liest den App-Store erst rund 10 Sekunden nach der Bitte neu ein
+SELF_BY_HAND = "Bitte unter Einstellungen → Apps → Haglo Assist aktualisieren."
+
+
+async def self_update_entity(session) -> str | None:
+    slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
+    async with HAClient(session) as ha:
+        registry = await ha.call("config/entity_registry/list") or []
+    return next((e["entity_id"] for e in registry if slug and e.get("platform") == "hassio" and not e.get("disabled_by")
+                 and e.get("unique_id") == f"{slug}_version_latest"), None)
+
+
+async def self_refresh(session, eid: str) -> None:
+    """Home Assistant bitten, den App-Store neu einzulesen (geschieht im Hintergrund)."""
+    async with HAClient(session) as ha:
+        await ha.call("call_service", domain="homeassistant", service="update_entity", service_data={"entity_id": [eid]})
 
 
 @routes.post("/api/self/check")
 async def self_check_route(request):
-    """⋯ › Nach Updates suchen: Supervisor den App-Store neu einlesen lassen, dann die eigene Version vergleichen."""
+    """⋯ › Nach Updates suchen: App-Store neu einlesen lassen, dann die eigene Version vergleichen."""
     session = request.app["session"]
-    try:
-        async with HAClient(session) as ha:
-            await asyncio.wait_for(ha.call("supervisor/api", endpoint="/store/reload", method="post", timeout=60), 70)
-    except Exception as e:
-        print(f"[Update] Store neu einlesen: {e}", flush=True)       # dann eben der letzte bekannte Stand
+    u = await update_info(session)
+    if not u:
+        try:
+            eid = await self_update_entity(session)
+            if eid:
+                await self_refresh(session, eid)
+                end = time.monotonic() + SELF_WAIT
+                while not u and time.monotonic() < end:
+                    await asyncio.sleep(3)
+                    u = await update_info(session)
+        except Exception as e:
+            print(f"[Update] Store neu einlesen: {e}", flush=True)       # dann eben der letzte bekannte Stand
     info = {}
     try:
         info = await supervisor_get(session, "/addons/self/info")
     except Exception:
         pass
-    return web.json_response({"ok": True, "current": info.get("version") or ADDON_VERSION, "update": await update_info(session)})
+    return web.json_response({"ok": True, "current": info.get("version") or ADDON_VERSION, "update": u})
 
 
 @routes.post("/api/self/update")
@@ -4768,20 +4797,43 @@ async def self_update_route(request):
     u = await update_info(session)
     if not u:
         return web.json_response({"ok": False, "error": "Haglo Assist ist schon aktuell."}, status=409)
-    slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
+    if SELF_UPDATE.get("running"):
+        return web.json_response({"ok": True, "version": u["version"], "current": u["current"]})
+    try:
+        eid = await self_update_entity(session)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": err_text(e)}, status=503)
+    if not eid:
+        return web.json_response({"ok": False, "error": "Das geht hier gerade nicht direkt. " + SELF_BY_HAND}, status=409)
+    SELF_UPDATE.clear()
+    SELF_UPDATE["running"] = True
     add_history("control", "Haglo Assist aktualisieren", f"Haglo Assist wird von {u['current']} auf {u['version']} aktualisiert. "
                 "Vorher legt Home Assistant eine Sicherung an.", local=True)
-
-    async def go():
-        await asyncio.sleep(1)        # Antwort zuerst an die Oberfläche
-        try:
-            async with HAClient(session) as ha:
-                await ha.call("supervisor/api", endpoint=f"/addons/{slug}/update", method="post", data={"backup": True}, timeout=1800)
-        except Exception as e:
-            # Normalfall: Die Verbindung bricht ab, weil die App beendet wird
-            print(f"[Update] Selbst-Update: {type(e).__name__} {e}", flush=True)
-    asyncio.create_task(go())
+    SELF_UPDATE["task"] = asyncio.create_task(self_update_go(session, eid))
     return web.json_response({"ok": True, "version": u["version"], "current": u["current"]})
+
+
+async def self_update_go(session, eid: str) -> None:
+    await asyncio.sleep(1)        # Antwort zuerst an die Oberfläche
+    try:
+        # Home Assistant fragt nur alle paar Minuten nach: kennt es die neue Version noch nicht, erst neu einlesen
+        end, asked = time.monotonic() + SELF_WAIT, False
+        while (await core(session, "GET", f"/states/{eid}"))[1].get("state") != "on" and time.monotonic() < end:
+            if not asked:
+                await self_refresh(session, eid)
+                asked = True
+            await asyncio.sleep(3)
+        async with HAClient(session) as ha:
+            await asyncio.wait_for(ha.call("call_service", domain="update", service="install",
+                                           service_data={"entity_id": eid, "backup": True}), 1800)
+    except HAError as e:
+        print(f"[Update] Selbst-Update: {e}", flush=True)
+        SELF_UPDATE["error"] = f"Das Update hat nicht geklappt: {str(e).split(': ', 1)[-1][:200]} " + SELF_BY_HAND
+    except Exception as e:
+        # Normalfall: Die Verbindung bricht ab, weil die App beendet wird
+        print(f"[Update] Selbst-Update: {type(e).__name__} {e}", flush=True)
+    finally:
+        SELF_UPDATE["running"] = False
 
 
 @routes.post("/api/integrations/apply")
@@ -5084,13 +5136,37 @@ async def ha_once(session, msg_type: str, **payload):
         return await ha.call(msg_type, **payload)
 
 
+def backup_app(b: dict) -> str | None:
+    """Name der App, wenn das nur die kleine Sicherung vor einem Update ist, sonst None. Home Assistant vermerkt das
+    selbst („supervisor.addon_update“); aktualisiert der Supervisor von sich aus, heißt sie „addon_<slug>_<version>“."""
+    if b.get("with_automatic_settings"):
+        return None
+    if b.get("homeassistant_included"):       # vor einem Update von Home Assistant selbst: ohne die Apps
+        return "Home Assistant" if not b.get("addons") and str(b.get("name") or "").startswith("Home Assistant Core ") else None
+    apps = [a for a in b.get("addons") or [] if isinstance(a, dict)]
+    meta = b.get("extra_metadata") or {}
+    m = re.match(r"addon_(.+)_[^_]+$", str(b.get("name") or ""))
+    if not (meta.get("supervisor.addon_update") or m):
+        return None
+    return str((apps[0].get("name") if apps else None) or (m.group(1) if m else None) or meta["supervisor.addon_update"])
+
+
 def backup_row(b: dict) -> dict:
     agents = b.get("agents") or {}
     return {"id": b.get("backup_id"), "name": b.get("name"), "date": b.get("date"),
             "size": max([a.get("size") or 0 for a in agents.values()] or [0]),
             "cloud": cloud.AGENT_ID in agents, "local": any(k != cloud.AGENT_ID for k in agents),
             "protected": any(a.get("protected") for a in agents.values()),
-            "automatic": bool(b.get("with_automatic_settings"))}
+            "automatic": bool(b.get("with_automatic_settings")),
+            # part: ohne Home Assistant selbst, also keine ganze Sicherung; app: vor dem Update dieser App angelegt
+            "part": b.get("homeassistant_included") is False, "app": backup_app(b)}
+
+
+def backup_rows(backups: list) -> list[dict]:
+    """Neueste zuerst. Viele kleine Sicherungen vor App-Updates dürfen die ganzen nicht aus der Liste drängen."""
+    rows = sorted((backup_row(b) for b in backups or []), key=lambda r: r["date"] or "", reverse=True)
+    keep = {id(r) for part in (False, True) for r in [x for x in rows if x["part"] is part][:12]}
+    return [r for r in rows if id(r) in keep]
 
 
 def update_row(x: dict) -> dict:
@@ -5115,11 +5191,11 @@ async def backups_info(ha) -> dict:
                 "next": cfg.get("next_automatic_backup"),
                 "cloud_target": cloud.AGENT_ID in ((cfg.get("create_backup") or {}).get("agent_ids") or [])}
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
-    rows = sorted((backup_row(b) for b in info.get("backups", [])), key=lambda r: r["date"] or "", reverse=True)
+    rows = backup_rows(info.get("backups", []))
     return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
             "last": (info.get("last_action_event") or {}).get("state"),
             "stage": (info.get("last_action_event") or {}).get("stage"),
-            "progress": cloud.upload_progress(), "backups": rows[:20], "count": len(rows),
+            "progress": cloud.upload_progress(), "backups": rows, "count": len(info.get("backups") or []),
             "key_new": cloud.load_state().get("backup_key_new"), "settings": settings}
 
 
@@ -5456,26 +5532,46 @@ async def backup_delete(request):
     return web.json_response({"ok": True})
 
 
+def restore_args(details: dict, password: str | None) -> dict:
+    """Was aus dieser Sicherung zurückgespielt wird: Home Assistant (Einstellungen, Verlauf) – oder, wenn es nur die
+    Sicherung vor einem App-Update ist, genau diese App."""
+    agents = details.get("agents") or {}
+    agent = next((a for a in agents if a.endswith(".local")), next(iter(agents), cloud.AGENT_ID))
+    out = {"backup_id": details["backup_id"], "agent_id": agent}
+    if details.get("homeassistant_included") is False:
+        apps = [a["slug"] for a in details.get("addons") or [] if isinstance(a, dict) and a.get("slug")]
+        if not apps:
+            raise RuntimeError("In dieser Sicherung sind weder Home Assistant noch Apps. Stelle sie bitte unter "
+                               "Einstellungen → System → Backups wieder her.")
+        out |= {"restore_homeassistant": False, "restore_addons": apps}
+    else:
+        out |= {"restore_homeassistant": True, "restore_database": details.get("database_included") is not False}
+    if password and (agents.get(agent) or {}).get("protected") is not False:
+        out["password"] = password
+    return out
+
+
 @routes.post("/api/backup/restore")
 async def backup_restore(request):
-    """Stellt Home Assistant (Einstellungen + Datenbank) aus einem Backup wieder her. Nur nach Bestätigung in der Oberfläche
-    ({confirm: "wiederherstellen"}); Home Assistant startet dabei neu."""
+    """Stellt Home Assistant (Einstellungen + Datenbank) bzw. die gesicherte App aus einem Backup wieder her. Nur nach
+    Bestätigung in der Oberfläche ({confirm: "wiederherstellen"}); mit Home Assistant startet es dabei neu."""
     body = await request.json()
     if body.get("confirm") != "wiederherstellen" or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(body.get("id") or "")):
         return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    args = {}
     try:
         async with HAClient(request.app["session"]) as ha:
             cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
-            info = await ha.call("backup/details", backup_id=body["id"]) or {}
-            agents = list(((info.get("backup") or {}).get("agents") or {}).keys())
-            agent = next((a for a in agents if a.endswith(".local")), agents[0] if agents else cloud.AGENT_ID)
-            await ha.call("backup/restore", backup_id=body["id"], agent_id=agent, restore_homeassistant=True,
-                          restore_database=True, **({"password": cfg["password"]} if cfg.get("password") else {}))
+            details = (await ha.call("backup/details", backup_id=body["id"]) or {}).get("backup")
+            if not details:
+                return web.json_response({"ok": False, "error": "Diese Sicherung gibt es nicht mehr."}, status=404)
+            args = restore_args({"backup_id": body["id"], **details}, cfg.get("password"))
+            await ha.call("backup/restore", **args)
     except Exception as e:
         if HA_RESTARTING in str(e):
-            return web.json_response({"ok": True, "restarting": True})
+            return web.json_response({"ok": True, "restarting": bool(args.get("restore_homeassistant", True))})
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
-    return web.json_response({"ok": True, "restarting": True})
+    return web.json_response({"ok": True, "restarting": bool(args["restore_homeassistant"])})
 
 
 # ---------------------------------------------------------------- Sprachsteuerung (Alexa & Co. über Matter)

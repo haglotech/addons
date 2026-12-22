@@ -412,8 +412,9 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
   .vpair .code { font-size: 26px; font-weight: 600; letter-spacing: 2px; color: var(--heading); margin: 6px 0; user-select: all; }
   .vpair ol { margin: 6px 0 0 18px; padding: 0; color: var(--muted); font-size: 14px; }
   #vFilter { width: 100%; margin: 0 0 10px; box-sizing: border-box; }
-  .savebar { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding: 12px 0 0; }
-  .savebar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; background: linear-gradient(var(--bg), transparent); }
+  .savebar { --pad: max(24px, env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--pad)); z-index: 4; background: var(--bg);
+             padding: 12px 0 var(--pad); }
+  @media (min-width: 760px) { .savebar { --pad: 28px; } }
   .lok { margin-top: 8px; font-size: 12px; color: var(--brand); }
   .lok.cloud { color: var(--muted); }
   .lok a { color: var(--brand); cursor: pointer; text-decoration: underline; }
@@ -567,7 +568,8 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
   .mod .chev { color: var(--muted); font-size: 22px; opacity: .6; }
   .sheet .card { background: none; border: 0; padding: 0; min-height: 0; }
   #modBody .card > .row:last-child:not(:empty) { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding: 12px 0 0; }
-  #modBody .card > .row:last-child:not(:empty)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 40px; background: var(--bg); }
+  #modBody .card > .row:last-child:not(:empty)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: max(24px, env(safe-area-inset-bottom)); background: var(--bg); }
+  @media (min-width: 760px) { #modBody .card > .row:last-child:not(:empty)::after { height: 28px; } }
   #modBody .card > .row:empty { display: none; } #modBody .card > .row { margin-top: 0; }
   #modBody .card .primary { width: auto; padding: 10px 18px; font-size: 15px; } #modBody .card .btn2 { padding: 9px 14px; }
   @media (max-width: 600px) { #modBody .card > .row > * { flex: 1 1 auto; justify-content: center; text-align: center; } #modBody .card > .row > .primary, #modBody .card > .row > .btn2 { padding: 10px 12px; font-size: 14px; } }
@@ -678,7 +680,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 .week{margin:18px 2px 0;color:var(--muted);font-size:14px;text-align:center}
 .blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
 .blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
-.bupd{margin-top:8px} .bupd summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+.bupd{margin-top:8px} .bupd > summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
 
 /* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
 .todo { border: 0; background: var(--surface); border-radius: 16px; padding: 14px 16px 14px 18px; margin-top: 22px; }
@@ -1024,6 +1026,7 @@ async function copyText(text) {
   if (ok) toast("Kopiert"); else askUser({ title: "Bitte von Hand kopieren", text, no: "" });
 }
 // Nur neu zeichnen, was sich geändert hat, und den Fokus behalten: Die Übersicht holt alle 20 Sekunden den neuen Stand
+const upper = (t) => t ? t[0].toUpperCase() + t.slice(1) : "";
 function setHtml(el, html) {
   if (el._html === html) return false;
   const a = el.contains(document.activeElement) ? document.activeElement : null;
@@ -2356,9 +2359,10 @@ async function loadOverview() {
 
 // Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
 function backupLabel(x) {
+  if (x.app) return { kind: "Vor Update", title: x.app };
   if (x.automatic || /^automatic backup/i.test(x.name || "")) return { kind: "Automatisch", title: "" };
   const m = /^(.+?) (v?\d[\w.\-]*)$/.exec(x.name || "");
-  if (m && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
+  if (m && x.part !== false && !/backup|sicherung/i.test(m[1])) return { kind: "Vor Update", title: m[1] };
   return { kind: "Von Hand", title: /^Haglo \d/.test(x.name || "") ? "" : x.name || "" };
 }
 function niceDay(d) {
@@ -2377,7 +2381,7 @@ function ovModel(d) {
   const r = d.remote || {}, b = d.backup || {}, bp = b.plan || {}, v = d.voice || {}, p = d.plan || {}, u = d.update;
   // „Zuletzt gesichert“ zählt nur ganze Sicherungen – die kleinen „Vor Update“-Sicherungen einer App (10 KB) zeigten
   // sonst „Heute“, obwohl die letzte vollständige Sicherung Tage alt sein konnte
-  const rows = b.backups || [], last = rows.find((x) => backupLabel(x).kind !== "Vor Update") || rows[0], lastCloud = rows.find((x) => x.cloud);
+  const rows = b.backups || [], last = rows.find((x) => !x.part && backupLabel(x).kind !== "Vor Update"), lastCloud = rows.find((x) => x.cloud && !x.part);
   const nIss = (d.repairs || {}).open, probs = d.problems;
   const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
   const todos = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
@@ -2531,7 +2535,7 @@ function modDetail(id, d) {
       if (busyNow) { /* während der Sicherung nur der Fortschritt */ }
       else if (bp.allowed && b.agent && !(b.settings && b.settings.cloud_target)) bb += `<div class="st">Cloud-Sicherung ist aus. Deine Sicherungen liegen nur auf dem Hub.</div><div class="row"><button class="primary" data-act="cloud-on">In die Haglo Cloud sichern</button></div>`
         + (bp.max_total_bytes ? `<div class="st">Dein Plan enthält ${gb(bp.max_total_bytes)} verschlüsselten Speicher (EU).</div>` : "");
-      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}` : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
+      else if (bp.allowed && b.agent) bb += `<div class="st">${lastCloud ? (Date.now() - new Date(lastCloud.date) > 72 * 36e5 && (b.settings || {}).cloud_target ? `<span class="badge warn">Cloud nicht aktuell</span> zuletzt ${esc(niceDay(lastCloud.date))}` : `<span class="badge on">In der Cloud</span> ${esc(niceDay(lastCloud.date))}`) : "Noch nicht in der Cloud – die nächste Sicherung landet dort."}</div>`
         + (bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes
             ? `<div class="st">Belegt: ${gb(bp.used_bytes)}, dein Plan hat ${gb(bp.max_total_bytes)}. Die Sicherungen bleiben erhalten. Beim nächsten Backup entferne ich die älteste Cloud-Sicherung, damit es wieder passt.</div>`
             : `<div class="st">Platz: ${bp.used_bytes ? gb(bp.used_bytes) : "0 GB"} von ${gb(bp.max_total_bytes)}</div>`) : "");
@@ -2542,8 +2546,8 @@ function modDetail(id, d) {
       const g0 = backupProgress(b), upId = g0 && g0.busy && b.progress && b.progress.backup_id;
       const li = (x) => { const l = backupLabel(x);
         if (x.id === upId) return `<li class="upl"><span class="n"><span class="where" aria-hidden="true"><span class="spin"></span></span><b>${esc(niceDay(x.date))}</b></span><span class="st">${g0.pct != null && g0.pct < 100 ? `Wird hochgeladen · ${g0.pct} %${g0.eta || ""}` : "Hochgeladen · wird geprüft"}</span><span class="bm"></span><span class="rbar"><i style="width:${g0.pct || 0}%"></i></span></li>`;
-        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind}${l.title ? ": " + esc(l.title) : ""}</span>${gb(x.size)}</span>
-          <span class="bm"><details class="bmenu" data-k="m-${esc(x.id)}"><summary aria-label="Mehr zu ${esc(niceDay(x.date))}">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}">Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
+        return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind === "Vor Update" && l.title ? esc(l.title) : l.kind + (l.title ? ": " + esc(l.title) : "")}</span>${gb(x.size)}</span>
+          <span class="bm"><details class="bmenu" data-k="m-${esc(x.id)}"><summary aria-label="Mehr zu ${esc(niceDay(x.date))}">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}"${x.part ? ` data-part="${esc(l.title || "Apps")}"` : ""}>Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
       // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
       if (upId && !main.some((x) => x.id === upId)) { const hit = upd.find((x) => x.id === upId); if (hit) main.unshift(hit); }
       b._inRow = !!(upId && main.some((x) => x.id === upId));
@@ -2637,7 +2641,7 @@ function modDetail(id, d) {
     else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
     else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
       const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
-          : `<span class="rb"><button class="btn2" data-act="reload" data-id="${esc(e.id)}" ${jobBusy() ? "disabled" : ""}>Neu laden</button>${failedReload(e.id) ? `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : ""}</span>`}</div>${failedReload(e.id) ? `<div class="st m">${esc(failedReload(e.id))}</div>` : ""}`).join("")
+          : `<span class="rb"><button class="btn2" data-act="reload" data-id="${esc(e.id)}" ${jobBusy() ? "disabled" : ""}>Neu laden</button>${failedReload(e.id) ? `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : ""}</span>`}</div>${failedReload(e.id) ? `<div class="st m">${esc(upper(failedReload(e.id)))}</div>` : ""}`).join("")
         : f.refs ? f.refs.map((x) => dev(x, "prob-hide", "Ausblenden")).join("") + (f.more ? `<div class="st m">und ${f.more} weitere</div>` : "")
         : `<div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
       return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
@@ -2691,7 +2695,7 @@ function showModMsg(title, text, actions) {
   $("modSheet").classList.remove("hidden");
 }
 async function selfCheck() {
-  showModMsg("Haglo Assist", '<span class="spin"></span> Suche nach einer neuen Version …');
+  showModMsg("Haglo Assist", '<span class="spin"></span> Suche nach einer neuen Version. Das kann eine halbe Minute dauern …');
   try {
     try { localStorage.removeItem("haglo.updateLater"); } catch (x) {}
     const r = await api("api/self/check", {});     // eine neue Version zeigt api() gleich im Update-Fenster (mit „Jetzt aktualisieren“)
@@ -2706,7 +2710,8 @@ async function selfUpdate() {
   selfState = { target: r.version, t0: Date.now() };
   showModMsg("Haglo Assist", `<span class="spin"></span> Haglo Assist wird auf ${esc(r.version)} aktualisiert. Das dauert ein paar Minuten. Die Seite lädt danach von selbst neu.`);
   const tick = async () => {
-    try { const s = await fetch("api/job"); const d = await s.json(); if (d.version === selfState.target) return location.reload(); } catch (e) {}
+    try { const s = await fetch("api/job"); const d = await s.json(); if (d.version === selfState.target) return location.reload();
+      if (d.self_error) return showModMsg("Haglo Assist", esc(d.self_error)); } catch (e) {}
     if (Date.now() - selfState.t0 > 15 * 60000)
       return showModMsg("Haglo Assist", "Das Update dauert ungewöhnlich lange. Sieh unter Einstellungen → Apps → Haglo Assist nach, ob es fertig ist.");
     setTimeout(tick, 5000);
@@ -2812,7 +2817,7 @@ const SURE = {
   "remote-off": () => ({ title: "Fernzugriff ausschalten?", text: "Du erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.", ok: "Ausschalten" }),
   "int-remove": (d) => ({ title: `„${d.name}“ entfernen?`, text: "Die Integration startet nicht und gehört nicht zu diesem Hub. Sie wird aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.", ok: "Entfernen", danger: true }),
   "backup-del": (d) => ({ title: "Sicherung löschen?", text: `Die Sicherung „${d.name}“ wird auf dem Hub${d.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`, ok: "Löschen", danger: true }),
-  restore: (d) => ({ title: "Sicherung wiederherstellen?", text: `Einstellungen und Verlauf von Home Assistant werden durch den Stand „${d.name}“ ersetzt. Was danach dazukam, ist weg. Home Assistant startet dabei neu.`, ok: "Wiederherstellen", danger: true }),
+  restore: (d) => d.part ? { title: `${d.part} zurücksetzen?`, text: `Die App bekommt Version und Daten vom Stand „${d.name}“ zurück und startet dabei neu. Home Assistant selbst bleibt, wie es ist.`, ok: "Zurücksetzen", danger: true } : ({ title: "Sicherung wiederherstellen?", text: `Einstellungen und Verlauf von Home Assistant werden durch den Stand „${d.name}“ ersetzt. Was danach dazukam, ist weg. Home Assistant startet dabei neu.`, ok: "Wiederherstellen", danger: true }),
   "ha-restart": () => ({ title: "Home Assistant neu starten?", text: "Das dauert etwa eine Minute. Solange laufen keine Automationen, Lichtschalter an der Wand gehen weiter.", ok: "Neu starten" }),
 };
 const BUSY_TEXT = { "waechter-run": "Prüft …", "backup-now": "Startet …", "remote-on": "Verbindet …", "backup-settings": "Speichert …", "waechter-save": "Speichert …" };
@@ -2863,7 +2868,8 @@ async function ovAction(e) {
   const text = el.textContent; el.disabled = true; if (BUSY_TEXT[act]) el.textContent = BUSY_TEXT[act];
   try {
     if (act === "restore") {
-      await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
+      const part = el.dataset.part, res = await api("api/backup/restore", { id: el.dataset.id, confirm: "wiederherstellen" });
+      if (part || res.restarting === false) return showModMsg("Wird zurückgesetzt", `${esc(part || "Die App")} wird aus der Sicherung wiederhergestellt und startet dann neu. Das dauert meist eine Minute.`);
       return waitRestart("Wird wiederhergestellt", "Home Assistant spielt die Sicherung ein und startet dann neu. Das kann ein paar Minuten dauern. Die Seite lädt danach von selbst neu.", 10 * 60000, 30 * 60000);
     }
     if (act === "ha-restart") {
