@@ -262,7 +262,7 @@ def test_neu_laden_laeuft_neben_updates(monkeypatch):
     async def entry(session, i):
         return {"entry_id": i, "domain": "shelly", "title": "Shelly"} if i != "weg" else None
 
-    async def reload(session, i):
+    async def reload(session, i, patient=0):
         return i == "e1", "läuft wieder" if i == "e1" else "läuft noch nicht. Das Gerät antwortet nicht."
     monkeypatch.setattr(server, "entry_by_id", entry)
     monkeypatch.setattr(server, "reload_verified", reload)

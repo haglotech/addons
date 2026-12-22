@@ -2781,8 +2781,8 @@ function modDetail(id, d) {
     const integ = (e) => {
       const r = (d.reloads || {})[e.id] || {}, busy = r.state === "läuft", tried = r.state === "fehler" && Date.now() / 1000 - r.ts < 3600;
       const when = tried ? new Date(r.ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
-      const said = !tried ? "" : /^läuft noch nicht/.test(r.sub) ? `Um ${when} neu geladen, startet weiterhin nicht. ` : upper(r.sub) + " ";
-      return item(e.label, said + (e.why || ""), busy ? '<span class="st m"><span class="spin"></span> Wird neu geladen, das kann zwei Minuten dauern …</span>'
+      const said = !tried ? "" : /^läuft noch nicht/.test(r.sub) || (/^startet noch/.test(r.sub) && !e.busy) ? `Um ${when} neu geladen, startet weiterhin nicht. ` : upper(r.sub) + " ";
+      return item(e.label, said + (e.why || ""), busy ? '<span class="st m"><span class="spin"></span> Wird neu geladen, dauert ein paar Minuten</span>'
         : (e.stale ? "" : `<button type="button" class="btn2" data-act="reload" data-ids="${esc(e.id)}">Neu laden</button>`) + open(e, "lnk") + hide(e)
           + (tried ? `<button type="button" class="lnk" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : "")
           + `<button type="button" class="lnk" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}" data-stale="${e.stale ? 1 : ""}">Entfernen …</button>`); };

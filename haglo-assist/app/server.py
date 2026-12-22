@@ -2250,6 +2250,7 @@ async def entry_by_id(session, entry_id: str) -> dict | None:
 
 
 RELOAD_WAIT = 25      # Sekunden, die wir nach dem Neuladen auf „läuft“ warten
+RELOAD_PATIENT = 300  # im Hintergrund: so lange, wie Home Assistant noch startet (FRITZ-Repeater brauchen über 2 Minuten)
 
 
 def reload_hint(e: dict) -> str:
@@ -2259,8 +2260,9 @@ def reload_hint(e: dict) -> str:
     return "läuft noch nicht. " + waechter.entry_why(e)
 
 
-async def reload_verified(session, entry_id: str) -> tuple[bool, str]:
-    """Lädt eine Integration neu und meldet erst „läuft wieder“, wenn Home Assistant sie wirklich geladen hat."""
+async def reload_verified(session, entry_id: str, patient: float = 0) -> tuple[bool, str]:
+    """Lädt eine Integration neu und meldet erst „läuft wieder“, wenn Home Assistant sie wirklich geladen hat.
+    patient: so viele Sekunden zusätzlich warten, solange der Start noch läuft."""
     restart = False
     try:
         status, res = await core(session, "POST", f"/config/config_entries/entry/{entry_id}/reload", timeout=90)
@@ -2274,7 +2276,7 @@ async def reload_verified(session, entry_id: str) -> tuple[bool, str]:
     e, deadline = None, time.monotonic() + RELOAD_WAIT
     while True:
         e = await entry_by_id(session, entry_id)
-        if not e or e.get("state") == "loaded" or time.monotonic() > deadline:
+        if not e or e.get("state") == "loaded" or time.monotonic() > deadline + (patient if e.get("state") in waechter.BETWEEN else 0):
             break
         await asyncio.sleep(2)
     if not e:
@@ -3079,7 +3081,7 @@ RELOAD_TASKS: set = set()
 
 async def reload_go(session, entry_id: str, label: str, domain: str) -> None:
     try:
-        ok, sub = await reload_verified(session, entry_id)
+        ok, sub = await reload_verified(session, entry_id, RELOAD_PATIENT)
     except Exception as e:
         ok, sub = False, f"nicht geklappt: {err_text(e)[:200]}"
     RELOADS[entry_id] = {"state": "ok" if ok else "fehler", "name": label, "sub": sub, "ts": int(time.time())}
