@@ -5658,7 +5658,10 @@ async def modules(request):
     out["job"] = job_public(JOB) if JOB else None
     try:
         async with HAClient(session) as ha:
-            out["backup"] = await backups_info(ha)
+            try:
+                out["backup"] = await backups_info(ha)
+            except HAError as e:                  # Backups dort ausgefallen: der Rest der Übersicht bleibt lesbar
+                out["backup"] = {"error": err_text(e)}
             issues = await waechter.issue_titles(ha.call, waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []),
                                                                                await free_space(session)))
             out["repairs"] = {"open": len(waechter.open_issues(issues))}
@@ -5668,6 +5671,7 @@ async def modules(request):
             # alle offenen Updates von Home Assistant (Apps, Marketplace, Geräte, HA selbst) – nicht nur Haglo Assist
             out["updates"] = [update_row(x, n) for x, n in update_list(states, {e.get("entity_id"): e for e in registry})]
             out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
+            out["starting"] = core.get("state", "RUNNING") != "RUNNING"
             # eine gemeinsame Problemliste für Reparaturen (und den Wächter): Integrationen, Geräte, Batterien, Meldungen
             try:
                 pr = waechter.analyse(states, registry,
@@ -5683,9 +5687,11 @@ async def modules(request):
             except Exception as e:
                 print(f"[Reparaturen] Problemliste: {e}", flush=True)
     except Exception as e:
+        out["starting"] = HA_RESTARTING in str(e)
         out.setdefault("backup", {"error": err_text(e)})
         out.setdefault("repairs", {"open": None})
-    out["backup"]["restart"] = app["cloud"].backup_restart
+    # gleich nach einem Neustart richtet sich die Haglo Cloud erst ein: solange nicht noch einmal um einen Neustart bitten
+    out["backup"]["restart"] = app["cloud"].backup_restart and not ("task" in RESTART and not RESTART["task"].done())
     try:
         out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status", base=cloud_url()))["backup"]
     except BackendError as e:

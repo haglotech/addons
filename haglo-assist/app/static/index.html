@@ -543,6 +543,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
   .hero .hdot { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--brand); color: var(--brand-ink);
                 box-shadow: 0 0 0 7px color-mix(in srgb, var(--brand) 18%, transparent); }
   .hero.warn .hdot { background: var(--warn); box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn) 18%, transparent); }
+  .hero .hdot .spin { width: 24px; height: 24px; margin: 0; border-width: 3px; }
   .hero h1 { margin: 0; font-size: 24px; font-weight: 600; color: var(--heading); line-height: 1.2; }
   .hero p { margin: 3px 0 0; color: var(--muted); font-size: 14.5px; }
   body:not(.view-ov) #ovChips { display: none; }
@@ -2359,7 +2360,7 @@ async function loadOverview() {
   clearTimeout(ovTimer);
   if (!document.body.classList.contains("view-ov") || document.hidden) return;
   const g = ovData && ovData.backup && backupProgress(ovData.backup);
-  ovTimer = setTimeout(loadOverview, (g && g.busy) || Date.now() < quickUntil || (ovData && ((ovData.waechter || {}).running || reloading(ovData).length)) ? 3000 : 20000);
+  ovTimer = setTimeout(loadOverview, (g && g.busy) || Date.now() < quickUntil || (ovData && (ovData.starting || (ovData.waechter || {}).running || reloading(ovData).length)) ? 3000 : 20000);
 }
 
 // Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
@@ -2389,6 +2390,7 @@ function ovModel(d) {
   const rows = b.backups || [], last = rows.find((x) => !x.part && backupLabel(x).kind !== "Vor Update"), lastCloud = rows.find((x) => x.cloud && !x.part);
   const probs = d.problems, iss = probs && probs.flatMap((f) => f.kind === "repairs" ? f.refs : []), nIss = iss ? iss.length : (d.repairs || {}).open;   // ohne Ausgeblendete
   const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
+  const down = !!d.starting || !d.ha, off = "Gerade nicht abrufbar";      // Home Assistant startet oder antwortet nicht: nichts behaupten
   const todos = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
   // Zuerst: loslegen (noch nicht zugestimmt) bzw. der neuen Fassung zustimmen
@@ -2408,7 +2410,7 @@ function ovModel(d) {
   if (r.allowed && r.on && r.available && !r.connected && r.note) todos.push({ warn: true, title: "Fernzugriff verbindet nicht", text: r.note, act: "remote-on", btn: "Neu verbinden" });
   // Backups
   let bs, bd = "";
-  if (b.error) { bs = "Nicht lesbar"; bd = "w"; }
+  if (b.error) { bs = down ? off : "Nicht lesbar"; bd = down ? "o" : "w"; }
   else if (!last) { bs = "Noch keine Sicherung"; bd = "w"; todos.push({ warn: true, title: "Noch keine Sicherung", text: "Lege jetzt eine an – danach sichert Home Assistant automatisch.", act: "backup-now", btn: "Jetzt sichern" }); }
   else {
     bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} ${(b.count || rows.length) === 1 ? "Sicherung" : "Sicherungen"} auf dem Hub`);
@@ -2429,12 +2431,12 @@ function ovModel(d) {
   mods.push({ id: "voice", icon: "voice", title: "Sprachsteuerung", sub: vs, dot: v.enabled ? (v.paired ? "" : "w") : "o" });
   // Updates
   const ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id)), nUp = ups.length + (u ? 1 : 0);
-  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : "" });
+  mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : down ? off : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : down ? "o" : "" });
   if (jobBusy()) todos.push({ title: "Updates werden eingespielt", text: `${jobData.ok + jobData.failed} von ${jobData.items.length} erledigt. Läuft am Hub weiter, auch wenn du die Seite schließt.`, act: "open-job", btn: "Ansehen" });
   else if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Du wählst aus, ich spiele sie nacheinander ein und prüfe jede Version.", act: "open-update", btn: "Auswählen" });
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
   // Reparaturen
-  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
+  mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null || (down && !nRep) ? off : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep == null || (down && !nRep) ? "o" : nRep ? "w" : "" });
   if (nIss) todos.push({ warn: true, title: nIss === 1 && iss ? iss[0].name : `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, act: "open-repair", btn: "Ansehen",
     text: nIss > 1 && iss ? iss.map((x) => x.name).slice(0, 3).join(", ") + (nIss > 3 ? ` und ${nIss - 3} weitere` : "") + "." : iss && iss[0].space != null ? `Noch ${String(iss[0].space).replace(".", ",")} GB frei. Alte Sicherungen löschen schafft Platz.` : "Sieh dir an, was zu tun ist, oder blende sie aus." });
   // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
@@ -2463,6 +2465,7 @@ function ovModel(d) {
   const wk = Date.now() - 7 * 864e5, recent = rows.filter((x) => x.date && new Date(x.date) > wk);
   const nUpd = recent.filter((x) => backupLabel(x).kind === "Vor Update").length, nBak = recent.length - nUpd;
   const week = `Diese Woche: ${nBak} ${nBak === 1 ? "Sicherung" : "Sicherungen"} erstellt · ${nRep || 0} ${nRep === 1 ? "Problem" : "Probleme"} offen · ${nUpd} ${nUpd === 1 ? "Update" : "Updates"} eingespielt`;
+  if (down) return { todos: todos.filter((t) => ["open-job", "start", "terms"].includes(t.act)), mods, warn: 0, line: "Die Übersicht ist gleich von selbst wieder da.", week: "", down };
   return { todos, mods, warn, line, week };
 }
 
@@ -2471,15 +2474,15 @@ function renderOverview(d) {
   const name = (d.user || "").split(" ")[0];
   const ok = !m.warn;
   $("ovHero").className = "hero" + (ok ? "" : " warn");
-  setHtml($("ovHero"), `<div class="hdot">${ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
-    <div><h1>${ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
+  setHtml($("ovHero"), `<div class="hdot">${m.down ? '<span class="spin"></span>' : ok ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<b style="font-size:26px">!</b>'}</div>
+    <div><h1>${m.down ? (d.starting ? "Home Assistant startet gerade" : "Home Assistant antwortet gerade nicht") : ok ? `Alles in Ordnung${name ? ", " + esc(name) : ""}` : `${m.warn} ${m.warn === 1 ? "Sache braucht" : "Sachen brauchen"} dich`}</h1>
     <p>${esc(ok ? m.line : m.todos.filter((t) => t.warn).map((t) => t.title).join(" · ") + ".")}</p></div>`);
   setHtml($("ovTodo"), m.todos.slice(0, Math.max(3, m.warn)).map((t) =>
     `<div class="todo${t.warn ? " warn" : ""}${t.tip ? " tip" : ""}">${t.warn ? '<div class="ti">!</div>' : ""}<div class="tt"><b>${esc(t.title)}</b><div>${esc(t.text)}</div></div>
      <div class="tb">${t.href ? `<a class="primary" href="${t.href}" target="_top">${esc(t.btn)}</a>` : `<button class="primary" data-act="${t.act}">${esc(t.btn)}</button>`}${t.done ? `<button class="btn2" data-act="done" data-k="${t.done}">Später</button>` : ""}</div></div>`).join(""));
   setHtml($("ovGrid"), m.mods.map((x) => `<button type="button" class="mod" data-mod="${x.id}"><span class="mi">${svg(x.icon)}</span>
     <span class="mt"><b>${esc(x.title)}</b>${x.pro ? " " + (x.pro === "lite" ? liteBadge : proBadge) : ""}<span class="ms">${x.plain ? "" : x.spin ? '<span class="spin ms-spin"></span>' : `<i class="${x.dot}"></i>`}${esc(x.sub)}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join(""));
-  setHtml($("ovWeek"), `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`);
+  setHtml($("ovWeek"), m.down ? "" : `<span>Diese Woche</span>${esc(m.week.replace(/^Diese Woche: /, ""))}`);
   $("ovMeta").textContent = [d.ha && d.ha.version ? "Home Assistant " + d.ha.version : "", "Haglo Assist " + (d.version || "")].filter(Boolean).join(" · ");
   if (ovOpen && ovOpen !== "msg") openMod(ovOpen, true);
 }

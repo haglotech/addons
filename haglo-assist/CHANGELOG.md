@@ -19,7 +19,10 @@
 - Braucht Home Assistant einen Neustart, startest du ihn direkt aus der Übersicht. Vorher wird die Konfiguration geprüft, bei Fehlern startet nichts neu
 - Rückfragen, Löschen und Kopieren gehen jetzt auch in der Home-Assistant-App und unter http://homeassistant.local. Bisher passierte dort bei manchen Knöpfen einfach nichts
 - Längere Wünsche siehst du beim Tippen ganz: Das Eingabefeld wächst mit, Umschalt und Eingabe macht eine neue Zeile. Klappt etwas nicht, schickt „Noch einmal versuchen“ denselben Wunsch noch einmal
-- Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung
+- Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung. Startet Home Assistant gerade, sagt die Übersicht das und lädt sich danach selbst neu
+- Meldungen von Home Assistant stehen immer mit deutschem Titel da, Fehler ohne englische Kürzel davor. Schritte im Verlauf sind auf Deutsch („auf 22 °C gestellt“ statt „set temperature“)
+- Dashboards bauen klappt auch mit älteren Fassungen von Home Assistant. Bisher erschien dort „Unknown command“, obwohl die Seite schon gespeichert war
+- Nach dem Neustart verschwindet „Einmal neu starten“ gleich statt erst nach einer halben Stunde
 - Neuigkeiten und Hinweise öffnen sich höchstens einmal je Besuch von selbst und nie, während du gerade etwas tust. Aufgeklappte Einstellungen und Häkchen bleiben stehen, wenn sich die Anzeige aktualisiert
 
 ## 1.2.4

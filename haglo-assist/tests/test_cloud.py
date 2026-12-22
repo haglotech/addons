@@ -289,7 +289,7 @@ def test_frpc_harmlose_zeilen_raus_rest_bleibt():
 def test_nach_dem_neustart_gleich_nachsehen(monkeypatch):
     """„Einmal neu starten“ stand nach dem Neustart bis zu eine halbe Stunde weiter da (Fund am echten Home Assistant)."""
     c = cloud.Cloud(None, None, lambda: {"hub_id": "h", "secret": "s"}, lambda: "")
-    states, waits = iter(["neustart", "neustart", "bereit", "bereit"]), []
+    states, waits = iter(["fehler", "neustart", "neustart", "bereit", "bereit"]), []
 
     async def setup():
         s = next(states)
@@ -298,7 +298,7 @@ def test_nach_dem_neustart_gleich_nachsehen(monkeypatch):
 
     async def sleep(sec):
         waits.append(sec)
-        if len(waits) == 5:
+        if len(waits) == 6:
             raise asyncio.CancelledError
     monkeypatch.setattr(c, "backup_setup", setup)
     monkeypatch.setattr(cloud.asyncio, "sleep", sleep)
@@ -307,5 +307,5 @@ def test_nach_dem_neustart_gleich_nachsehen(monkeypatch):
         asyncio.run(c.run())
     except asyncio.CancelledError:
         pass
-    assert waits == [20, 60, 60, 300, 300]
+    assert waits == [20, 300, 60, 60, 300, 300]          # Server kurz weg: nach fünf Minuten noch einmal
     assert next(states) == "bereit"          # läuft alles, bleibt es bei einer halben Stunde
