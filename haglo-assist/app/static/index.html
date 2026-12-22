@@ -570,7 +570,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
   #modBody .card > .row:last-child:not(:empty) { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding: 12px 0 0; }
   #modBody .card > .row:last-child:not(:empty)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: max(24px, env(safe-area-inset-bottom)); background: var(--bg); }
   @media (min-width: 760px) { #modBody .card > .row:last-child:not(:empty)::after { height: 28px; } }
-  #modBody .card > .row:empty { display: none; } #modBody .card > .row { margin-top: 0; }
+  #modBody .card > .row:empty { display: none; } #modBody .card > .row > * { white-space: nowrap; } #modBody .card > .row { margin-top: 0; }
   #modBody .card .primary { width: auto; padding: 10px 18px; font-size: 15px; } #modBody .card .btn2 { padding: 9px 14px; }
   @media (max-width: 600px) { #modBody .card > .row > * { flex: 1 1 auto; justify-content: center; text-align: center; } #modBody .card > .row > .primary, #modBody .card > .row > .btn2 { padding: 10px 12px; font-size: 14px; } }
   .acterr { color: var(--err); font-size: 14px; }
@@ -640,7 +640,8 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
   .jlist .ji { text-align: center; }
   .jlist li.j-ok .ji { color: var(--brand); }
   .jlist li.j-fehler .ji { color: var(--warn); font-weight: 600; }
-  .rb { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .rbar { display: block; height: 3px; border-radius: 2px; background: rgba(127,127,127,.25); margin-top: 6px; overflow: hidden; }
+  .rbar i { display: block; height: 100%; background: var(--prog); border-radius: 2px; transition: width .6s; }
 .bprog{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--card2,rgba(127,127,127,.08));font-size:14px}
 .bprog.err{color:var(--warn)}
 #wnSheet{z-index:11} .sheet.wn{max-width:460px;text-align:center}
@@ -666,13 +667,14 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 .wlist li{padding:10px 0;border-top:1px solid var(--line)}
 .wlist .ri{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0;font-size:14px}
 .wlist .ri > span:first-child{min-width:0;overflow-wrap:anywhere} .wlist .ri a{color:var(--text);text-underline-offset:2px} .wlist .ri .lnk{flex:none;font-size:13px;color:var(--muted)}
-#modBody .wlist .ri .btn2{padding:6px 11px;font-size:13px;white-space:nowrap;flex:none} .wlist li b{color:var(--heading);font-weight:600}
+.wlist .rx{margin:10px 0 14px;font-size:14px} .wlist .rn{color:var(--text);overflow-wrap:anywhere} .wlist .rx .st{margin:2px 0 0}
+.wlist .ra{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px} .wlist .ra .lnk{font-size:13px;color:var(--muted)}
+#modBody .wlist .ra .btn2{padding:6px 11px;font-size:13px;white-space:nowrap;flex:none} .wlist li b{color:var(--heading);font-weight:600}
 .st.m{color:var(--muted);font-size:13px}
 .blist li.upl{background:var(--card2,rgba(127,127,127,.08));border-radius:10px;border-top-color:transparent;padding:8px 10px;margin:2px 0}
 .blist li.upl .where .spin{width:12px;height:12px;border-width:2px;margin:0}
 .blist li.upl span.st{color:var(--text)}
-.blist li.upl .rbar{grid-column:1 / -1;height:3px;border-radius:2px;background:rgba(127,127,127,.25);margin-top:8px;overflow:hidden}
-.blist li.upl .rbar i{display:block;height:100%;background:var(--prog);border-radius:2px;transition:width .6s}
+.blist li.upl .rbar{grid-column:1 / -1;margin-top:8px}
 .bprog .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.2);margin:8px 0 0;max-width:none;overflow:hidden}
 .bprog .bar i{display:block;height:100%;background:var(--prog);border-radius:3px;animation:none;transition:width .6s}
 
@@ -1960,6 +1962,7 @@ async function runRepair(steps, wish, erklaerung, btn, other) {
   try {
     const r = await api("api/repair/apply", { steps, wish, erklaerung });
     dismiss(); await loadHistory();
+    if (steps.some((x) => x.art === "update_installieren")) pollJob();
     // Was nicht geklappt hat und was du tun kannst, steht schon im Verlauf – hier nur noch andere Wege, falls es welche gibt
     const alts = r.alternatives || [];
     if (!(r.failed || []).length || !alts.length) return;
@@ -2319,7 +2322,7 @@ function card(id, icon, title, badge, body, actions) {
 const svg = (k, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
 const proBadge = '<span class="badge pro">PRO</span>', liteBadge = '<span class="badge pro">Ab Lite</span>';
 let ovData = null, ovTimer = null, ovOpen = "";
-let jobData = null, jobTimer = null, selfState = null;   // direkter Auftrag (Updates / Neu laden), siehe startJob
+let jobData = null, jobTimer = null, selfState = null;   // Updates einspielen, siehe startJob
 
 function setView(v) {
   document.body.classList.toggle("view-ov", v === "ov");
@@ -2335,6 +2338,7 @@ $("ovChips").addEventListener("click", async (e) => {
   openMod(b.dataset.open);
 });
 
+const reloading = (d) => Object.keys(d.reloads || {}).filter((k) => d.reloads[k].state === "läuft");
 let ovSeq = 0, quickUntil = 0;           // quickUntil: nach einer Aktion kurz öfter nachsehen (z. B. „Verbindet …“)
 async function loadOverview() {
   const n = ++ovSeq;
@@ -2342,6 +2346,7 @@ async function loadOverview() {
   try {
     const d = await api("api/modules");
     if (n !== ovSeq) return;            // eine neuere Abfrage ist unterwegs
+    for (const [id, x] of Object.entries(d.reloads || {})) if (x.state === "ok" && ((ovData && ovData.reloads || {})[id] || {}).state === "läuft") toast(`${x.name} läuft wieder`);
     ovData = d;
     // Ein Auftrag läuft (auch nach Neuladen der Seite): Stand abfragen
     if (d.job) { const was = jobBusy(); jobData = d.job; if (jobBusy() && !was) pollJob(); }
@@ -2354,7 +2359,7 @@ async function loadOverview() {
   clearTimeout(ovTimer);
   if (!document.body.classList.contains("view-ov") || document.hidden) return;
   const g = ovData && ovData.backup && backupProgress(ovData.backup);
-  ovTimer = setTimeout(loadOverview, (g && g.busy) || Date.now() < quickUntil || (ovData && (ovData.waechter || {}).running) ? 3000 : 20000);
+  ovTimer = setTimeout(loadOverview, (g && g.busy) || Date.now() < quickUntil || (ovData && ((ovData.waechter || {}).running || reloading(ovData).length)) ? 3000 : 20000);
 }
 
 // Backup-Namen in Klartext: „Automatic backup 2026.11.3“ → Automatisch, „hm2mqtt 1.10.2“ → Vor Update: hm2mqtt
@@ -2382,7 +2387,7 @@ function ovModel(d) {
   // „Zuletzt gesichert“ zählt nur ganze Sicherungen – die kleinen „Vor Update“-Sicherungen einer App (10 KB) zeigten
   // sonst „Heute“, obwohl die letzte vollständige Sicherung Tage alt sein konnte
   const rows = b.backups || [], last = rows.find((x) => !x.part && backupLabel(x).kind !== "Vor Update"), lastCloud = rows.find((x) => x.cloud && !x.part);
-  const nIss = (d.repairs || {}).open, probs = d.problems;
+  const probs = d.problems, iss = probs && probs.flatMap((f) => f.kind === "repairs" ? f.refs : []), nIss = iss ? iss.length : (d.repairs || {}).open;   // ohne Ausgeblendete
   const nRep = probs ? probs.reduce((n, f) => n + f.items.length + (f.more || 0), 0) : nIss;
   const todos = [], mods = [], bg = backupProgress(b), cloudOn = !!(b.settings && b.settings.cloud_target);
   const ageH = last && last.date ? (Date.now() - new Date(last.date)) / 36e5 : null;
@@ -2425,12 +2430,13 @@ function ovModel(d) {
   // Updates
   const ups = (d.updates || []).filter((x) => !/haglo_assist/.test(x.entity_id)), nUp = ups.length + (u ? 1 : 0);
   mods.push({ id: "update", icon: "update", title: "Updates", sub: nUp ? `${nUp} ${nUp === 1 ? "Update" : "Updates"} verfügbar` : "Alles aktuell" + (d.ha && d.ha.version ? ` · HA ${d.ha.version}` : ""), dot: nUp ? "w" : "" });
-  if (jobBusy()) todos.push({ title: jobData.kind === "updates" ? "Updates werden eingespielt" : "Integrationen werden neu geladen", text: `${jobData.ok + jobData.failed} von ${jobData.items.length} erledigt. Läuft am Hub weiter, auch wenn du die Seite schließt.`, act: "open-job", btn: "Ansehen" });
+  if (jobBusy()) todos.push({ title: "Updates werden eingespielt", text: `${jobData.ok + jobData.failed} von ${jobData.items.length} erledigt. Läuft am Hub weiter, auch wenn du die Seite schließt.`, act: "open-job", btn: "Ansehen" });
   else if (ups.length) todos.push({ title: `${ups.length} ${ups.length === 1 ? "Update ist" : "Updates sind"} bereit`, text: ups.slice(0, 3).map((x) => x.name).join(", ") + (ups.length > 3 ? ` und ${ups.length - 3} weitere` : "") + ". Du wählst aus, ich spiele sie nacheinander ein und prüfe jede Version.", act: "open-update", btn: "Auswählen" });
   if (u) todos.push({ title: `Neue Version ${u.version} von Haglo Assist`, text: "Sieh dir an, was neu ist – das Update macht vorher eine Sicherung.", act: "update", btn: "Ansehen" });
   // Reparaturen
   mods.push({ id: "repair", icon: "repair", title: "Reparaturen", sub: nRep == null ? "Nicht lesbar" : nRep ? `${nRep} ${nRep === 1 ? "Sache" : "Sachen"} zum Ansehen` : "Keine Probleme gefunden", dot: nRep ? "w" : "" });
-  if (nIss) todos.push({ warn: true, title: `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, text: "Sieh dir an, was nicht rund läuft. Integrationen lädst du mit einem Tipp neu.", act: "open-repair", btn: "Ansehen" });
+  if (nIss) todos.push({ warn: true, title: nIss === 1 && iss ? iss[0].name : `${nIss} ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant`, act: "open-repair", btn: "Ansehen",
+    text: nIss > 1 && iss ? iss.map((x) => x.name).slice(0, 3).join(", ") + (nIss > 3 ? ` und ${nIss - 3} weitere` : "") + "." : iss && iss[0].space != null ? `Noch ${String(iss[0].space).replace(".", ",")} GB frei. Alte Sicherungen löschen schafft Platz.` : "Sieh dir an, was zu tun ist, oder blende sie aus." });
   // Wächter (ab PRO): läuft im Hintergrund, zählt keine Probleme (die stehen unter Reparaturen)
   const wa = d.waechter || {}, wl = wa.last;
   let ws, wd = "";
@@ -2542,18 +2548,18 @@ function modDetail(id, d) {
       else if (bp.allowed && b.restart) bb += '<div class="st"><span class="badge warn">Neustart nötig</span> Starte Home Assistant einmal neu, dann ist die Haglo Cloud als Speicherort aktiv.</div><div class="row"><button class="btn2" data-act="ha-restart">Home Assistant neu starten</button></div>';
       else if (bp.available && !bp.allowed) bb += '<div class="st">Sichere verschlüsselt außer Haus (EU). Ab Assist Lite enthalten.</div>';
       else if (!busyNow) bb += `<div class="st">${(b.settings || {}).recurrence === "never" ? "Die automatische Sicherung ist aus." : "Home Assistant sichert von selbst."} ${b.count || 0} ${b.count === 1 ? "Sicherung" : "Sicherungen"} auf dem Gerät.</div>`;
-      const main = rows.filter((x) => backupLabel(x).kind !== "Vor Update").slice(0, 6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
+      const whole = rows.filter((x) => backupLabel(x).kind !== "Vor Update"), main = whole.slice(0, 6), old = whole.slice(6), upd = rows.filter((x) => backupLabel(x).kind === "Vor Update");
       const g0 = backupProgress(b), upId = g0 && g0.busy && b.progress && b.progress.backup_id;
       const li = (x) => { const l = backupLabel(x);
         if (x.id === upId) return `<li class="upl"><span class="n"><span class="where" aria-hidden="true"><span class="spin"></span></span><b>${esc(niceDay(x.date))}</b></span><span class="st">${g0.pct != null && g0.pct < 100 ? `Wird hochgeladen · ${g0.pct} %${g0.eta || ""}` : "Hochgeladen · wird geprüft"}</span><span class="bm"></span><span class="rbar"><i style="width:${g0.pct || 0}%"></i></span></li>`;
         return `<li><span class="n">${x.cloud ? `<span class="where c" title="In der Haglo Cloud und auf dem Hub" aria-label="In der Cloud">${svg("backup")}</span>` : '<span class="where" title="Nur auf dem Hub" aria-label="Nur lokal">●</span>'}<b>${esc(niceDay(x.date))}</b></span><span class="st"><span class="tag3">${l.kind === "Vor Update" && l.title ? esc(l.title) : l.kind + (l.title ? ": " + esc(l.title) : "")}</span>${gb(x.size)}</span>
           <span class="bm"><details class="bmenu" data-k="m-${esc(x.id)}"><summary aria-label="Mehr zu ${esc(niceDay(x.date))}">⋯</summary><div><button data-act="restore" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}"${x.part ? ` data-part="${esc(l.title || "Apps")}"` : ""}>Wiederherstellen …</button><button class="del" data-act="backup-del" data-id="${esc(x.id)}" data-name="${esc(niceDay(x.date))}" data-cloud="${x.cloud ? 1 : ""}">Löschen …</button></div></details></span></li>`; };
       // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
-      if (upId && !main.some((x) => x.id === upId)) { const hit = upd.find((x) => x.id === upId); if (hit) main.unshift(hit); }
+      if (upId && !main.some((x) => x.id === upId)) { const hit = [...old, ...upd].find((x) => x.id === upId); if (hit) main.unshift(hit); }
       b._inRow = !!(upId && main.some((x) => x.id === upId));
       if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
-      const upd2 = upd.filter((x) => !(b._inRow && x.id === upId));
-      if (upd2.length) bb += `<details class="bupd" data-k="upd"><summary>Vor Updates (${upd2.length})</summary><ul class="blist">${upd2.map(li).join("")}</ul></details>`;
+      const fold = (k, name, list) => { const l = list.filter((x) => !(b._inRow && x.id === upId)); return l.length ? `<details class="bupd" data-k="${k}"><summary>${name} (${l.length})</summary><ul class="blist">${l.map(li).join("")}</ul></details>` : ""; };
+      bb += fold("old", "Ältere", old) + fold("upd", "Vor Updates", upd);
     }
     const bg = backupProgress(b), busy = bg && bg.busy;
     if (!b._inRow) bb = progressHtml(bg) + bb;
@@ -2589,17 +2595,17 @@ function modDetail(id, d) {
     const can = ups.filter((x) => x.auto !== false), hand = ups.filter((x) => x.auto === false);
     const news = (x) => x.url ? ` · <a class="lnk" href="${esc(x.url)}" target="_blank" rel="noopener">Neuerungen</a>` : "";
     const row = (x) => `<li><label class="upck"><input type="checkbox" data-up="${esc(x.entity_id)}" ${x.busy ? "disabled" : "checked"}><span class="n"><b>${esc(x.name)}</b></span></label>
-      <span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? " · wird installiert" : restartOf(x.entity_id) ? ` · ${restartOf(x.entity_id)} startet danach neu` : ""}${news(x)}</span></li>`;
+      <span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${x.busy ? ` · wird gerade ${x.firmware ? "übertragen" : "installiert"}${x.pct != null ? `, ${x.pct} %` : ""}` : restartOf(x.entity_id) ? ` · ${restartOf(x.entity_id)} startet danach neu` : ""}${news(x)}</span></li>`;
     const list = (l) => `<ul class="blist ups">${l.map(row).join("")}</ul>`, soft = can.filter((x) => !x.firmware), firm = can.filter((x) => x.firmware);
     return card("update", "update", "Updates", u ? '<span class="badge warn">Neu</span>' : "",
       `<div class="st">${u ? `Haglo Assist <b>${esc(u.version)}</b> ist verfügbar.` : "Haglo Assist ist aktuell."}${d.ha && d.ha.version ? `<br>Home Assistant ${esc(d.ha.version)}` : ""}</div>`
       + (can.length ? (can.length > 1 ? '<div class="uphead"><span id="upCount"></span><button type="button" class="lnk" data-act="up-all" id="upAll"></button></div>' : "")
         + (soft.length ? list(soft) : "")
-        + (firm.length ? `<div class="ugrp"><b>Firmware deiner Geräte</b><br>Lass die Geräte dabei eingeschaltet. Je nach Gerät dauert es ein paar Minuten bis zu einer Stunde.</div>${list(firm)}` : "")
-        + '<div class="st m">Läuft direkt am Hub, eins nach dem anderen. Home Assistant selbst kommt zuletzt. Wo das Update es anbietet, wird vorher gesichert.</div>' : "")
+        + (firm.length ? `<div class="ugrp"><b>Firmware deiner Geräte</b><br>Per Funk dauert es je Gerät etwa eine halbe Stunde. Lass die Geräte dabei eingeschaltet, sie laufen normal weiter.</div>${list(firm)}` : "")
+        + '<div class="st m">Läuft direkt am Hub, eins nach dem anderen. Wo das Update es anbietet, wird vorher gesichert. Firmware kommt zuletzt, damit kein Neustart die Übertragung stört.</div>' : "")
       + (hand.length ? `<div class="ugrp"><b>Nur von Hand</b><br>Diese kann Home Assistant nicht selbst installieren.</div><ul class="blist ups">${hand.map((x) => `<li class="hand"><span class="n"><b>${esc(x.name)}</b></span><span class="st">${esc(x.installed || "?")} → ${esc(x.latest || "?")}${news(x)}</span></li>`).join("")}</ul>` : ""),
       (u ? '<button class="primary" data-act="self-update">Haglo Assist aktualisieren</button><button class="btn2" data-act="update">Neuerungen</button>' : "")
-      + (can.length ? `<button class="${u ? "btn2" : "primary"}" data-act="updates-run" id="upRun" ${jobBusy() ? "disabled" : ""}>Einspielen</button>` : "")
+      + (jobBusy() ? '<button class="primary" data-act="open-job">Stand ansehen</button>' : can.some((x) => !x.busy) ? `<button class="${u ? "btn2" : "primary"}" data-act="updates-run" id="upRun">Einspielen</button>` : "")
       + (u || can.length ? "" : '<button class="primary" data-act="self-check">Nach Updates suchen</button>')
       + '<a class="btn2" href="/config/updates" target="_top">In Home Assistant</a>');
   }
@@ -2635,23 +2641,35 @@ function modDetail(id, d) {
   }
   if (id === "repair") {
     const probs = d.problems, nIss = (d.repairs || {}).open, hid = d.problems_hidden || [];
-    const dev = (x, act, text) => `<div class="ri"><span>${x.url ? `<a href="${esc(x.url)}" target="_top">${esc(x.name)}</a>` : esc(x.name)}</span><button type="button" class="lnk" data-act="${act}" data-key="${esc(x.key)}">${text}</button></div>`;
+    const hide = (x) => `<button type="button" class="lnk" data-act="prob-hide" data-key="${esc(x.key)}">Ausblenden</button>`;
+    const dev = (x, btn) => `<div class="ri"><span>${x.url ? `<a href="${esc(x.url)}" target="_top">${esc(x.name)}</a>` : esc(x.name)}</span>${btn}</div>`;
+    const item = (name, text, btns) => `<div class="rx"><div class="rn">${esc(name)}</div>${text ? `<div class="st m">${esc(text)}</div>` : ""}<div class="ra">${btns}</div></div>`;
+    const open = (x, cls) => `<a class="${cls}" href="${esc(x.url)}" target="_top">Öffnen</a>`;
+    const integ = (e) => {
+      const r = (d.reloads || {})[e.id] || {}, busy = r.state === "läuft", tried = r.state === "fehler" && Date.now() / 1000 - r.ts < 3600;
+      const when = tried ? new Date(r.ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
+      const said = !tried ? "" : /^läuft noch nicht/.test(r.sub) ? `Um ${when} neu geladen, startet weiterhin nicht. ` : upper(r.sub) + " ";
+      return item(e.label, said + (e.why || ""), busy ? '<span class="st m"><span class="spin"></span> Wird neu geladen, das kann zwei Minuten dauern …</span>'
+        : (e.stale ? "" : `<button type="button" class="btn2" data-act="reload" data-ids="${esc(e.id)}">Neu laden</button>`) + open(e, "lnk") + hide(e)
+          + (tried ? `<button type="button" class="lnk" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : "")
+          + `<button type="button" class="lnk" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}" data-stale="${e.stale ? 1 : ""}">Entfernen …</button>`); };
+    const bl = (d.backup || {}).local || {};
+    const issue = (x) => x.space != null
+      ? item(x.name, `Noch ${String(x.space).replace(".", ",")} GB frei.${bl.count ? ` ${bl.count} ${bl.count === 1 ? "Sicherung belegt" : "Sicherungen belegen"} ${gb(bl.bytes)} auf dem Hub, alte kannst du löschen.` : ""}`, '<button type="button" class="btn2" data-act="open-backup">Sicherungen ansehen</button>' + hide(x))
+      : item(x.name, "", (x.restart ? '<button type="button" class="btn2" data-act="ha-restart">Neu starten …</button>' + open(x, "lnk") : open(x, "btn2")) + hide(x));
     let rb = "";
     if (!probs) rb = `<div class="st">${nIss == null ? "Nicht lesbar." : nIss ? `${nIss} offene ${nIss === 1 ? "Meldung" : "Meldungen"} in Home Assistant.` : "Keine offenen Meldungen."}</div>`;
     else if (!probs.length) rb = '<div class="st">Alles läuft. Ich kann trotzdem genauer nachsehen.</div>';
-    else rb = '<div class="st m" style="margin-bottom:4px">Das läuft gerade nicht rund. Du entscheidest, was passiert.</div><ul class="wlist">' + probs.map((f) => {
-      const items = f.entries ? f.entries.map((e) => `<div class="ri"><span>${esc(e.label)}${e.stale ? `<div class="st m">${esc(e.stale)}</div>` : ""}</span>${e.stale ? `<button class="btn2" data-act="int-remove" data-id="${esc(e.id)}" data-name="${esc(e.label)}">Entfernen …</button>`
-          : `<span class="rb"><button class="btn2" data-act="reload" data-id="${esc(e.id)}" ${jobBusy() ? "disabled" : ""}>Neu laden</button>${failedReload(e.id) ? `<button class="btn2" data-act="ask" data-w="${esc(`Die Integration „${e.label}“ (${e.domain}, Eintrag ${e.id}) startet nicht, auch nicht nach dem Neuladen. Finde heraus warum und biete mir die Reparatur an.`)}" data-l="${esc(`Ursache suchen: ${e.label}`)}">Ursache suchen</button>` : ""}</span>`}</div>${failedReload(e.id) ? `<div class="st m">${esc(upper(failedReload(e.id)))}</div>` : ""}`).join("")
-        : f.refs ? f.refs.map((x) => dev(x, "prob-hide", "Ausblenden")).join("") + (f.more ? `<div class="st m">und ${f.more} weitere</div>` : "")
-        : `<div class="st">${esc(f.items.join(", "))}${f.more ? ` und ${f.more} weitere` : ""}</div>`;
-      return `<li><b>${esc(f.title)}</b>${items}<div class="st m">${esc(f.hint)}</div></li>`; }).join("") + "</ul>";
-    if (hid.length) rb += `<details class="bupd" data-k="hid"><summary>Ausgeblendet (${hid.length})</summary><div class="wlist" style="margin:0">${hid.map((x) => dev(x, "prob-show", "Wieder anzeigen")).join("")}</div></details>`;
+    else rb = '<ul class="wlist">' + probs.map((f) => {
+      const items = f.entries ? f.entries.map(integ).join("") : (f.refs || []).map((x) => f.kind === "repairs" ? issue(x) : dev(x, hide(x))).join("");
+      return `<li><b>${esc(f.title)}</b>${items}${f.more ? `<div class="st m">und ${f.more} weitere</div>` : ""}${f.hint ? `<div class="st m">${esc(f.hint)}</div>` : ""}</li>`; }).join("") + "</ul>";
+    if (hid.length) rb += `<details class="bupd" data-k="hid"><summary>Ausgeblendet (${hid.length})</summary><div class="wlist" style="margin:0">${hid.map((x) => dev(x, `<button type="button" class="lnk" data-act="prob-show" data-key="${esc(x.key)}">Wieder anzeigen</button>`)).join("")}</div></details>`;
     // Integrationen: direkt neu laden (ohne KI). Meldungen von Home Assistant: dafür braucht es Erklärung → Chat
-    const ents = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale) : []);
-    const reps = (probs || []).filter((f) => f.kind === "repairs").map((f) => f.title);
-    const w = reps.length ? `Repariere diese Punkte und biete mir die Schritte an: ${reps.map((t) => `${t} unter Reparaturen`).join("; ")}.` : "Prüfe mein System und repariere, was nicht passt";
+    const ents = (probs || []).flatMap((f) => f.kind === "integration" ? f.entries.filter((e) => !e.stale && !reloading(d).includes(e.id)) : []);
+    const reps = (probs || []).flatMap((f) => f.kind === "repairs" ? f.refs.filter((x) => x.space == null && !x.restart).map((x) => x.name) : []);
+    const w = reps.length ? `Repariere diese Meldungen von Home Assistant unter Reparaturen und biete mir die Schritte an: ${reps.join("; ")}.` : "Prüfe mein System und repariere, was nicht passt";
     return card("repair", "repair", "Reparaturen", nRepOf(d) ? `<span class="badge warn">${nRepOf(d)}</span>` : "", rb,
-      (ents.length > 1 ? `<button class="primary" data-act="reload-all" data-ids="${esc(ents.map((e) => e.id).join(","))}" ${jobBusy() ? "disabled" : ""}>Alle neu laden</button>` : "")
+      (ents.length > 1 ? `<button class="primary" data-act="reload" data-ids="${esc(ents.map((e) => e.id).join(","))}">Alle neu laden</button>` : "")
       + `<button class="${ents.length > 1 ? "btn2" : "primary"}" data-act="ask" data-w="${esc(w)}" ${reps.length ? `data-l="${esc("Repariere: " + reps.join(", "))}"` : ""}>${reps.length ? "Meldungen beheben lassen" : "Genauer prüfen lassen"}</button>`);
   }
   return "";
@@ -2659,24 +2677,26 @@ function modDetail(id, d) {
 // ---- Direkt ausführen (ohne KI): Updates einspielen, Integrationen neu laden, Haglo Assist aktualisieren
 function restartOf(eid) { return /operating_system_update$/.test(eid) ? "der Hub" : /core_update$/.test(eid) ? "Home Assistant" : /supervisor_update$/.test(eid) ? "der Supervisor" : ""; }
 function jobBusy() { return !!(jobData && jobData.running); }
-function failedReload(id) {
-  const j = jobData; if (!j || j.kind !== "reloads" || j.running) return "";
-  const it = j.items.find((x) => x.key === id); return it && it.state === "fehler" ? it.sub : "";
-}
 const JOB_ICON = { wartet: "○", "läuft": '<span class="spin"></span>', neustart: '<span class="spin"></span>', ok: "✓", fehler: "!" };
 function jobCard(j) {
-  const upd = j.kind === "updates", n = j.items.length, done = j.ok + j.failed;
-  const head = j.running ? `${upd ? "Updates werden eingespielt" : "Wird neu geladen"} · ${done} von ${n}`
-    : j.failed ? `Fertig · ${j.ok} von ${n} erledigt, ${j.failed} nicht` : `Fertig · alles erledigt`;
-  const restart = j.items.some((x) => x.state === "neustart");
-  return card("job", upd ? "update" : "repair", upd ? "Updates" : "Neu laden", "",
-    `<div class="st">${esc(head)}</div><ul class="jlist">${j.items.map((x) => `<li class="j-${x.state === "läuft" || x.state === "neustart" ? "run" : x.state}"><span class="ji">${JOB_ICON[x.state] || ""}</span><span><b>${esc(x.title)}</b>${x.sub ? `<div class="st m">${esc(x.sub)}</div>` : ""}</span></li>`).join("")}</ul>`
-    + (restart ? '<div class="st m">Während des Neustarts ist die Seite kurz nicht erreichbar. Sie zeigt danach von selbst den Stand.</div>' : "")
-    + (j.running ? '<div class="st m">Du kannst das Fenster schließen, es läuft am Hub weiter.</div>' : ""),
-    j.running ? "" : '<button class="btn2" data-act="job-close">Fertig</button>');
+  const n = j.items.length, done = j.ok + j.failed, run = (x) => x.state === "läuft" || x.state === "neustart";
+  const head = j.running ? `Updates werden eingespielt · ${done} von ${n}`
+    : j.failed ? `Fertig · ${j.ok} von ${n} erledigt, ${j.failed} nicht` : "Fertig · alles erledigt";
+  const market = j.items.some((x) => x.user), hint = j.items.some((x) => /Hinweis im Marketplace/.test(x.sub || ""));
+  const again = j.running ? [] : j.items.filter((x) => x.state === "fehler" && !/von Hand/.test(x.sub || "")).map((x) => x.key);
+  return card("job", "update", "Updates", "",
+    `<div class="st">${esc(head)}</div><ul class="jlist">${j.items.map((x) => `<li class="j-${run(x) ? "run" : x.state}"><span class="ji">${JOB_ICON[x.state] || ""}</span><span><b>${esc(x.title)}</b>${x.sub ? `<div class="st m">${esc(upper(x.sub))}</div>` : ""}${run(x) && x.pct != null ? `<span class="rbar"><i style="width:${x.pct}%"></i></span>` : ""}</span></li>`).join("")}</ul>`
+    + (j.items.some((x) => x.state === "neustart") ? '<div class="st m">Während des Neustarts ist die Seite kurz nicht erreichbar. Danach geht es von selbst weiter.</div>'
+      : market ? '<div class="st m">Lass die Seite kurz offen: Updates aus dem Marketplace laufen unter deinem Benutzer.</div>'
+      : j.running ? '<div class="st m">Du kannst das Fenster schließen, es läuft am Hub weiter.</div>' : "")
+    + (!j.running && j.restart ? '<div class="st"><b>Neustart nötig:</b> Die neuen Fassungen aus dem Marketplace gelten erst, wenn Home Assistant neu gestartet ist.</div>' : ""),
+    j.running ? "" : (j.restart ? '<button class="primary" data-act="ha-restart">Neu starten …</button>' : "")
+      + (again.length ? `<button class="btn2" data-act="job-again" data-ids="${esc(again.join(","))}">Noch einmal versuchen</button>` : "")
+      + (hint ? '<a class="btn2" href="/marketplace" target="_top">Marketplace öffnen</a>' : "")
+      + (j.restart || again.length ? "" : '<button class="btn2" data-act="job-close">Fertig</button>'));
 }
-async function startJob(kind, ids) {
-  try { const r = await api("api/job/start", { kind, ids }); jobData = r.job; }
+async function startJob(ids) {
+  try { const r = await api("api/job/start", { ids }); jobData = r.job; }
   catch (e) { return failed(e); }
   openMod("job"); pollJob();
 }
@@ -2686,8 +2706,25 @@ async function pollJob() {
     const r = await api("api/job"); const was = jobBusy(); jobData = r.job;
     if (ovOpen === "job" && jobData) paintMod(jobCard(jobData));
     if (was && !jobBusy()) { loadOverview(); loadHistory(); }
+    marketStart();
   } catch (e) {}        // Home Assistant startet gerade neu: weiter warten
-  if (jobBusy() || (jobData && jobData.items.some((x) => x.state === "neustart"))) jobTimer = setTimeout(pollJob, 3000);
+  if (jobBusy()) jobTimer = setTimeout(pollJob, 3000);
+}
+// Updates aus dem Marketplace erlaubt Home Assistant nur Benutzern, die den Hinweis dort bestätigt haben, und lehnt Apps ab.
+// Darum ruft diese Seite sie unter dem angemeldeten Benutzer auf. Der Hub sieht zu, bis die neue Version drauf ist.
+let marketBusy = false;
+async function marketStart() {
+  const it = jobBusy() && jobData.items.find((x) => x.user === "offen"); let hass = null, error = "";
+  try { hass = parent.document.querySelector("home-assistant").hass; } catch (e) {}
+  if (!it || !hass || marketBusy) return;
+  marketBusy = true;
+  try {
+    if (!(await api("api/job/user", { key: it.key, claim: true })).go) return;       // ein anderes Fenster macht es schon
+    if (!(await hass.callWS({ type: "marketplace/info" })).warning_accepted) error = "marketplace warning";
+    else await hass.callWS({ type: "call_service", domain: "update", service: "install", service_data: { entity_id: it.key } });
+  } catch (e) { error = (e && e.message) || "Keine Antwort"; }
+  finally { marketBusy = false; }
+  await api("api/job/user", { key: it.key, error }).catch(() => {});
 }
 function showModMsg(title, text, actions) {
   ovOpen = "msg";
@@ -2763,7 +2800,7 @@ function upCount() {
   const run = $("upRun"); if (!run) return;
   const all = upBoxes(), n = all.filter((x) => x.checked).length;
   run.textContent = n ? `${n === all.length && n > 1 ? "Alle " : ""}${n} einspielen` : "Nichts ausgewählt";
-  run.disabled = !n || jobBusy();
+  run.disabled = !n;
   if ($("upCount")) { $("upCount").textContent = `${n} von ${all.length} ausgewählt`; $("upAll").textContent = n ? "Keine auswählen" : "Alle auswählen"; }
 }
 $("modBody").addEventListener("change", (e) => { if (e.target.dataset.up) upCount(); });
@@ -2815,7 +2852,7 @@ $("ovGrid").addEventListener("click", (e) => { const m = e.target.closest("[data
 // Vor diesen Aktionen wird gefragt
 const SURE = {
   "remote-off": () => ({ title: "Fernzugriff ausschalten?", text: "Du erreichst Home Assistant dann nicht mehr von unterwegs, auch nicht über die App. Die Adresse bleibt für dich reserviert.", ok: "Ausschalten" }),
-  "int-remove": (d) => ({ title: `„${d.name}“ entfernen?`, text: "Die Integration startet nicht und gehört nicht zu diesem Hub. Sie wird aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.", ok: "Entfernen", danger: true }),
+  "int-remove": (d) => ({ title: `„${d.name}“ entfernen?`, text: `Die Integration startet nicht${d.stale ? " und gehört nicht zu diesem Hub" : ""}. Sie wird mit ihren Geräten und Einstellungen aus Home Assistant gelöscht. Brauchst du sie doch, kannst du sie unter Geräte & Dienste neu hinzufügen.`, ok: "Entfernen", danger: true }),
   "backup-del": (d) => ({ title: "Sicherung löschen?", text: `Die Sicherung „${d.name}“ wird auf dem Hub${d.cloud ? " und in der Haglo Cloud" : ""} entfernt. Das lässt sich nicht rückgängig machen.`, ok: "Löschen", danger: true }),
   restore: (d) => d.part ? { title: `${d.part} zurücksetzen?`, text: `Die App bekommt Version und Daten vom Stand „${d.name}“ zurück und startet dabei neu. Home Assistant selbst bleibt, wie es ist.`, ok: "Zurücksetzen", danger: true } : ({ title: "Sicherung wiederherstellen?", text: `Einstellungen und Verlauf von Home Assistant werden durch den Stand „${d.name}“ ersetzt. Was danach dazukam, ist weg. Home Assistant startet dabei neu.`, ok: "Wiederherstellen", danger: true }),
   "ha-restart": () => ({ title: "Home Assistant neu starten?", text: "Das dauert etwa eine Minute. Solange laufen keine Automationen, Lichtschalter an der Wand gehen weiter.", ok: "Neu starten" }),
@@ -2853,15 +2890,18 @@ async function ovAction(e) {
   if (act === "done") { try { localStorage.setItem("haglo." + el.dataset.k, "1"); } catch (x) {} return renderOverview(ovData); }
   if (act === "update" && ovData && ovData.update) { closeMod(); return showUpdate(ovData.update, true); }
   if (act === "ask") { closeMod(); return run(el.dataset.w, el.dataset.l || undefined); }
-  if (act === "open-update" || act === "open-job" || act === "open-repair") return openMod(act.slice(5));
+  if (/^open-(update|job|repair|backup)$/.test(act)) return openMod(act.slice(5));
   if (act === "job-close") { closeMod(); return loadOverview(); }
   if (act === "self-check") return selfCheck();
   if (act === "self-update") return selfUpdate();
   if (act === "reload-page") return location.reload();
   if (act === "up-all") { const on = !upBoxes().some((x) => x.checked); upBoxes().forEach((x) => { x.checked = on; }); return upCount(); }
-  if (act === "updates-run") return startJob("updates", upBoxes().filter((x) => x.checked).map((x) => x.dataset.up));
-  if (act === "reload") return startJob("reloads", [el.dataset.id]);
-  if (act === "reload-all") return startJob("reloads", el.dataset.ids.split(","));
+  if (act === "updates-run") return startJob(upBoxes().filter((x) => x.checked).map((x) => x.dataset.up));
+  if (act === "job-again") return startJob(el.dataset.ids.split(","));
+  if (act === "reload") {
+    try { ovData.reloads = (await api("api/integration/reload", { ids: el.dataset.ids.split(",") })).reloads; } catch (x) { return failed(x); }
+    openMod("repair", true); return loadOverview();
+  }
   if (act === "copy-url") return copyText(ovData.remote.url);
   if (act === "copy-key") return copyText(el.dataset.k);
   if (SURE[act] && !await askUser(SURE[act](el.dataset))) return;

@@ -63,8 +63,13 @@ def test_ausblenden_und_wieder_anzeigen(prefs):
     assert prefs["problems_hidden"] == ["battery:sensor.x_batterie"]
 
 
-@pytest.mark.parametrize("key", ["", "reload:1", "offline:", "offline:a b", "offline:<script>", None])
-def test_nur_geraete_und_batterien_ausblendbar(prefs, key):
+@pytest.mark.parametrize("key", ["integration:01JQJZQHQZVQA4MHSW8MDX5HGF", "issue:hassio/issue_system_free_space", "issue:backup/automatic backup: x"])
+def test_integrationen_und_meldungen_ausblendbar(prefs, key):
+    assert call(server.problems_hide, {"key": key})[0] == 200 and prefs["problems_hidden"] == [key]
+
+
+@pytest.mark.parametrize("key", ["", "reload:1", "offline:", "offline:<script>", "issue:a\nb", None])
+def test_nur_bekannte_punkte_ausblendbar(prefs, key):
     assert call(server.problems_hide, {"key": key})[0] == 400 and not prefs
 
 
@@ -186,8 +191,8 @@ def test_sicherung_vor_app_update_ist_keine_ganze():
 
 
 def test_viele_app_sicherungen_verdraengen_die_ganze_nicht():
-    rows = server.backup_rows([bak(f"App 1.{i}", f"2026-12-{i:02d}", ha=False) for i in range(5, 30)] + [bak("ganz", "2026-12-01")])
-    assert rows[-1]["id"] == "ganz" and len(rows) == 13 and rows[0]["date"] == "2026-12-29"
+    rows = server.backup_rows([bak(f"App 1.{i}", f"2026-12-{i:02d}", ha=False) for i in range(2, 32)] + [bak("ganz", "2026-12-01")])
+    assert rows[-1]["id"] == "ganz" and len(rows) == 25 and rows[0]["date"] == "2026-12-31"
 
 
 def test_wiederherstellen_ganz_oder_nur_die_app():
@@ -203,12 +208,13 @@ def test_wiederherstellen_ganz_oder_nur_die_app():
 
 # ------------------------------------------------------------ Updates, Sprachsteuerung, Haglo-Server
 def test_update_zeile():
-    x = {"entity_id": "update.thermostat", "attributes": {"friendly_name": "Thermostat Firmware", "supported_features": 0,
+    x = {"entity_id": "update.thermostat", "state": "on", "attributes": {"friendly_name": "Thermostat Firmware", "supported_features": 0,
+         "in_progress": True, "update_percentage": 12.6,
          "device_class": "firmware", "release_url": "javascript:alert(1)", "installed_version": "1", "latest_version": "2"}}
-    r = server.update_row(x)
-    assert r["name"] == "Thermostat Firmware" and r["firmware"] and not r["auto"] and r["url"] is None and not r["busy"]
-    r = server.update_row({"entity_id": "update.core", "attributes": {"title": "Home Assistant Core", "supported_features": 23,
-                                                                      "release_url": "https://www.home-assistant.io/latest"}})
+    r = server.update_row(*server.update_list([x], {})[0])
+    assert r["name"] == "Thermostat" and r["firmware"] and not r["auto"] and r["url"] is None and r["busy"] and r["pct"] == 12
+    r = server.update_row(*server.update_list([{"entity_id": "update.core", "state": "on", "attributes": {"title": "Home Assistant Core", "supported_features": 23,
+                                                                      "release_url": "https://www.home-assistant.io/latest"}}], {})[0])
     assert r["auto"] and not r["firmware"] and r["url"].startswith("https://")
 
 
@@ -244,3 +250,42 @@ def test_jede_id_nur_einmal():
     html = re.sub(r"<script.*?</script>", "", INDEX, flags=re.S)
     ids = re.findall(r'\sid="([^"$]+)"', html)
     assert len(ids) == len(set(ids)), sorted({i for i in ids if ids.count(i) > 1})
+
+
+# ------------------------------------------------------------ Integrationen neu laden, auch während Updates laufen
+def test_neu_laden_laeuft_neben_updates(monkeypatch):
+    hist = []
+    server.RELOADS.clear()
+    monkeypatch.setitem(server.JOB, "running", True)
+    monkeypatch.setattr(server, "add_history", lambda *a, **k: hist.append((a, k)))
+
+    async def entry(session, i):
+        return {"entry_id": i, "domain": "shelly", "title": "Shelly"} if i != "weg" else None
+
+    async def reload(session, i):
+        return i == "e1", "läuft wieder" if i == "e1" else "läuft noch nicht. Das Gerät antwortet nicht."
+    monkeypatch.setattr(server, "entry_by_id", entry)
+    monkeypatch.setattr(server, "reload_verified", reload)
+
+    class Req:
+        app = {"session": None}
+
+        async def json(self):
+            return {"ids": ["e1", "e2", "weg"]}
+
+    async def go():
+        r = json.loads((await server.integration_reload(Req())).text)
+        await asyncio.gather(*server.RELOAD_TASKS)
+        return r
+    first = asyncio.run(go())["reloads"]
+    assert {k: v["state"] for k, v in first.items()} == {"e1": "läuft", "e2": "läuft"}
+    assert {k: v["state"] for k, v in server.RELOADS.items()} == {"e1": "ok", "e2": "fehler"}
+    assert len(hist) == 2 and hist[1][1]["steps"][0]["failed"]
+
+
+def test_neustart_nicht_waehrend_funk_uebertragung(core, monkeypatch):
+    async def busy(session, core_only, reg):
+        return [("update.z", {"device_class": "firmware", "friendly_name": "Lampe Flur Firmware"})]
+    monkeypatch.setattr(server, "radio_transfers", busy)
+    code, r = call(server.ha_restart, {"confirm": "neustart"})
+    assert code == 409 and "Lampe Flur" in r["error"] and RESTART not in [c[1] for c in core[0]]

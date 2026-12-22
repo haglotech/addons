@@ -281,3 +281,60 @@ def test_ausgeblendetes_zaehlt_nicht_und_bleibt_wiederfindbar():
 def test_weggeklickte_meldungen_zaehlen_nicht():
     assert waechter.open_issues([{"ignored": True}, {"dismissed_version": "2026.12.1"}, {"issue_id": "x"}]) == [{"issue_id": "x"}]
     assert waechter.open_issues(None) == []
+
+
+# ------------------------------------------------------------ 22.12.2026: „bekomm ich nicht behoben, ignorieren geht auch nicht“
+FRITZ = {"entry_id": "f1", "domain": "fritz", "title": "FRITZ!WLAN Repeater 310", "state": "setup_retry",
+         "reason": "Error connecting to the FRITZ!Box: HTTPConnectionPool(host='192.168.0.124', port=49000): Max retries exceeded "
+                   "with url: /igddesc.xml (Caused by ConnectTimeoutError('Connection to 192.168.0.124 timed out.'))"}
+DWD = {"entry_id": "d1", "domain": "dwd_weather_warnings", "title": "handy", "state": "setup_retry", "error_reason_translation_key": "position_error",
+       "reason": "An error occurred while fetching the position of cf06f235c826f4960d150b71b4102c14",
+       "error_reason_translation_placeholders": {"entity_id": "cf06f235c826f4960d150b71b4102c14"}}
+VOLL = {"domain": "hassio", "issue_id": "afdd0c2a", "translation_key": "issue_system_free_space", "translation_placeholders": {"free_space": "2.1"}}
+
+
+def test_jeder_punkt_laesst_sich_ausblenden():
+    devs, reg = [{"id": "x", "name": "Repeater"}], [{"entity_id": "switch.r", "device_id": "x", "config_entry_id": "f1"}]
+    states = [st("switch.r", "unavailable")]
+    alles = waechter.analyse(states, reg, devs, [FRITZ, DWD], [VOLL], NOW)
+    keys = [x["key"] for f in alles["findings"] for x in f.get("refs") or f["entries"]]
+    assert keys == ["integration:f1", "integration:d1", "issue:hassio/issue_system_free_space"]
+    r = waechter.analyse(states, reg, devs, [FRITZ, DWD], [VOLL], NOW, hidden=keys)
+    # ausgeblendet heißt: zählt nicht, wird nachts nicht neu geladen, und sein Gerät taucht nicht stattdessen auf
+    assert r["findings"] == [] and r["reload"] == [] and [h["key"] for h in r["hidden"]] == keys
+
+
+def test_ausgeblendeter_speicher_kommt_erst_wieder_wenn_es_ernst_wird():
+    neu = {**VOLL, "issue_id": "andere-kennung"}             # der Supervisor vergibt jedes Mal eine neue
+    key = ["issue:hassio/issue_system_free_space"]
+    assert waechter.analyse([], [], [], [], [neu], NOW, hidden=key)["findings"] == []
+    ernst = {**VOLL, "translation_placeholders": {"free_space": "0.6"}}
+    assert waechter.analyse([], [], [], [], [ernst], NOW, hidden=key)["findings"][0]["refs"][0]["space"] == 0.6
+
+
+def test_ursache_und_naechster_schritt_statt_englischer_meldung():
+    states = [st("device_tracker.alt", "unknown", friendly_name="Altes Handy")]
+    reg = [{"entity_id": "device_tracker.alt", "id": "cf06f235c826f4960d150b71b4102c14"}]
+    f, d = waechter.analyse(states, reg, [], [FRITZ, DWD], [], NOW, networks=["192.168.68.67/24"])["findings"][0]["entries"]
+    assert "Unter 192.168.0.124 antwortet kein Gerät" in f["why"] and "anderen Netz (192.168.68.67)" in f["why"] and "neue Adresse" in f["why"]
+    assert "„Altes Handy“ meldet keinen Standort" in d["why"] and "cf06" not in d["why"]
+    assert f["url"] == "/config/integrations/integration/fritz"
+
+
+def test_ursachen_erkennen():
+    why = lambda reason, **kw: waechter.entry_why({"domain": "x", "reason": reason, **kw}, ["192.168.68.67/24"])
+    assert "eingeschaltet" in why("Timeout connecting to 192.168.68.20") and "anderen Netz" not in why("Timeout connecting to 192.168.68.20")
+    assert "Anmeldung wird abgelehnt" in why("401 Unauthorized") and "Zugangsdaten" in why("Invalid credentials")
+    assert "api.example.com ist gerade nicht erreichbar" in why("Cannot connect to host api.example.com:443")
+    assert why("Connection failed").startswith("Das Gerät antwortet nicht") and "Protokoll" in why("")
+    assert why("Unknown model 5").startswith("Home Assistant meldet: Unknown model 5")
+
+
+def test_netze_des_hubs():
+    async def ha(typ):
+        return {"adapters": [{"enabled": True, "ipv4": [{"address": "192.168.68.67", "network_prefix": 24}]},
+                             {"enabled": False, "ipv4": [{"address": "172.30.32.1", "network_prefix": 23}]}]}
+
+    async def kaputt(typ):
+        raise RuntimeError
+    assert asyncio.run(waechter.hub_networks(ha)) == ["192.168.68.67/24"] and asyncio.run(waechter.hub_networks(kaputt)) == []
