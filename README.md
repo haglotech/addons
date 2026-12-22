@@ -27,7 +27,7 @@ German. [Short English summary below.](#english)*
   „Energie-Dashboard einrichten“ trägt Netzbezug, Einspeisung, Solar und Batterie ein.
 - **Reparieren:** „Prüfe mein System“ findet hängende Integrationen und Fehler und behebt sie nach deiner Bestätigung.
 - **Schalten und fragen:** „Mach im Wohnzimmer das Licht aus“ oder „Wie warm ist es im Bad?“
-- **Assist PRO (6,99 €/Monat):** dazu Fernzugriff ohne Portfreigabe (Server in Deutschland),
+- **Assist PRO (9,99 €/Monat, 6,99 € mit Hub von Haglo):** dazu Fernzugriff ohne Portfreigabe (Server in Deutschland),
   verschlüsseltes Cloud-Backup (10 GB, EU) und der Wächter, der nachts nach deinem System schaut.
 - Free für alle. Bei Geräten von Haglo ist Lite mindestens 12 Monate inklusive.
 
@@ -72,11 +72,10 @@ Fujitsu Futro, HP t630, Intel NUC, Raspberry Pi 4/5 oder Home Assistant Green. I
 **Ist Haglo Assist ein offizielles Angebot von Home Assistant?** Nein. Haglo ist ein unabhängiger Anbieter
 aus Schechen in Bayern und nicht mit der Open Home Foundation oder Nabu Casa verbunden.
 
-**Was kostet es?** Free kostenlos, Assist PRO 6,99 € im Monat oder 69 € im Jahr, monatlich in der App kündbar.
+**Was kostet es?** Free kostenlos, Assist PRO 9,99 € im Monat (6,99 € mit einem Hub von Haglo), monatlich in der App kündbar.
 Details: [haglotech.com/pages/haglo-assist](https://haglotech.com/pages/haglo-assist)
 
-**Was ist mit Fernzugriff und Backup?** Gibt es mit Assist PRO, als Alternative zu Home Assistant Link:
-[Vergleich](https://haglotech.com/pages/home-assistant-link-alternative).
+**Was ist mit Fernzugriff und Backup?** Gibt es mit Assist PRO, siehe [haglotech.com/pages/haglo-assist](https://haglotech.com/pages/haglo-assist).
 
 <a id="english"></a>
 ### English
@@ -86,7 +85,7 @@ Describe what you want in one sentence and it builds dashboards, automations, sc
 sets up the energy dashboard and FENECON/OpenEMS batteries, checks your system and fixes problems
 after you confirm. Every change is backed up first and can be undone. **No OpenAI, Anthropic or Gemini
 API key needed** – the AI runs through the Haglo server. The interface and answers are German.
-Free to start; Assist PRO (EUR 6.99/month) adds remote access without port forwarding (server in Germany),
+Free to start; Assist PRO (EUR 9.99/month, EUR 6.99 with a Haglo hub) adds remote access without port forwarding (server in Germany),
 encrypted cloud backup (10 GB, EU) and a nightly system watchdog.
 
 Install: Settings → Apps → App Store → ⋮ → Repositories → add `https://github.com/haglotech/addons` →
