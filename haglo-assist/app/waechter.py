@@ -22,7 +22,6 @@ OFFLINE_HOURS = 6                    # erst melden, wenn ein Gerät so lange weg
 BROKEN = ("setup_error", "setup_retry", "migration_error", "failed_unload")
 RELOADABLE = ("setup_error", "setup_retry")
 BETWEEN = ("setup_in_progress", "not_loaded", "unload_in_progress")
-KNOWN: dict = {}            # zuletzt nicht gestartete Integrationen: Eintrag → Ursache
 SKIP_DOMAINS = ("button", "scene", "event", "update", "automation", "script", "persistent_notification", "zone",
                 "conversation", "tts", "stt", "wake_word", "image", "notify")
 
@@ -300,10 +299,17 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                                               for e, _ in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
 
 
+def known_broken() -> dict:
+    """Zuletzt nicht gestartete Integrationen: Eintrag → Ursache (übersteht auch einen Neustart der App)."""
+    return load_state().get("broken") or {}
+
+
 def remember(res: dict) -> dict:
     """Merkt sich, was gerade nicht startet (für „known“ der nächsten Prüfung)."""
-    KNOWN.clear()
-    KNOWN.update(res["broken"])
+    st = load_state()
+    if (st.get("broken") or {}) != res["broken"]:
+        st["broken"] = res["broken"]
+        save_state(st)
     return res
 
 
@@ -335,7 +341,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
 
     data = await read()
     networks = await hub_networks(ha)
-    res = remember(analyse(*data, machine=machine, hidden=hidden, networks=networks, known=KNOWN))
+    res = remember(analyse(*data, machine=machine, hidden=hidden, networks=networks, known=known_broken()))
     fixed, failed = [], []
     if fix and res["reload"]:
         for e in res["reload"]:
@@ -352,7 +358,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
             if e["title"] in failed:
                 continue
             (fixed if state.get(e["id"]) == "loaded" else failed).append(e["title"])
-        res = remember(analyse(data[0], data[1], data[2], entries, data[4], machine=machine, hidden=hidden, networks=networks, known=KNOWN))
+        res = remember(analyse(data[0], data[1], data[2], entries, data[4], machine=machine, hidden=hidden, networks=networks, known=known_broken()))
     st = load_state()
     keys = item_keys(res["findings"])
     # bis 1.2.3 standen Meldungen als interne Kennung in der Liste: auf Klartext umschreiben, sonst gälten sie
