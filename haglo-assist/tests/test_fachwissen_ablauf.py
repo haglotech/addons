@@ -318,3 +318,4 @@ def test_geloeschtes_haglo_dashboard_kommt_zurueck(dash):
     assert "„Haglo Dashboard“ wiederhergestellt" in r["done"]
     assert DashHA.dashboards == [{"url_path": server.DASHBOARD_PATH, "title": "Haglo Dashboard"}]
     assert DashHA.configs[server.DASHBOARD_PATH]["views"][0]["title"] == "Energie"
+

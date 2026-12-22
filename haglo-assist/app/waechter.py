@@ -79,6 +79,23 @@ def entry_info(e: dict, machine: str | None = None) -> dict:
     return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
 
 
+# Häufige Meldungen von Home Assistant in Klartext (sonst steht nur eine interne Kennung da)
+ISSUE_TEXT = {
+    "automatic_backup_failed_upload_agents": "Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
+    "automatic_backup_failed_create": "Automatische Sicherung konnte nicht erstellt werden",
+    "automatic_backup_failed_addons": "Automatische Sicherung: einige Apps fehlen darin",
+    "automatic_backup_failed_folders": "Automatische Sicherung: einige Ordner fehlen darin",
+    "issue_system_free_space": "Wenig freier Speicherplatz auf dem Hub",
+    "integration_not_found": "Eine Integration fehlt (wurde entfernt oder umbenannt)",
+    "deprecated_yaml": "Veraltete Einstellung in der Konfiguration",
+}
+
+
+def issue_text(i: dict) -> str:
+    key = i.get("translation_key") or ""
+    return ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "") or key or i.get("issue_id") or "Meldung"
+
+
 def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
             machine: str | None = None) -> dict:
     """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist."""
@@ -87,14 +104,20 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
     dev_name = {d.get("id"): d.get("name_by_user") or d.get("name") or "" for d in devices or []}
     findings: list[dict] = []
 
-    # Geräte, die seit Stunden nicht erreichbar sind (je Gerät einmal)
+    # Geräte, die seit Stunden nicht erreichbar sind (je Gerät einmal). Nicht doppelt zählen, was unten schon als
+    # „Integration startet nicht“ steht (z. B. „Gemeinde Schechen“ der DWD-Warnungen), keine Dienste ohne Gerät
+    # und keine Handys (die Begleit-App meldet sich nur, wenn das Handy es zulässt)
+    broken_ids = {e.get("entry_id") for e in entries or [] if e.get("state") in BROKEN}
+    service_devs = {d.get("id") for d in devices or [] if d.get("entry_type") == "service"}
     offline: dict[str, str] = {}
     for s in states or []:
         eid = s.get("entity_id", "")
         if s.get("state") != "unavailable" or eid.split(".")[0] in SKIP_DOMAINS:
             continue
         r = reg.get(eid) or {}
-        if r.get("disabled_by") or r.get("hidden_by") or r.get("entity_category") or r.get("platform") == "demo":
+        if r.get("disabled_by") or r.get("hidden_by") or r.get("entity_category") or r.get("platform") in ("demo", "mobile_app"):
+            continue
+        if r.get("config_entry_id") in broken_ids or (r.get("device_id") and r.get("device_id") in service_devs):
             continue
         if _age_h(s.get("last_changed"), now) < OFFLINE_HOURS:
             continue
@@ -155,8 +178,8 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
     open_issues = [i for i in issues or [] if not i.get("ignored") and not i.get("dismissed_version")]
     if open_issues:
         findings.append({"kind": "repairs", "title": f"{len(open_issues)} {'Meldung' if len(open_issues) == 1 else 'Meldungen'} in Home Assistant",
-                         "items": [i.get("translation_key") or i.get("issue_id") for i in open_issues[:6]], "more": max(0, len(open_issues) - 6),
-                         "hint": "Unter Reparaturen kann ich sie mir ansehen."})
+                         "items": [issue_text(i) for i in open_issues[:6]], "more": max(0, len(open_issues) - 6),
+                         "hint": "„Alle beheben lassen“ sieht sie sich an, du bestätigst jeden Schritt."})
 
     ups = [s for s in states or [] if s.get("entity_id", "").startswith("update.") and s.get("state") == "on"]
     if ups:
@@ -190,7 +213,10 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
     fixed, failed = [], []
     if fix and res["reload"]:
         for e in res["reload"]:
-            status, _ = await core("POST", f"/config/config_entries/entry/{e['id']}/reload")
+            try:
+                status, _ = await core("POST", f"/config/config_entries/entry/{e['id']}/reload")
+            except Exception:           # z. B. Gerät antwortet nicht und das Neuladen hängt: nur dieser Punkt scheitert
+                status = 599
             if status >= 400:
                 failed.append(e["title"])
         await asyncio.sleep(wait)
@@ -203,12 +229,15 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
         res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine)
     st = load_state()
     keys = item_keys(res["findings"])
-    known = set(st.get("known") or [])
+    # bis 1.2.3 standen Meldungen als interne Kennung in der Liste: auf Klartext umschreiben, sonst gälten sie
+    # nach dem Update einmal als „neu entdeckt“
+    known = {("repairs:" + ISSUE_TEXT.get(k[8:], k[8:])) if k.startswith("repairs:") else k for k in st.get("known") or []}
     new = sorted(k.split(":", 1)[1] for k in keys - known) if "known" in st else []
     st["known"] = sorted(keys)
     out = {"ts": time.time(), "findings": res["findings"], "fixed": fixed, "failed": failed, "new": new,
            "count": len(keys)}
     st["last"] = out
+    st.pop("error", None)
     save_state(st)
     return out
 
@@ -219,7 +248,25 @@ def due(st: dict, now: datetime | None = None) -> bool:
     if st.get("enabled") is False or (now.hour, now.minute) < RUN_AT:
         return False
     last = (st.get("last") or {}).get("ts")
-    return not last or datetime.fromtimestamp(last).date() < now.date()
+    if last and datetime.fromtimestamp(last).date() >= now.date():
+        return False
+    # Schlug die Prüfung fehl, höchstens MAX_TRIES Versuche je Nacht – sonst lief sie alle 10 Minuten wieder an
+    # (und lud jedes Mal dieselben Integrationen neu), und die Karte blieb für immer auf „ab heute Nacht“.
+    err = st.get("error") or {}
+    return not (err.get("day") == now.date().isoformat() and err.get("tries", 0) >= MAX_TRIES)
+
+
+MAX_TRIES = 3
+
+
+def note_error(st: dict, e: BaseException, now: datetime | None = None) -> dict:
+    """Merkt sich eine fehlgeschlagene Prüfung (für due() und die Karte)."""
+    now = now or datetime.now()
+    day = now.date().isoformat()
+    old = st.get("error") or {}
+    st["error"] = {"day": day, "tries": (old.get("tries", 0) if old.get("day") == day else 0) + 1,
+                   "ts": time.time(), "msg": f"{type(e).__name__}: {e}"[:200]}
+    return st
 
 
 # ---------------------------------------------------------------- Mitteilungen aufs Handy
