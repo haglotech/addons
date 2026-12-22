@@ -21,6 +21,8 @@ BATTERY_LOW = 20                     # Prozent
 OFFLINE_HOURS = 6                    # erst melden, wenn ein Gerät so lange weg ist
 BROKEN = ("setup_error", "setup_retry", "migration_error", "failed_unload")
 RELOADABLE = ("setup_error", "setup_retry")
+BETWEEN = ("setup_in_progress", "not_loaded", "unload_in_progress")
+KNOWN: dict = {}            # zuletzt nicht gestartete Integrationen: Eintrag → Ursache
 SKIP_DOMAINS = ("button", "scene", "event", "update", "automation", "script", "persistent_notification", "zone",
                 "conversation", "tts", "stt", "wake_word", "image", "notify")
 
@@ -166,10 +168,16 @@ def device_refs(kind: str, found: list[tuple[str, str, str | None]], hidden: set
 
 
 def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
-            machine: str | None = None, hidden: list | set | None = None, networks: list | None = None) -> dict:
+            machine: str | None = None, hidden: list | set | None = None, networks: list | None = None,
+            known: dict | None = None) -> dict:
     """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist.
-    hidden: Schlüssel („offline:<Gerät>“), die der Nutzer unter Reparaturen ausgeblendet hat."""
-    now = now or time.time()
+    hidden: Schlüssel („offline:<Gerät>“), die der Nutzer unter Reparaturen ausgeblendet hat.
+    known: „broken“ der letzten Prüfung. Home Assistant versucht es bei gescheiterten Integrationen alle paar Minuten
+    neu und wartet dabei oft eine Minute auf das Gerät. So lange bleibt der Punkt stehen, statt kurz als behoben zu gelten."""
+    now, known = now or time.time(), known or {}
+
+    def is_broken(e: dict) -> bool:
+        return e.get("state") in BROKEN or (e.get("state") in BETWEEN and e.get("entry_id") in known)
     hidden, hidden_out = set(hidden or ()), []
     reg = {e.get("entity_id"): e for e in registry or []}
     dev_name = {d.get("id"): d.get("name_by_user") or d.get("name") or "" for d in devices or []}
@@ -178,7 +186,7 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
     # Geräte, die seit Stunden nicht erreichbar sind (je Gerät einmal). Nicht doppelt zählen, was unten schon als
     # „Integration startet nicht“ steht (z. B. „Gemeinde Schechen“ der DWD-Warnungen), keine Dienste ohne Gerät
     # und keine Handys (die Begleit-App meldet sich nur, wenn das Handy es zulässt)
-    broken_ids = {e.get("entry_id") for e in entries or [] if e.get("state") in BROKEN}
+    broken_ids = {e.get("entry_id") for e in entries or [] if is_broken(e)}
     service_devs = {d.get("id") for d in devices or [] if d.get("entry_type") == "service"}
     offline: dict[str, str] = {}
     for s in states or []:
@@ -252,12 +260,14 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
     for x in states or []:
         r = reg.get(x.get("entity_id")) or {}
         names[x.get("entity_id")] = names[r.get("id")] = (x.get("attributes") or {}).get("friendly_name")
+    seen_broken: dict[str, str] = {}
     for e in entries or []:
-        if e.get("state") not in BROKEN or e.get("disabled_by"):
+        if not is_broken(e) or e.get("disabled_by"):
             continue
         info = entry_info(e, machine)
         info.update(key=f"integration:{info['id']}", url=f"/config/integrations/integration/{info['domain']}",
-                    why=info["stale"] or entry_why(e, networks, names))
+                    why=info["stale"] or (known.get(info["id"]) if e.get("state") in BETWEEN else "") or entry_why(e, networks, names))
+        seen_broken[info["id"]] = info["why"]
         if info["key"] in hidden:
             hidden_out.append({"key": info["key"], "name": info["label"], "url": info["url"], "kind": "integration"})
         else:
@@ -284,8 +294,15 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                          "items": [(u.get("attributes") or {}).get("title") or (u.get("attributes") or {}).get("friendly_name") or u["entity_id"] for u in ups[:6]],
                          "more": max(0, len(ups) - 6), "hint": "Unter Updates spiele ich sie mit Sicherung davor ein."})
 
-    return {"findings": findings, "hidden": hidden_out, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
+    return {"findings": findings, "hidden": hidden_out, "broken": seen_broken, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
                                               for e, _ in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
+
+
+def remember(res: dict) -> dict:
+    """Merkt sich, was gerade nicht startet (für „known“ der nächsten Prüfung)."""
+    KNOWN.clear()
+    KNOWN.update(res["broken"])
+    return res
 
 
 def item_keys(findings: list) -> set:
@@ -315,7 +332,8 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
         return states, registry, devices, entries, issues
 
     data = await read()
-    res = analyse(*data, machine=machine, hidden=hidden)
+    networks = await hub_networks(ha)
+    res = remember(analyse(*data, machine=machine, hidden=hidden, networks=networks, known=KNOWN))
     fixed, failed = [], []
     if fix and res["reload"]:
         for e in res["reload"]:
@@ -332,7 +350,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
             if e["title"] in failed:
                 continue
             (fixed if state.get(e["id"]) == "loaded" else failed).append(e["title"])
-        res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine, hidden=hidden)
+        res = remember(analyse(data[0], data[1], data[2], entries, data[4], machine=machine, hidden=hidden, networks=networks, known=KNOWN))
     st = load_state()
     keys = item_keys(res["findings"])
     # bis 1.2.3 standen Meldungen als interne Kennung in der Liste: auf Klartext umschreiben, sonst gälten sie

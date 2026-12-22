@@ -330,6 +330,19 @@ def test_ursachen_erkennen():
     assert why("Unknown model 5").startswith("Home Assistant meldet: Unknown model 5")
 
 
+def test_punkt_bleibt_stehen_waehrend_home_assistant_es_neu_versucht():
+    """22.12.2026 am Hub: „Neu laden“ beim Repeater, und der Punkt war 90 Sekunden weg, als wäre er behoben."""
+    erst = waechter.analyse([], [], [], [FRITZ], [], NOW, networks=["192.168.68.67/24"])
+    for zustand in ("setup_in_progress", "not_loaded"):
+        lauf = {**FRITZ, "state": zustand, "reason": None}
+        r = waechter.analyse([], [], [], [lauf], [], NOW, known=erst["broken"])
+        assert r["findings"][0]["entries"][0]["why"] == erst["findings"][0]["entries"][0]["why"] and r["reload"] == []
+        h = waechter.analyse([], [], [], [lauf], [], NOW, known=erst["broken"], hidden=["integration:f1"])
+        assert h["findings"] == [] and len(h["hidden"]) == 1 and "f1" in h["broken"]
+        assert waechter.analyse([], [], [], [lauf], [], NOW)["findings"] == []          # nie gescheitert: nur ein normaler Start
+    assert waechter.analyse([], [], [], [{**FRITZ, "state": "loaded"}], [], NOW, known=erst["broken"])["findings"] == []
+
+
 def test_netze_des_hubs():
     async def ha(typ):
         return {"adapters": [{"enabled": True, "ipv4": [{"address": "192.168.68.67", "network_prefix": 24}]},
