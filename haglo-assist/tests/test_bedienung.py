@@ -1,0 +1,209 @@
+"""1.2.5: Bedienung ohne Umweg über Home Assistant – Reparaturen ausblenden, Neustart mit Prüfung, Automationen
+schalten, Backup-Einstellungen nicht überschreiben, Updates verständlich auflisten."""
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+APP = Path(__file__).resolve().parents[1] / "app"
+sys.path.insert(0, str(APP))
+import server  # noqa: E402
+import voice  # noqa: E402
+
+INDEX = (APP / "static" / "index.html").read_text()
+
+
+class Req:
+    def __init__(self, body):
+        self.app, self.headers, self.body = {"session": None}, {}, body
+
+    async def json(self):
+        return self.body
+
+
+def call(handler, body):
+    r = asyncio.run(handler(Req(body)))
+    return r.status, json.loads(r.text)
+
+
+@pytest.fixture
+def prefs(monkeypatch):
+    store = {}
+    monkeypatch.setattr(server, "load_prefs", lambda: dict(store))
+    monkeypatch.setattr(server, "write_prefs", lambda p: (store.clear(), store.update(p)))
+    return store
+
+
+@pytest.fixture
+def core(monkeypatch):
+    """Merkt sich alle Aufrufe an Home Assistant; Antworten je Pfad einstellbar."""
+    calls, answers = [], {}
+
+    async def fake(session, method, path, body=None, timeout=30):
+        calls.append((method, path, body))
+        a = answers.get(path, (200, {}))
+        if isinstance(a, Exception):
+            raise a
+        return a
+    monkeypatch.setattr(server, "core", fake)
+    server.JOB.clear()
+    return calls, answers
+
+
+# ------------------------------------------------------------ Reparaturen ausblenden
+def test_ausblenden_und_wieder_anzeigen(prefs):
+    assert call(server.problems_hide, {"key": "offline:abc", "hide": True})[0] == 200
+    call(server.problems_hide, {"key": "offline:abc", "hide": True})
+    call(server.problems_hide, {"key": "battery:sensor.x_batterie"})
+    assert prefs["problems_hidden"] == ["offline:abc", "battery:sensor.x_batterie"]
+    call(server.problems_hide, {"key": "offline:abc", "hide": False})
+    assert prefs["problems_hidden"] == ["battery:sensor.x_batterie"]
+
+
+@pytest.mark.parametrize("key", ["", "reload:1", "offline:", "offline:a b", "offline:<script>", None])
+def test_nur_geraete_und_batterien_ausblendbar(prefs, key):
+    assert call(server.problems_hide, {"key": key})[0] == 400 and not prefs
+
+
+# ------------------------------------------------------------ Home Assistant neu starten
+RESTART, CHECK = "/services/homeassistant/restart", "/config/core/check_config"
+
+
+def test_neustart_nur_mit_bestaetigung(core):
+    assert call(server.ha_restart, {})[0] == 400 and not core[0]
+
+
+def test_neustart_nie_waehrend_updates(core):
+    server.JOB["running"] = True
+    try:
+        assert call(server.ha_restart, {"confirm": "neustart"})[0] == 409 and not core[0]
+    finally:
+        server.JOB.clear()
+
+
+@pytest.mark.parametrize("answer,status", [((200, {"result": "invalid", "errors": "Integration kaputt"}), 409),
+                                           ((500, {}), 503), ((200, "?"), 503), (asyncio.TimeoutError(), 503)])
+def test_neustart_nur_mit_gueltiger_konfiguration(core, answer, status):
+    core[1][CHECK] = answer
+    st, body = call(server.ha_restart, {"confirm": "neustart"})
+    assert st == status and body["error"].startswith("Nicht neu gestartet")
+    assert not [c for c in core[0] if c[1] == RESTART]
+
+
+@pytest.mark.parametrize("answer", [(200, []), (502, {}), asyncio.TimeoutError()])
+def test_neustart_abgebrochene_verbindung_ist_normal(core, answer):
+    core[1].update({CHECK: (200, {"result": "valid"}), RESTART: answer})
+    assert call(server.ha_restart, {"confirm": "neustart"}) == (200, {"ok": True, "restarting": True})
+
+
+# ------------------------------------------------------------ Automationen schalten
+@pytest.fixture
+def autos(monkeypatch):
+    monkeypatch.setattr(server, "load_automations", lambda: {"a1": {"art": "automation"}, "alt": {}, "s1": {"art": "script"}})
+
+    async def states(session):
+        return [{"entity_id": "automation.flur", "state": "on", "attributes": {"id": "a1"}},
+                {"entity_id": "automation.fremd", "state": "on", "attributes": {"id": "f1"}}]
+    monkeypatch.setattr(server, "all_states", states)
+
+
+def test_automation_aus_laesst_laufenden_ablauf_zu_ende(core, autos):
+    assert call(server.switch_automation, {"id": "a1", "on": False}) == (200, {"ok": True, "on": False})
+    assert core[0] == [("POST", "/services/automation/turn_off", {"entity_id": "automation.flur", "stop_actions": False})]
+
+
+def test_automation_an(core, autos):
+    call(server.switch_automation, {"id": "a1", "on": True})
+    assert core[0] == [("POST", "/services/automation/turn_on", {"entity_id": "automation.flur"})]
+
+
+@pytest.mark.parametrize("body", [{"id": "f1", "on": False}, {"id": "s1", "on": False}, {"id": "alt", "on": False},
+                                  {"id": "a1"}, {"id": "a1", "on": "off"}, {"on": True}])
+def test_nur_eigene_automationen_und_nur_an_oder_aus(core, autos, body):
+    assert call(server.switch_automation, body)[0] == 404 and not core[0]
+
+
+# ------------------------------------------------------------ Backup-Einstellungen
+@pytest.fixture
+def backup(monkeypatch):
+    sent = []
+
+    class HA:
+        def __init__(self, session):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+        async def call(self, t, **kw):
+            sent.append((t, kw))
+    monkeypatch.setattr(server, "HAClient", HA)
+    return sent
+
+
+def test_eigene_tage_bleiben_erhalten(backup):
+    """In Home Assistant „Mo und Do, 21 Tage lang“ gewählt: Speichern hier darf das nicht auf täglich umstellen."""
+    assert call(server.backup_settings, {"recurrence": "keep", "time": "04:45", "copies": None, "keep_days": 21})[0] == 200
+    assert backup == [("backup/config/update", {"schedule": {"time": "04:45:00"}, "retention": {"copies": None, "days": 21}})]
+
+
+def test_backup_taeglich_wie_bisher(backup):
+    call(server.backup_settings, {"recurrence": "daily", "time": None, "copies": 3})
+    assert backup[0][1] == {"schedule": {"time": None, "recurrence": "daily", "days": []}, "retention": {"copies": 3, "days": None}}
+
+
+@pytest.mark.parametrize("body", [{"recurrence": "monthly"}, {"recurrence": "keep", "keep_days": 0},
+                                  {"recurrence": "keep", "keep_days": "21"}, {"recurrence": "daily", "time": "25:00"}])
+def test_backup_ungueltig(backup, body):
+    assert call(server.backup_settings, body)[0] == 400 and not backup
+
+
+# ------------------------------------------------------------ Updates, Sprachsteuerung, Haglo-Server
+def test_update_zeile():
+    x = {"entity_id": "update.thermostat", "attributes": {"friendly_name": "Thermostat Firmware", "supported_features": 0,
+         "device_class": "firmware", "release_url": "javascript:alert(1)", "installed_version": "1", "latest_version": "2"}}
+    r = server.update_row(x)
+    assert r["name"] == "Thermostat Firmware" and r["firmware"] and not r["auto"] and r["url"] is None and not r["busy"]
+    r = server.update_row({"entity_id": "update.core", "attributes": {"title": "Home Assistant Core", "supported_features": 23,
+                                                                      "release_url": "https://www.home-assistant.io/latest"}})
+    assert r["auto"] and not r["firmware"] and r["url"].startswith("https://")
+
+
+def test_anzahl_sprachgeraete():
+    class HA:
+        async def call(self, t, **kw):
+            return [{"name": voice.LABEL, "label_id": "l1"}] if t == "config/label_registry/list" else []
+    reg = [{"entity_id": "light.a", "labels": ["l1"]}, {"entity_id": "light.b", "labels": []},
+           {"entity_id": "sensor.c", "labels": ["l1"]}]
+    assert asyncio.run(voice.selected_count(HA(), reg)) == 1
+
+
+def test_haglo_server_weg_ist_nicht_unbekannter_kunde():
+    """Server kurz nicht erreichbar: Oberfläche darf Bestandskunden nicht wieder „Kostenlos starten“ zeigen."""
+    assert server.trial_info(None)["unknown"] is True
+    keys = ("accepted", "days_left", "requests_left", "expired", "plan", "plan_name", "limit", "subscription",
+            "terms_url", "privacy_url", "booking_url")
+    assert not server.trial_info({k: None for k in keys}).get("unknown")
+
+
+# ------------------------------------------------------------ Oberfläche
+def test_keine_browser_dialoge():
+    """alert/confirm/prompt sind in der Home-Assistant-App teils gesperrt: der Knopf täte dort einfach nichts."""
+    assert not re.search(r"(?<![\w.])(?:window\.)?(?:alert|confirm|prompt)\(", INDEX)
+
+
+def test_kopieren_geht_auch_ohne_https():
+    """http://homeassistant.local ist kein sicherer Kontext, dort gibt es navigator.clipboard nicht."""
+    assert INDEX.count("navigator.clipboard") <= 2 and 'execCommand("copy")' in INDEX
+
+
+def test_jede_id_nur_einmal():
+    html = re.sub(r"<script.*?</script>", "", INDEX, flags=re.S)
+    ids = re.findall(r'\sid="([^"$]+)"', html)
+    assert len(ids) == len(set(ids)), sorted({i for i in ids if ids.count(i) > 1})

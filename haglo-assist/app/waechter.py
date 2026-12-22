@@ -96,10 +96,29 @@ def issue_text(i: dict) -> str:
     return ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "") or key or i.get("issue_id") or "Meldung"
 
 
+def open_issues(issues: list) -> list[dict]:
+    """Meldungen von Home Assistant, die noch offen sind (nicht ignoriert, nicht weggeklickt)."""
+    return [i for i in issues or [] if not i.get("ignored") and not i.get("dismissed_version")]
+
+
+def device_refs(kind: str, found: list[tuple[str, str, str | None]], hidden: set, hidden_out: list) -> list[dict]:
+    """[(Schlüssel, Name, Geräte-ID)] → Zeilen für die Oberfläche; was der Nutzer ausgeblendet hat, landet in hidden_out."""
+    out = []
+    for key, name, did in found:
+        row = {"key": f"{kind}:{key}", "name": name, "url": f"/config/devices/device/{did}" if did else None}
+        if row["key"] in hidden:
+            hidden_out.append({**row, "kind": kind})
+        else:
+            out.append(row)
+    return out
+
+
 def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
-            machine: str | None = None) -> dict:
-    """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist."""
+            machine: str | None = None, hidden: list | set | None = None) -> dict:
+    """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist.
+    hidden: Schlüssel („offline:<Gerät>“), die der Nutzer unter Reparaturen ausgeblendet hat."""
     now = now or time.time()
+    hidden, hidden_out = set(hidden or ()), []
     reg = {e.get("entity_id"): e for e in registry or []}
     dev_name = {d.get("id"): d.get("name_by_user") or d.get("name") or "" for d in devices or []}
     findings: list[dict] = []
@@ -123,10 +142,16 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
             continue
         key = r.get("device_id") or eid
         offline.setdefault(key, dev_name.get(r.get("device_id")) or (s.get("attributes") or {}).get("friendly_name") or eid)
-    if offline:
-        names = sorted(set(offline.values()))
-        findings.append({"kind": "offline", "title": f"{len(names)} {'Gerät ist' if len(names) == 1 else 'Geräte sind'} nicht erreichbar",
-                         "items": names[:12], "more": max(0, len(names) - 12),
+    dev_ids = {d.get("id") for d in devices or []}
+    rows, seen = [], set()
+    for key, name in sorted(offline.items(), key=lambda x: x[1].lower()):
+        if name not in seen:             # zwei Einträge mit gleichem Namen (z. B. Mehrfachsteckdose) nur einmal nennen
+            seen.add(name)
+            rows.append((key, name, key if key in dev_ids else None))
+    refs = device_refs("offline", rows, hidden, hidden_out)
+    if refs:
+        findings.append({"kind": "offline", "title": f"{len(refs)} {'Gerät ist' if len(refs) == 1 else 'Geräte sind'} nicht erreichbar",
+                         "items": [r["name"] for r in refs[:12]], "refs": refs[:12], "more": max(0, len(refs) - 12),
                          "hint": "Seit mehr als 6 Stunden ohne Verbindung. Meist hilft Batterie prüfen oder Stecker kurz ziehen."})
 
     # Schwache Batterien – nur tauschbare Gerätebatterien (Sensoren, Taster, Thermostate). Heimspeicher,
@@ -161,10 +186,12 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
         key = did or eid
         if key not in low or (val is not None and (low[key][1] is None or val < low[key][1])):
             low[key] = (name, val)
-    if low:
-        lows = sorted(low.values(), key=lambda x: x[1] if x[1] is not None else -1)
-        findings.append({"kind": "battery", "title": f"{len(lows)} {'Batterie ist' if len(lows) == 1 else 'Batterien sind'} fast leer",
-                         "items": [f"{n} · {v} %" if v is not None else n for n, v in lows[:12]], "more": max(0, len(lows) - 12),
+    lows = sorted(low.items(), key=lambda x: x[1][1] if x[1][1] is not None else -1)
+    refs = device_refs("battery", [(k, f"{n} · {v} %" if v is not None else n, k if k in dev_ids else None) for k, (n, v) in lows],
+                       hidden, hidden_out)
+    if refs:
+        findings.append({"kind": "battery", "title": f"{len(refs)} {'Batterie ist' if len(refs) == 1 else 'Batterien sind'} fast leer",
+                         "items": [r["name"] for r in refs[:12]], "refs": refs[:12], "more": max(0, len(refs) - 12),
                          "hint": "Bald tauschen, sonst fallen die Geräte aus."})
 
     # Integrationen mit Startfehler
@@ -175,11 +202,11 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                          "items": [i["label"] for i in infos], "entries": infos, "more": 0,
                          "hint": "Meist ist die Verbindung zum Gerät oder Konto weg."})
 
-    open_issues = [i for i in issues or [] if not i.get("ignored") and not i.get("dismissed_version")]
-    if open_issues:
-        findings.append({"kind": "repairs", "title": f"{len(open_issues)} {'Meldung' if len(open_issues) == 1 else 'Meldungen'} in Home Assistant",
-                         "items": [issue_text(i) for i in open_issues[:6]], "more": max(0, len(open_issues) - 6),
-                         "hint": "„Alle beheben lassen“ sieht sie sich an, du bestätigst jeden Schritt."})
+    offen = open_issues(issues)
+    if offen:
+        findings.append({"kind": "repairs", "title": f"{len(offen)} {'Meldung' if len(offen) == 1 else 'Meldungen'} in Home Assistant",
+                         "items": [issue_text(i) for i in offen[:6]], "more": max(0, len(offen) - 6),
+                         "hint": "„Meldungen beheben lassen“ sieht sie sich an, du bestätigst jeden Schritt."})
 
     ups = [s for s in states or [] if s.get("entity_id", "").startswith("update.") and s.get("state") == "on"]
     if ups:
@@ -187,7 +214,7 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                          "items": [(u.get("attributes") or {}).get("title") or (u.get("attributes") or {}).get("friendly_name") or u["entity_id"] for u in ups[:6]],
                          "more": max(0, len(ups) - 6), "hint": "Unter Updates spiele ich sie mit Sicherung davor ein."})
 
-    return {"findings": findings, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
+    return {"findings": findings, "hidden": hidden_out, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
                                               for e in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
 
 
@@ -195,7 +222,7 @@ def item_keys(findings: list) -> set:
     return {f"{f['kind']}:{i}" for f in findings for i in f.get("items", []) if f["kind"] not in ("updates",)}
 
 
-async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None) -> dict:
+async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None) -> dict:
     """Eine Prüfung. ha(typ, **daten) = WebSocket-Aufruf, core(method, path) = REST (Status, Antwort)."""
     async def read():
         states = await ha("get_states") or []
@@ -209,7 +236,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
         return states, registry, devices, entries, issues
 
     data = await read()
-    res = analyse(*data, machine=machine)
+    res = analyse(*data, machine=machine, hidden=hidden)
     fixed, failed = [], []
     if fix and res["reload"]:
         for e in res["reload"]:
@@ -226,7 +253,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
             if e["title"] in failed:
                 continue
             (fixed if state.get(e["id"]) == "loaded" else failed).append(e["title"])
-        res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine)
+        res = analyse(data[0], data[1], data[2], entries, data[4], machine=machine, hidden=hidden)
     st = load_state()
     keys = item_keys(res["findings"])
     # bis 1.2.3 standen Meldungen als interne Kennung in der Liste: auf Klartext umschreiben, sonst gälten sie

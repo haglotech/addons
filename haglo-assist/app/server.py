@@ -775,7 +775,7 @@ async def selftest(app) -> None:
 def trial_info(status: dict | None) -> dict:
     """Übersetzt den Backend-Status in das Format, das die Oberfläche erwartet."""
     if status is None:
-        return {"accepted": False, "days_left": 30, "requests_left": 30, "expired": False, **FALLBACK_URLS}
+        return {"accepted": False, "unknown": True, "days_left": 30, "requests_left": 30, "expired": False, **FALLBACK_URLS}
     return {
         "accepted": status["accepted"],
         "days_left": status["days_left"],
@@ -1907,7 +1907,7 @@ async def system_messages(session) -> list[str]:
         async with HAClient(session) as ha:
             pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
                                   await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
-                                  [], machine=await machine(session))
+                                  [], machine=await machine(session), hidden=load_prefs().get("problems_hidden"))
         for f in pr["findings"]:
             if f["kind"] == "integration":
                 for e in f.get("entries", []):
@@ -4514,7 +4514,8 @@ async def list_objects(request):
         configs = {o["id"]: o for o in await own_objects(session)}
     except Exception as e:
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
-    auto_on = {x["attributes"].get("id"): x["state"] == "on" for x in states if x["entity_id"].startswith("automation.")}
+    auto_on = {x["attributes"].get("id"): x["state"] == "on" for x in states
+               if x["entity_id"].startswith("automation.") and x["state"] in ("on", "off")}
     reg, out = load_automations(), []
     for oid, meta in reg.items():
         art = meta.get("art", "automation")
@@ -4522,7 +4523,8 @@ async def list_objects(request):
             continue
         out.append({"id": oid, "art": art, "alias": (configs.get(oid) or {}).get("alias") or meta.get("alias", ""),
                     "wann": meta.get("wann", ""), "was": meta.get("was", ""), "created": meta.get("created"),
-                    "on": auto_on.get(oid, True) if art == "automation" else True})
+                    "on": auto_on.get(oid, True) if art == "automation" else True, "can_switch": art == "automation" and oid in auto_on,
+                    "url": f"/config/{CONFIG_PATH[art]}/edit/{oid}" if art in CONFIG_PATH else "/config/helpers"})
     prefs = load_prefs()
     return web.json_response({"ok": True, "automations": sorted(out, key=lambda a: -(a["created"] or 0)),
                               "foreign_automations": bool(prefs.get("foreign_automations")),
@@ -4605,6 +4607,29 @@ async def apply_objects(request):
     add_history("automation", str(body.get("wish") or ""), ", ".join(d["alias"] for d in done),
                 undo={"type": "objects", "items": [{"id": d["id"], "backup": d["backup"]} for d in done]})
     return web.json_response({"ok": True, "created": done})
+
+
+@routes.post("/api/automations/switch")
+async def switch_automation(request):
+    """Eine von Haglo Assist angelegte Automation ein- oder ausschalten (die Automation selbst, keine Geräte)."""
+    body = await request.json()
+    oid, on = str(body.get("id") or ""), body.get("on")
+    if (load_automations().get(oid) or {}).get("art", "automation") != "automation" or oid not in load_automations() or not isinstance(on, bool):
+        return web.json_response({"ok": False, "error": "Das lässt sich hier nicht schalten."}, status=404)
+    session = request.app["session"]
+    try:
+        eid = next((x["entity_id"] for x in await all_states(session)
+                    if x["entity_id"].startswith("automation.") and x["attributes"].get("id") == oid), None)
+        if not eid:
+            return web.json_response({"ok": False, "error": "Diese Automation gibt es in Home Assistant nicht mehr."}, status=404)
+        # stop_actions=False: ein laufender Ablauf (z. B. „Licht nach 3 Minuten aus“) darf zu Ende gehen
+        status, _ = await core(session, "POST", f"/services/automation/turn_{'on' if on else 'off'}",
+                               {"entity_id": eid} if on else {"entity_id": eid, "stop_actions": False})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
+    if status != 200:
+        return web.json_response({"ok": False, "error": f"Home Assistant hat abgelehnt ({status})."}, status=502)
+    return web.json_response({"ok": True, "on": on})
 
 
 @routes.post("/api/automations/delete")
@@ -5068,6 +5093,16 @@ def backup_row(b: dict) -> dict:
             "automatic": bool(b.get("with_automatic_settings"))}
 
 
+def update_row(x: dict) -> dict:
+    """Ein offenes Update für die Liste. auto=False: Home Assistant kann es nicht selbst installieren (nur Hinweis)."""
+    a = x.get("attributes") or {}
+    url = str(a.get("release_url") or "")
+    return {"entity_id": x["entity_id"], "name": a.get("title") or a.get("friendly_name") or x["entity_id"],
+            "installed": a.get("installed_version"), "latest": a.get("latest_version"), "busy": bool(a.get("in_progress")),
+            "auto": bool(int(a.get("supported_features") or 0) & 1), "firmware": a.get("device_class") == "firmware",
+            "url": url if url.startswith("https://") else None}
+
+
 async def backups_info(ha) -> dict:
     info = await ha.call("backup/info") or {}
     try:
@@ -5076,7 +5111,7 @@ async def backups_info(ha) -> dict:
         cfg = {}
     sch, ret = cfg.get("schedule") or {}, cfg.get("retention") or {}
     settings = {"recurrence": sch.get("recurrence") or "never", "days": sch.get("days") or [],
-                "time": (sch.get("time") or "")[:5] or None, "copies": ret.get("copies"),
+                "time": (sch.get("time") or "")[:5] or None, "copies": ret.get("copies"), "keep_days": ret.get("days"),
                 "next": cfg.get("next_automatic_backup"),
                 "cloud_target": cloud.AGENT_ID in ((cfg.get("create_backup") or {}).get("agent_ids") or [])}
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
@@ -5107,23 +5142,23 @@ async def modules(request):
         async with HAClient(session) as ha:
             out["backup"] = await backups_info(ha)
             issues = (await ha.call("repairs/list_issues") or {}).get("issues", [])
-            out["repairs"] = {"open": len([i for i in issues if not i.get("ignored")])}
+            out["repairs"] = {"open": len(waechter.open_issues(issues))}
             core = await ha.call("get_config") or {}
+            states = await ha.call("get_states") or []
             # alle offenen Updates von Home Assistant (Apps, Marketplace, Geräte, HA selbst) – nicht nur Haglo Assist
-            out["updates"] = [{"entity_id": x["entity_id"], "name": (x.get("attributes") or {}).get("title")
-                               or (x.get("attributes") or {}).get("friendly_name") or x["entity_id"],
-                               "installed": (x.get("attributes") or {}).get("installed_version"),
-                               "latest": (x.get("attributes") or {}).get("latest_version"),
-                               "busy": bool((x.get("attributes") or {}).get("in_progress"))}
-                              for x in await ha.call("get_states") or []
+            out["updates"] = [update_row(x) for x in states
                               if str(x.get("entity_id", "")).startswith("update.") and x.get("state") == "on"]
             out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
             # eine gemeinsame Problemliste für Reparaturen (und den Wächter): Integrationen, Geräte, Batterien, Meldungen
             try:
-                pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
+                registry = await ha.call("config/entity_registry/list") or []
+                pr = waechter.analyse(states, registry,
                                       await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
-                                      issues, machine=await machine(session))
+                                      issues, machine=await machine(session), hidden=load_prefs().get("problems_hidden"))
                 out["problems"] = [f for f in pr["findings"] if f["kind"] != "updates"]
+                out["problems_hidden"] = pr["hidden"]
+                if out["voice"].get("enabled"):
+                    out["voice"]["count"] = await voice.selected_count(ha, registry)
             except Exception as e:
                 print(f"[Reparaturen] Problemliste: {e}", flush=True)
     except Exception as e:
@@ -5195,10 +5230,11 @@ async def backup_now(request):
 
 @routes.post("/api/backup/settings")
 async def backup_settings(request):
-    """Wie oft und wie viele: Zeitplan und Aufbewahrung der automatischen Sicherung von Home Assistant."""
+    """Wie oft und wie viele: Zeitplan und Aufbewahrung der automatischen Sicherung von Home Assistant.
+    recurrence „keep“: in Home Assistant gewählte Tage (z. B. Mo und Do) bleiben, wie sie sind."""
     body = await request.json()
     rec = body.get("recurrence")
-    if rec not in ("daily", "weekly", "never"):
+    if rec not in ("daily", "weekly", "never", "keep"):
         return web.json_response({"ok": False, "error": "Ungültige Häufigkeit"}, status=400)
     t = body.get("time")
     if t is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(t)):
@@ -5206,11 +5242,15 @@ async def backup_settings(request):
     copies = body.get("copies")
     if copies is not None and (not isinstance(copies, int) or not 1 <= copies <= 100):
         return web.json_response({"ok": False, "error": "Ungültige Anzahl"}, status=400)
-    schedule = {"recurrence": "custom_days" if rec == "weekly" else rec, "days": ["sun"] if rec == "weekly" else [],
-                "time": f"{t}:00" if t else None}
+    days = body.get("keep_days")
+    if days is not None and (not isinstance(days, int) or not 1 <= days <= 3650):
+        return web.json_response({"ok": False, "error": "Ungültige Anzahl Tage"}, status=400)
+    schedule = {"time": f"{t}:00" if t else None}
+    if rec != "keep":
+        schedule |= {"recurrence": "custom_days" if rec == "weekly" else rec, "days": ["sun"] if rec == "weekly" else []}
     try:
         async with HAClient(request.app["session"]) as ha:
-            await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
+            await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": days})
     except Exception as e:
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True})
@@ -5253,7 +5293,8 @@ async def waechter_run(app) -> dict:
     waechter.save_state(st)
     try:
         async with HAClient(session) as ha:
-            return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session))
+            return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session),
+                                      hidden=load_prefs().get("problems_hidden"))
     finally:
         st = waechter.load_state()
         st.pop("running", None)
@@ -5311,6 +5352,49 @@ async def integration_remove(request):
         return web.json_response({"ok": False, "error": f"Home Assistant hat abgelehnt ({status})"}, status=502)
     print(f"[Reparaturen] Integration entfernt: {e.get('domain')} {e.get('title')}", flush=True)
     return web.json_response({"ok": True})
+
+
+@routes.post("/api/problems/hide")
+async def problems_hide(request):
+    """Einen Punkt unter Reparaturen aus- oder wieder einblenden (z. B. die Lichterkette, die nur im Dezember läuft).
+    Ausgeblendetes zählt weder in der Übersicht noch beim Wächter. An Home Assistant ändert das nichts."""
+    body = await request.json()
+    key = str(body.get("key") or "")
+    if not re.fullmatch(r"(offline|battery):[\w.\-]{1,120}", key):
+        return web.json_response({"ok": False, "error": "Dieser Punkt lässt sich nicht ausblenden."}, status=400)
+    prefs = load_prefs()
+    keys = [k for k in prefs.get("problems_hidden") or [] if k != key]
+    prefs["problems_hidden"] = (keys + [key])[-200:] if body.get("hide") is not False else keys
+    write_prefs(prefs)
+    return web.json_response({"ok": True})
+
+
+@routes.post("/api/ha/restart")
+async def ha_restart(request):
+    """Home Assistant neu starten – nur auf Knopfdruck mit Bestätigung und nur, wenn die Konfiguration fehlerfrei ist
+    (sonst käme Home Assistant danach nicht mehr hoch)."""
+    body = await request.json()
+    if body.get("confirm") != "neustart":
+        return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    if JOB.get("running"):
+        return web.json_response({"ok": False, "error": "Gerade laufen noch Updates. Danach startet Home Assistant bei Bedarf von selbst neu."}, status=409)
+    session = request.app["session"]
+    try:
+        status, res = await core(session, "POST", "/config/core/check_config", timeout=120)
+    except (asyncio.TimeoutError, aiohttp.ClientError):
+        status, res = 0, {}
+    if status != 200 or not isinstance(res, dict):
+        return web.json_response({"ok": False, "error": "Nicht neu gestartet: Home Assistant antwortet gerade nicht. Bitte in einer Minute noch einmal versuchen."}, status=503)
+    if res.get("result") != "valid":
+        return web.json_response({"ok": False, "error": "Nicht neu gestartet: Die Konfiguration hat Fehler. "
+                                  + redact(str(res.get("errors") or ""))[:300]}, status=409)
+    try:
+        status, _ = await core(session, "POST", "/services/homeassistant/restart", {})
+    except (asyncio.TimeoutError, aiohttp.ClientError):
+        status = 504            # die Verbindung bricht beim Neustart ab, das ist normal
+    if status not in (200, 201, 502, 504):
+        return web.json_response({"ok": False, "error": f"Home Assistant hat den Neustart abgelehnt ({status})."}, status=502)
+    return web.json_response({"ok": True, "restarting": True})
 
 
 @routes.post("/api/waechter/run")

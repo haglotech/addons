@@ -261,3 +261,23 @@ def test_alte_meldungs_kennungen_gelten_nicht_als_neu(tmp_path, monkeypatch):
 
     out = asyncio.run(waechter.run(ha, None, fix=False))
     assert out["new"] == []
+
+
+def test_ausgeblendetes_zaehlt_nicht_und_bleibt_wiederfindbar():
+    states = [st("light.kette", "unavailable"), st("light.kueche", "unavailable"),
+              st("sensor.tuer_batterie", "5", device_class="battery", friendly_name="Tür Batterie")]
+    reg = [{"entity_id": "light.kette", "device_id": "d1"}, {"entity_id": "light.kueche", "device_id": "d2"}]
+    devs = [{"id": "d1", "name": "Lichterkette"}, {"id": "d2", "name": "Küche"}]
+    alles = waechter.analyse(states, reg, devs, [], [], NOW)
+    off = next(f for f in alles["findings"] if f["kind"] == "offline")
+    assert [r["key"] for r in off["refs"]] == ["offline:d2", "offline:d1"] and alles["hidden"] == []
+    assert off["refs"][1]["url"] == "/config/devices/device/d1"
+    bat = next(f for f in alles["findings"] if f["kind"] == "battery")["refs"][0]["key"]
+    r = waechter.analyse(states, reg, devs, [], [], NOW, hidden=["offline:d1", bat])
+    assert [f["kind"] for f in r["findings"]] == ["offline"] and r["findings"][0]["items"] == ["Küche"]
+    assert {h["key"] for h in r["hidden"]} == {"offline:d1", bat}
+
+
+def test_weggeklickte_meldungen_zaehlen_nicht():
+    assert waechter.open_issues([{"ignored": True}, {"dismissed_version": "2026.12.1"}, {"issue_id": "x"}]) == [{"issue_id": "x"}]
+    assert waechter.open_issues(None) == []
