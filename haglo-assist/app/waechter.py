@@ -21,6 +21,7 @@ BATTERY_LOW = 20                     # Prozent
 OFFLINE_HOURS = 6                    # erst melden, wenn ein Gerät so lange weg ist
 BROKEN = ("setup_error", "setup_retry", "migration_error", "failed_unload")
 RELOADABLE = ("setup_error", "setup_retry")
+MIN_FREE_GB = 2             # ab hier meldet der Supervisor „wenig Speicher“
 BETWEEN = ("setup_in_progress", "not_loaded", "unload_in_progress")
 SKIP_DOMAINS = ("button", "scene", "event", "update", "automation", "script", "persistent_notification", "zone",
                 "conversation", "tts", "stt", "wake_word", "image", "notify")
@@ -81,6 +82,12 @@ def entry_info(e: dict, machine: str | None = None) -> dict:
     return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
 
 
+# Dienste ohne Gerät im Haus: „Ist es eingeschaltet?“ wäre hier Unsinn
+INTERNET = {"met", "met_eireann", "radio_browser", "google_translate", "openweathermap", "accuweather", "dwd_weather_warnings", "spotify",
+            "tibber", "nordpool", "awattar", "epex_spot", "energyzero", "easyenergy", "forecast_solar", "waqi", "nina", "tankerkoenig", "google",
+            "github", "co2signal", "electricity_maps", "openai_conversation", "google_generative_ai_conversation", "anthropic"}
+
+
 def entry_why(e: dict, networks: list | None = None, names: dict | None = None) -> str:
     """Warum eine Integration nicht startet und was man tun kann, aus der Meldung von Home Assistant.
     networks: Netze des Hubs („192.168.68.67/24“), names: Entitäts-ID oder interne ID → Name."""
@@ -107,13 +114,15 @@ def entry_why(e: dict, networks: list | None = None, names: dict | None = None) 
                         "Gibt es das Gerät nicht mehr, entferne sie.")
             return text + " Ist es eingeschaltet? Hat es eine neue Adresse, trage sie in der Integration ein."
     host = re.search(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", low)
-    if re.search(r"connect|time(d)? ?out|unreachable|resolve|dns|network|getaddrinfo", low):
+    if re.search(r"connect|time(d)? ?out|unreachable|resolve|dns|network|getaddrinfo|web ?site failed", low):
         if host and not re.search(r"\.(local|lan|box|home|fritz)$|\.(py|xml|json)$", host.group()):
             return f"{host.group()} ist gerade nicht erreichbar. Meist liegt das am Anbieter oder an der Internetverbindung und gibt sich von selbst."
+        if dom in INTERNET:
+            return "Der Dienst im Internet antwortet gerade nicht. Das gibt sich meist von selbst. Bleibt es so, prüfe die Internetverbindung des Hubs."
         return "Das Gerät antwortet nicht. Ist es eingeschaltet und im Netz? Hat es eine neue Adresse, trage sie in der Integration ein."
     if reason:
         reason = re.sub(r"\b[0-9a-f]{32}\b", "dein Gerät", reason)          # interne IDs sagen niemandem etwas
-        return f"Home Assistant meldet: {reason[:160].rstrip(' .')}."
+        return f"Home Assistant meldet: {reason[:160].rstrip(' .:')}."
     return "Home Assistant nennt keinen Grund. Mehr dazu steht im Protokoll von Home Assistant."
 
 
@@ -130,9 +139,40 @@ ISSUE_TEXT = {
 }
 
 
+# Hier nennt Home Assistant selbst, worum es geht („Integration hacs nicht gefunden“) – unser Text nur als Rückfall
+ISSUE_OWN_TITLE = {"integration_not_found", "deprecated_yaml"}
+
+
 def issue_text(i: dict) -> str:
-    key = i.get("translation_key") or ""
-    return ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "") or key or i.get("issue_id") or "Meldung"
+    key = i.get("translation_key") or i.get("issue_id") or ""
+    own = ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "")
+    if own and not (key in ISSUE_OWN_TITLE and i.get("title")):
+        return own
+    return i.get("title") or (f"Meldung von {i.get('domain')}: {key.replace('_', ' ')}" if key else "Meldung")
+
+
+_TITLES: dict = {}          # Übersetzungen von Home Assistant, je Integration einmal gelesen
+
+
+async def issue_titles(ha, issues: list) -> list[dict]:
+    """Ergänzt jede Meldung um den deutschen Titel, den Home Assistant selbst anzeigt. Ohne ihn stand bei allem, was
+    wir nicht kennen, die interne Kennung da („deprecated_method“)."""
+    new = sorted({i.get("domain") for i in issues or [] if i.get("domain")} - set(_TITLES))
+    if new:
+        try:
+            res = (await ha("frontend/get_translations", language="de", category="issues", integration=new) or {}).get("resources") or {}
+            for d in new:
+                pre = f"component.{d}.issues."
+                _TITLES[d] = {k[len(pre):-6]: v for k, v in res.items() if k.startswith(pre) and k.endswith(".title")}
+        except Exception:
+            pass            # ohne Übersetzungen geht es mit den eigenen Texten weiter, nächstes Mal neuer Versuch
+    out = []
+    for i in issues or []:
+        t = (_TITLES.get(i.get("domain")) or {}).get(i.get("translation_key") or i.get("issue_id") or "")
+        for k, v in (i.get("translation_placeholders") or {}).items():
+            t = t and t.replace("{" + k + "}", str(v))
+        out.append({**i, "title": t[:160]} if t and "{" not in t else i)
+    return out
 
 
 def issue_key(i: dict) -> str:
@@ -147,6 +187,21 @@ def issue_ref(i: dict) -> dict:
     free = _num((i.get("translation_placeholders") or {}).get("free_space")) if i.get("translation_key") == "issue_system_free_space" else None
     return {"key": issue_key(i), "name": issue_text(i), "url": "/config/repairs",
             **({"space": free} if free is not None else {}), **({"restart": True} if i.get("translation_key") == "restart_required" else {})}
+
+
+def fresh_space(issues: list, free: float | None) -> list[dict]:
+    """„Wenig Speicher“ mit dem Stand von jetzt. Home Assistant prüft nur ab und zu nach und merkt sich die alte Zahl:
+    Wer aufgeräumt hat, sah die Meldung sonst noch stundenlang (22.12.2026: „Noch 2,1 GB frei“ bei 6,8 GB)."""
+    if free is None:
+        return issues or []
+    out = []
+    for i in issues or []:
+        if i.get("translation_key") == "issue_system_free_space":
+            if free > MIN_FREE_GB:
+                continue
+            i = {**i, "translation_placeholders": {**(i.get("translation_placeholders") or {}), "free_space": str(free)}}
+        out.append(i)
+    return out
 
 
 def open_issues(issues: list) -> list[dict]:
@@ -326,7 +381,8 @@ async def hub_networks(ha) -> list[str]:
         return []
 
 
-async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None) -> dict:
+async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None,
+              free: float | None = None) -> dict:
     """Eine Prüfung. ha(typ, **daten) = WebSocket-Aufruf, core(method, path) = REST (Status, Antwort)."""
     async def read():
         states = await ha("get_states") or []
@@ -337,7 +393,7 @@ async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None 
             issues = (await ha("repairs/list_issues") or {}).get("issues", [])
         except Exception:
             issues = []
-        return states, registry, devices, entries, issues
+        return states, registry, devices, entries, await issue_titles(ha, fresh_space(issues, free))
 
     data = await read()
     networks = await hub_networks(ha)

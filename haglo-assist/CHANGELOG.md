@@ -11,7 +11,7 @@
 - Klappt ein Update nicht, steht der Grund auf Deutsch da und was du tun kannst. „Noch einmal versuchen“ nimmt nur, was offen ist. Gleiche Namen sind unterscheidbar (Heizung Bad, Heizung Büro), und Beispiel-Einträge der Demo-Integration tauchen nicht mehr auf
 - Reparaturen: Jeder Punkt lässt sich ausblenden, auch Integrationen und Meldungen von Home Assistant. Bei Integrationen steht, warum sie nicht starten und was hilft (z. B. „Unter 192.168.0.20 antwortet kein Gerät“), dazu „Neu laden“, „Öffnen“ und „Entfernen“. Neu laden geht auch, während Updates laufen
 - „Einmal neu starten“ steht nur noch in der Übersicht, wenn die Haglo Cloud wirklich noch nicht läuft. Bringt ein Update nur eine neue Fassung mit, reicht der nächste Neustart, und das steht unter Backups
-- Wenig Speicher auf dem Hub: Du siehst, wie viel die Sicherungen belegen, und kommst mit einem Tipp dorthin. Unter Backups stehen jetzt auch ältere Sicherungen zum Löschen
+- Wenig Speicher auf dem Hub: Du siehst, wie viel die Sicherungen belegen, und kommst mit einem Tipp dorthin. Unter Backups stehen jetzt auch ältere Sicherungen zum Löschen. Ist genug Platz da, verschwindet die Meldung sofort
 - Reparaturen: Ein Tipp auf den Namen öffnet das Gerät in Home Assistant. Was absichtlich aus ist (z. B. die Lichterkette im Sommer), blendest du aus. Dann zählt es weder in der Übersicht noch beim Wächter, und du kannst es jederzeit wieder anzeigen
 - Automationen, die Haglo Assist gebaut hat, schaltest du direkt in der Liste ein und aus oder öffnest sie zum Bearbeiten
 - Updates: Firmware deiner Geräte steht getrennt von den Apps, mit „Alle auswählen“ und „Keine auswählen“ und einem Link zu den Neuerungen. Updates, die Home Assistant nicht selbst einspielen kann, stehen extra
@@ -19,7 +19,10 @@
 - Braucht Home Assistant einen Neustart, startest du ihn direkt aus der Übersicht. Vorher wird die Konfiguration geprüft, bei Fehlern startet nichts neu
 - Rückfragen, Löschen und Kopieren gehen jetzt auch in der Home-Assistant-App und unter http://homeassistant.local. Bisher passierte dort bei manchen Knöpfen einfach nichts
 - Längere Wünsche siehst du beim Tippen ganz: Das Eingabefeld wächst mit, Umschalt und Eingabe macht eine neue Zeile. Klappt etwas nicht, schickt „Noch einmal versuchen“ denselben Wunsch noch einmal
-- Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung
+- Ist der Haglo-Server oder Home Assistant kurz nicht erreichbar, steht das jetzt da. Bisher erschien „Kostenlos starten“, obwohl du längst zugestimmt hast, oder „Alles in Ordnung“ ohne echte Prüfung. Startet Home Assistant gerade, sagt die Übersicht das und lädt sich danach selbst neu
+- Meldungen von Home Assistant stehen immer mit deutschem Titel da, Fehler ohne englische Kürzel davor. Schritte im Verlauf sind auf Deutsch („auf 22 °C gestellt“ statt „set temperature“)
+- Dashboards bauen klappt auch mit älteren Fassungen von Home Assistant. Bisher erschien dort „Unknown command“, obwohl die Seite schon gespeichert war
+- Nach dem Neustart verschwindet „Einmal neu starten“ gleich statt erst nach einer halben Stunde
 - Neuigkeiten und Hinweise öffnen sich höchstens einmal je Besuch von selbst und nie, während du gerade etwas tust. Aufgeklappte Einstellungen und Häkchen bleiben stehen, wenn sich die Anzeige aktualisiert
 
 ## 1.2.4

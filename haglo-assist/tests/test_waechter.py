@@ -312,6 +312,38 @@ def test_ausgeblendeter_speicher_kommt_erst_wieder_wenn_es_ernst_wird():
     assert waechter.analyse([], [], [], [], [ernst], NOW, hidden=key)["findings"][0]["refs"][0]["space"] == 0.6
 
 
+def test_meldungen_haben_den_titel_von_home_assistant():
+    """Unbekannte Meldungen standen mit ihrer internen Kennung da („deprecated_method“)."""
+    waechter._TITLES.clear()
+    calls = []
+
+    async def ha(typ, **kw):
+        calls.append((typ, kw["integration"]))
+        return {"resources": {"component.homeassistant.issues.deprecated_method.title": "Nicht unterstützte Installationsmethode",
+                              "component.homeassistant.issues.integration_not_found.title": "Integration {domain} nicht gefunden"}}
+    issues = [{"domain": "homeassistant", "issue_id": "deprecated_method", "translation_key": "deprecated_method"},
+              {"domain": "homeassistant", "issue_id": "integration_not_found.hacs", "translation_key": "integration_not_found",
+               "translation_placeholders": {"domain": "hacs"}},
+              {"domain": "homeassistant", "issue_id": "a.b", "translation_key": "integration_not_found"},
+              {"domain": "abc", "issue_id": "neue_art"}, VOLL]
+    got = [waechter.issue_text(i) for i in asyncio.run(waechter.issue_titles(ha, issues))]
+    assert got == ["Nicht unterstützte Installationsmethode", "Integration hacs nicht gefunden",
+                   "Eine Integration fehlt (wurde entfernt oder umbenannt)", "Meldung von abc: neue art", "Wenig freier Speicherplatz auf dem Hub"]
+    asyncio.run(waechter.issue_titles(ha, issues))
+    assert len(calls) == 1                                                                          # nur einmal nachgeschlagen
+    assert "title" not in issues[0]
+
+
+def test_nach_dem_aufraeumen_ist_die_speichermeldung_weg():
+    """22.12.2026 am Hub: fünf Sicherungen gelöscht, 6,8 GB frei, und es stand weiter „Noch 2,1 GB frei“ da."""
+    andere = {"domain": "x", "issue_id": "y"}
+    assert waechter.fresh_space([VOLL, andere], 6.8) == [andere]
+    knapp = waechter.fresh_space([VOLL], 0.7)
+    assert waechter.analyse([], [], [], [], knapp, NOW)["findings"][0]["refs"][0]["space"] == 0.7
+    assert VOLL["translation_placeholders"]["free_space"] == "2.1"                                  # Original bleibt unberührt
+    assert waechter.fresh_space([VOLL], None) == [VOLL] and waechter.fresh_space(None, 5) == []     # nicht messbar: wie gemeldet
+
+
 def test_ursache_und_naechster_schritt_statt_englischer_meldung():
     states = [st("device_tracker.alt", "unknown", friendly_name="Altes Handy")]
     reg = [{"entity_id": "device_tracker.alt", "id": "cf06f235c826f4960d150b71b4102c14"}]
@@ -323,6 +355,8 @@ def test_ursache_und_naechster_schritt_statt_englischer_meldung():
 
 def test_ursachen_erkennen():
     why = lambda reason, **kw: waechter.entry_why({"domain": "x", "reason": reason, **kw}, ["192.168.68.67/24"])
+    for dom, reason in (("met", "Update of data from the web site failed: "), ("radio_browser", "Could not connect to Radio Browser")):
+        assert why(reason, domain=dom).startswith("Der Dienst im Internet antwortet gerade nicht")
     assert "eingeschaltet" in why("Timeout connecting to 192.168.68.20") and "anderen Netz" not in why("Timeout connecting to 192.168.68.20")
     assert "Anmeldung wird abgelehnt" in why("401 Unauthorized") and "Zugangsdaten" in why("Invalid credentials")
     assert "api.example.com ist gerade nicht erreichbar" in why("Cannot connect to host api.example.com:443")

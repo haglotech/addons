@@ -284,3 +284,28 @@ def test_frpc_harmlose_zeilen_raus_rest_bleibt():
     harmless = b"\x1b[1;31m2026-12-21 11:04:07.373 [E] [client/control.go:153] [ec59] StartWorkConn contains error: work connection pool is full, discarding\x1b[0m"
     assert cloud.frpc_line(harmless) is None
     assert cloud.frpc_line(b"\x1b[1;31m[E] login to server failed: x\x1b[0m") == "[E] login to server failed: x"
+
+
+def test_nach_dem_neustart_gleich_nachsehen(monkeypatch):
+    """„Einmal neu starten“ stand nach dem Neustart bis zu eine halbe Stunde weiter da (Fund am echten Home Assistant)."""
+    c = cloud.Cloud(None, None, lambda: {"hub_id": "h", "secret": "s"}, lambda: "")
+    states, waits = iter(["fehler", "neustart", "neustart", "bereit", "bereit"]), []
+
+    async def setup():
+        s = next(states)
+        c.backup_restart = s == "neustart"
+        return s
+
+    async def sleep(sec):
+        waits.append(sec)
+        if len(waits) == 6:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(c, "backup_setup", setup)
+    monkeypatch.setattr(cloud.asyncio, "sleep", sleep)
+    monkeypatch.setattr(cloud, "load_state", lambda: {})
+    try:
+        asyncio.run(c.run())
+    except asyncio.CancelledError:
+        pass
+    assert waits == [20, 300, 60, 60, 300, 300]          # Server kurz weg: nach fünf Minuten noch einmal
+    assert next(states) == "bereit"          # läuft alles, bleibt es bei einer halben Stunde

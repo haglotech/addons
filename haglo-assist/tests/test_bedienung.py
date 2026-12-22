@@ -104,6 +104,60 @@ def test_neustart_abgebrochene_verbindung_ist_normal(core, answer):
     assert call(server.ha_restart, {"confirm": "neustart"}) == (200, {"ok": True, "restarting": True})
 
 
+def test_nach_dem_neustart_wird_die_cloud_gleich_eingerichtet(monkeypatch):
+    seen = []
+
+    class Cloud:
+        async def backup_setup(self):
+            return "bereit"
+
+        def log_backup(self, x):
+            seen.append(x)
+
+    states = iter([True, True, False, True])       # läuft noch, läuft noch, fährt herunter, wieder da
+
+    async def ready(session, limit=1800):
+        return next(states)
+
+    async def sleep(s):
+        pass
+    monkeypatch.setattr(server, "ha_ready", ready)
+    monkeypatch.setattr(server.asyncio, "sleep", sleep)
+    asyncio.run(server.after_restart({"session": None, "cloud": Cloud()}))
+    assert seen == ["bereit"] and next(states, "leer") == "leer"
+
+
+@pytest.mark.parametrize("service,data,want", [
+    ("set_temperature", {"temperature": 22}, "auf 22 °C gestellt"), ("set_temperature", {"temperature": 21.5}, "auf 21,5 °C gestellt"),
+    ("set_temperature", {"target_temp_low": 19, "target_temp_high": 23}, "auf 19 bis 23 °C gestellt"), ("turn_on", {}, "eingeschaltet"),
+    ("turn_on", {"brightness_pct": 40}, "eingeschaltet, Helligkeit 40 %"), ("turn_on", {"brightness": 255, "rgb_color": [1, 2, 3]}, "eingeschaltet, Helligkeit 100 %, Farbe geändert"),
+    ("set_cover_position", {"position": 30}, "auf 30 % gefahren"), ("volume_set", {"volume_level": 0.35}, "Lautstärke 35 %"),
+    ("set_hvac_mode", {"hvac_mode": "heat"}, "Modus: Heizen"), ("select_option", {"option": "Nacht"}, "auf Nacht gestellt"),
+    ("set_value", {"value": 0}, "auf 0 gestellt"), ("irgendwas_neues", {"x": 1}, "ausgeführt"), ("set_temperature", {}, "Temperatur gestellt")])
+def test_schaltvorgaenge_auf_deutsch(service, data, want):
+    """Im Verlauf stand „set temperature (temperature: 22)“."""
+    assert server.action_words(service, data)[1] == want
+
+
+class AltesHA:
+    """Home Assistant vor den gemeinsamen Startseiten-Einstellungen."""
+
+    async def call(self, typ, **kw):
+        raise server.HAError("unknown_command", "Unknown command.")
+
+
+def test_aeltere_home_assistant_ohne_gemeinsame_startseite(prefs):
+    assert asyncio.run(server.is_start_page(AltesHA(), "mein-zuhause")) is False
+    assert asyncio.run(server.show_start_page(None, AltesHA(), "mein-zuhause")) is False
+    assert "start_before" not in prefs
+
+    class Kaputt:
+        async def call(self, typ, **kw):
+            raise server.HAError("unknown_error", "x")
+    with pytest.raises(server.HAError):
+        asyncio.run(server.is_start_page(Kaputt(), "x"))
+
+
 # ------------------------------------------------------------ Automationen schalten
 @pytest.fixture
 def autos(monkeypatch):
@@ -289,3 +343,15 @@ def test_neustart_nicht_waehrend_funk_uebertragung(core, monkeypatch):
     monkeypatch.setattr(server, "radio_transfers", busy)
     code, r = call(server.ha_restart, {"confirm": "neustart"})
     assert code == 409 and "Lampe Flur" in r["error"] and RESTART not in [c[1] for c in core[0]]
+
+
+@pytest.mark.parametrize("code,msg,want", [
+    ("home_assistant_error", "Backup manager busy: create_backup", "Gerade läuft schon eine Sicherung"),
+    ("unknown_error", "There is not enough free space on the disk", "zu wenig Speicher frei"),
+    ("home_assistant_error", "Addons and folders are not supported by core backup", "Home Assistant meldet: Addons"),
+    ("password_incorrect", "Incorrect password", "Der Schlüssel passt nicht"),
+    ("unauthorized", "Unauthorized", "erlaubt das der App nicht"),
+    ("unknown_error", "", "keinen Grund genannt")])
+def test_fehler_von_home_assistant_im_klartext(code, msg, want):
+    text = server.err_text(server.HAError(code, msg))
+    assert want in text and code + ":" not in text

@@ -493,12 +493,16 @@ class Cloud:
                     async with self.lock:
                         await self._start()
                 if time.time() >= backup_due:
-                    self.log_backup(await self.backup_setup())
-                    backup_due = time.time() + 1800
+                    state = await self.backup_setup()
+                    self.log_backup(state)
+                    # Fehlt nur noch der Neustart, jede Minute nachsehen: „Einmal neu starten“ blieb sonst danach bis zu
+                    # eine halbe Stunde stehen, und wer es ein zweites Mal antippte, startete umsonst neu
+                    # War der Haglo-Server oder Home Assistant kurz weg, in ein paar Minuten noch einmal
+                    backup_due = time.time() + (0 if self.backup_restart or state == "fehler" else 1800)
             except Exception as e:
                 self.note = str(e)
                 print(f"[Fernzugriff] {e}", flush=True)
-            await asyncio.sleep(every)
+            await asyncio.sleep(min(every, 60) if self.backup_restart else every)
 
     def start(self):
         self.task = asyncio.create_task(self.run())
