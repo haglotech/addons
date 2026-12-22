@@ -13,7 +13,7 @@ import server  # noqa: E402
 
 class HA:
     """Antwortet wie Home Assistant; state und kaputt je Test."""
-    state, broken, down = "RUNNING", (), False
+    state, broken, down, backup = "RUNNING", (), False, "idle"
 
     def __init__(self, session):
         pass
@@ -29,7 +29,7 @@ class HA:
     async def call(self, t, **kw):
         if t in self.broken:
             raise server.HAError("home_assistant_error", "geht nicht")
-        return {"get_config": {"version": "2026.12.3", "state": self.state}, "backup/info": {"state": "idle", "backups": []},
+        return {"get_config": {"version": "2026.12.3", "state": self.state}, "backup/info": {"state": self.backup, "backups": []},
                 "backup/agents/info": {"agents": []}, "repairs/list_issues": {"issues": []}}.get(t, [] if "list" in t or t in ("get_states", "config_entries/get") else {})
 
 
@@ -67,7 +67,9 @@ def test_laeuft(modules):
 
 
 def test_startet_noch(modules):
-    assert modules(state="STARTING")["starting"] is True
+    d = modules(state="STARTING", backup="blocked")
+    assert d["starting"] is True and d["backup"]["busy"] is False       # stand als „Sicherung wird erstellt“ da
+    assert modules(backup="create_backup")["backup"]["busy"] is True
 
 
 def test_nicht_erreichbar(modules):

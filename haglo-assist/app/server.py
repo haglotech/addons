@@ -5787,7 +5787,7 @@ async def backups_info(ha) -> dict:
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
     rows = backup_rows(info.get("backups", []))
     local = [x["size"] for x in map(backup_row, info.get("backups") or []) if x["local"]]
-    return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
+    return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle", "blocked"),     # blocked: Home Assistant startet noch
             "last": (info.get("last_action_event") or {}).get("state"),
             "stage": (info.get("last_action_event") or {}).get("stage"),
             "progress": cloud.upload_progress(), "backups": rows, "count": len(info.get("backups") or []),
