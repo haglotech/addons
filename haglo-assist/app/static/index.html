@@ -2545,7 +2545,7 @@ function ovModel(d) {
     bs = `${niceDay(last.date)} · ` + (bp.allowed && bp.max_total_bytes ? ((bp.used_bytes || 0) > bp.max_total_bytes ? `${gb(bp.used_bytes)} belegt, Plan ${gb(bp.max_total_bytes)}` : `${gb(bp.used_bytes || 0)} von ${gb(bp.max_total_bytes)}`) : `${b.count || rows.length} ${(b.count || rows.length) === 1 ? "Sicherung" : "Sicherungen"} auf dem Hub`);
     if (ageH > 72) { bd = "w"; todos.push({ warn: true, title: "Letzte Sicherung ist älter als 3 Tage", text: `Zuletzt: ${niceDay(last.date)}.`, act: "backup-now", btn: "Jetzt sichern" }); }
   }
-  if (bp.allowed && b.restart) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", act: "ha-restart", btn: "Neu starten" });
+  if (bp.allowed && b.restart && !b.agent) todos.push({ warn: true, title: "Einmal neu starten", text: "Danach ist die Haglo Cloud als Speicherort für Backups aktiv.", act: "ha-restart", btn: "Neu starten" });
   else if (bp.allowed && b.agent && cloudOn && lastCloud && last && !last.cloud && !(bg && bg.busy)
            && new Date(last.date) - new Date(lastCloud.date) > 20 * 36e5)
     // Hochladen schlägt seit Tagen fehl (z. B. Verbindung abgebrochen): bisher stand nur „In der Cloud: Freitag“ da, ohne Warnung
@@ -2688,6 +2688,8 @@ function modDetail(id, d) {
       // läuft der Upload für eine Sicherung aus der Liste, steht er in ihrer Zeile – sonst oben als eigene Zeile
       if (upId && !main.some((x) => x.id === upId)) { const hit = [...old, ...upd].find((x) => x.id === upId); if (hit) main.unshift(hit); }
       b._inRow = !!(upId && main.some((x) => x.id === upId));
+      // Neue Fassung der Integration liegt bereit, die bisherige arbeitet weiter: kein Alarm, nur ein Satz
+      if (bp.allowed && b.agent && b.restart) bb += '<div class="st">Die Haglo Cloud hat eine neue Fassung. Sie gilt, sobald Home Assistant das nächste Mal neu startet.</div>';
       if (main.length) bb += '<ul class="blist">' + main.map(li).join("") + "</ul>";
       const fold = (k, name, list) => { const l = list.filter((x) => !(b._inRow && x.id === upId)); return l.length ? `<details class="bupd" data-k="${k}"><summary>${name} (${l.length})</summary><ul class="blist">${l.map(li).join("")}</ul></details>` : ""; };
       bb += fold("old", "Ältere", old) + fold("upd", "Vor Updates", upd);

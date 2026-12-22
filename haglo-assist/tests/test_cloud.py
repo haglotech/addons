@@ -80,6 +80,22 @@ def test_backup_setup_only_with_pro(tmp_path, monkeypatch):
     assert asyncio.run(c.backup_setup()) == "bereit"           # danach Eintrag angelegt
 
 
+def test_testfassung_laesst_die_verbindung_des_normalen_add_ons_in_ruhe(tmp_path, monkeypatch):
+    """Haglo Assist und Haglo Dev auf demselben Hub überschrieben sich gegenseitig die Hub-ID (Upload „nicht gefunden“)."""
+    monkeypatch.setattr(cloud, "HA_CONFIG", tmp_path)
+    con = tmp_path / "custom_components" / "haglo_cloud" / "connection.json"
+
+    def add_on(hub_id, slug):
+        async def sup(method, path, body=None):
+            return {"slug": slug} if path == "/addons/self/info" else {"type": "create_entry"}
+        return cloud.Cloud(FakeBackend(True), sup, lambda: {"hub_id": hub_id, "secret": "s"}, lambda: "https://api")
+    dev, live = add_on("dev", "local_haglo-assist-dev"), add_on("live", "734d5aed_haglo-assist")
+    assert asyncio.run(dev.backup_setup()) == "neustart"        # allein auf dem Hub: richtet ganz normal ein
+    assert asyncio.run(live.backup_setup()) == "bereit"         # das normale Add-on darf übernehmen
+    assert asyncio.run(dev.backup_setup()) == "nebenbei" and not dev.backup_restart
+    assert json.loads(con.read_text())["hub_id"] == "live"
+
+
 def test_cloud_url_trennt_test_server_vom_ki_backend(monkeypatch):
     import server
     monkeypatch.setattr(server, "load_options", lambda: {"backend_url": "https://api.haglotech.com"})
