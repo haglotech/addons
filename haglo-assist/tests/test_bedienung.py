@@ -164,6 +164,43 @@ def test_backup_ungueltig(backup, body):
     assert call(server.backup_settings, body)[0] == 400 and not backup
 
 
+# ------------------------------------------------------------ Ganze Sicherungen und die kleinen vor App-Updates
+def bak(name, date, ha=True, addons=("a", "b"), auto=False, meta=None, protected=True):
+    return {"backup_id": name, "name": name, "date": date, "homeassistant_included": ha, "database_included": ha,
+            "with_automatic_settings": auto, "extra_metadata": meta or {}, "addons": [{"slug": x, "name": x.upper()} for x in addons],
+            "agents": {"hassio.local": {"size": 10, "protected": protected}}}
+
+
+def test_sicherung_vor_app_update_ist_keine_ganze():
+    """Aktualisiert der Supervisor eine App von selbst, heißt die Sicherung „addon_<slug>_<version>“. Sie zählte als
+    ganze Sicherung: Die Übersicht zeigte „Heute gesichert“, obwohl nur die App gesichert war."""
+    r = server.backup_row(bak("addon_734d5aed_haglo-assist_1.2.3", "2026-12-22", ha=False, addons=("haglo",)))
+    assert r["part"] and r["app"] == "HAGLO"
+    r = server.backup_row(bak("Cloudflared 7.0.23", "2026-12-21", ha=False, addons=("cf",), meta={"supervisor.addon_update": "x_cf"}))
+    assert r["part"] and r["app"] == "CF"
+    r = server.backup_row(bak("Home Assistant Core 2026.12.1", "2026-12-20", addons=()))
+    assert not r["part"] and r["app"] == "Home Assistant"
+    for name, auto in (("Haglo 10.12.2026 02:52", False), ("Automatic backup 2026.12.2", True), ("Vor Umbau 2", False)):
+        r = server.backup_row(bak(name, "2026-12-10", auto=auto))
+        assert not r["part"] and r["app"] is None
+
+
+def test_viele_app_sicherungen_verdraengen_die_ganze_nicht():
+    rows = server.backup_rows([bak(f"App 1.{i}", f"2026-12-{i:02d}", ha=False) for i in range(5, 30)] + [bak("ganz", "2026-12-01")])
+    assert rows[-1]["id"] == "ganz" and len(rows) == 13 and rows[0]["date"] == "2026-12-29"
+
+
+def test_wiederherstellen_ganz_oder_nur_die_app():
+    a = server.restore_args(bak("x", "2026-12-10"), "geheim")
+    assert a == {"backup_id": "x", "agent_id": "hassio.local", "restore_homeassistant": True, "restore_database": True, "password": "geheim"}
+    a = server.restore_args(bak("addon_y_1", "2026-12-10", ha=False, addons=("y",), protected=False), "geheim")
+    assert a == {"backup_id": "addon_y_1", "agent_id": "hassio.local", "restore_homeassistant": False, "restore_addons": ["y"]}
+    # Sicherung ohne Verlauf: „Restore database must match backup“
+    assert server.restore_args(bak("x", "2026-12-10") | {"database_included": False}, None)["restore_database"] is False
+    with pytest.raises(RuntimeError):
+        server.restore_args(bak("x", "2026-12-10", ha=False, addons=()), None)
+
+
 # ------------------------------------------------------------ Updates, Sprachsteuerung, Haglo-Server
 def test_update_zeile():
     x = {"entity_id": "update.thermostat", "attributes": {"friendly_name": "Thermostat Firmware", "supported_features": 0,
