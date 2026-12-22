@@ -343,6 +343,16 @@ def test_punkt_bleibt_stehen_waehrend_home_assistant_es_neu_versucht():
     assert waechter.analyse([], [], [], [{**FRITZ, "state": "loaded"}], [], NOW, known=erst["broken"])["findings"] == []
 
 
+def test_nicht_gestartete_integrationen_ueberstehen_den_neustart_der_app(tmp_path, monkeypatch):
+    """Der Repeater ist über die Hälfte der Zeit „setup_in_progress“: Nach einem Neustart fehlte er sonst in der Liste."""
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    waechter.save_state({"last": {"ts": 1}})
+    waechter.remember(waechter.analyse([], [], [], [FRITZ], [], NOW))
+    assert list(waechter.known_broken()) == ["f1"] and waechter.load_state()["last"] == {"ts": 1}
+    waechter.remember(waechter.analyse([], [], [], [{**FRITZ, "state": "loaded"}], [], NOW, known=waechter.known_broken()))
+    assert waechter.known_broken() == {}
+
+
 def test_netze_des_hubs():
     async def ha(typ):
         return {"adapters": [{"enabled": True, "ipv4": [{"address": "192.168.68.67", "network_prefix": 24}]},

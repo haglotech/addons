@@ -708,7 +708,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 .ms .ms-spin{width:9px;height:9px;border-width:2px;margin-right:6px;vertical-align:-1px}
 .week{margin:18px 2px 0;color:var(--muted);font-size:14px;text-align:center}
 .blist .where{display:inline-flex;width:18px;justify-content:center;margin-right:6px;color:var(--muted);font-size:9px;vertical-align:1px}
-.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px}
+.blist .where.c{color:var(--brand)} .blist .where svg{width:15px;height:15px} .blist .where.c{vertical-align:-2px}
 .bupd{margin-top:8px} .bupd > summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
 
 /* Übersicht – ruhig: Typo statt Rahmen, Flächen statt Linien */
@@ -2706,7 +2706,7 @@ function modDetail(id, d) {
       const own = se.recurrence === "custom_days" && days !== "So", rec = own ? "keep" : se.recurrence === "custom_days" ? "weekly" : se.recurrence;
       const o = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${t}</option>`;
       const times = ["01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "22:00", "23:00"], keep = `${se.copies || ""}|${se.keep_days || ""}`;
-      const keepText = se.copies && se.keep_days ? `die letzten ${se.copies}, höchstens ${se.keep_days} Tage` : se.copies ? `die letzten ${se.copies}` : se.keep_days ? `${se.keep_days} ${se.keep_days === 1 ? "Tag" : "Tage"} lang` : "alle, solange Platz ist";
+      const keepText = se.copies && se.keep_days ? `die letzten\u00a0${se.copies}, höchstens ${se.keep_days} Tage` : se.copies ? `die letzten\u00a0${se.copies}` : se.keep_days ? `${se.keep_days} ${se.keep_days === 1 ? "Tag" : "Tage"} lang` : "alle, solange Platz ist";
       if (se.time && !times.includes(se.time)) times.push(se.time);
       const keeps = [3, 7, 14, 30].map((n) => [`${n}|`, `die letzten ${n}`]).concat([["|", "alle, solange Platz ist"]]);
       if (!keeps.some(([v]) => v === keep)) keeps.unshift([keep, keepText]);
