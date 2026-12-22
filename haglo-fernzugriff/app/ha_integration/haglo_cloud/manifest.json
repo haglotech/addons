@@ -1,0 +1,12 @@
+{
+  "domain": "haglo_cloud",
+  "name": "Haglo Cloud",
+  "version": "0.1.0",
+  "config_flow": true,
+  "dependencies": ["backup"],
+  "documentation": "https://haglotech.com",
+  "codeowners": [],
+  "iot_class": "cloud_push",
+  "integration_type": "service",
+  "requirements": []
+}
