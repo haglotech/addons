@@ -7,6 +7,7 @@ einmal neu zu laden. Er schaltet nie Geräte, Skripte, Szenen oder Automationen.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import time
@@ -79,6 +80,42 @@ def entry_info(e: dict, machine: str | None = None) -> dict:
     return {"id": e.get("entry_id"), "domain": dom, "title": title, "label": label, "stale": stale}
 
 
+def entry_why(e: dict, networks: list | None = None, names: dict | None = None) -> str:
+    """Warum eine Integration nicht startet und was man tun kann, aus der Meldung von Home Assistant.
+    networks: Netze des Hubs („192.168.68.67/24“), names: Entitäts-ID oder interne ID → Name."""
+    dom, reason = e.get("domain") or "", str(e.get("reason") or "")
+    ph = e.get("error_reason_translation_placeholders") or {}
+    low = reason.lower()
+    if dom == "dwd_weather_warnings" and "position" in f"{low} {e.get('error_reason_translation_key')}":
+        who = (names or {}).get(ph.get("entity_id"))
+        return (f"{f'„{who}“' if who else 'Das eingetragene Handy'} meldet keinen Standort. Erlaube ihn dort in der Home-Assistant-App auf „Immer“. "
+                "Gibt es das Handy nicht mehr, entferne die Integration und lege sie mit dem neuen neu an.")
+    if re.search(r"auth|credential|password|unauthori[sz]ed|forbidden|\b40[13]\b|login", low):
+        return "Die Anmeldung wird abgelehnt. Öffne die Integration und gib die Zugangsdaten neu ein."
+    ip = re.search(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", reason)
+    if ip:
+        try:
+            addr = ipaddress.ip_address(ip.group())
+            nets = [ipaddress.ip_interface(n) for n in networks or []]
+        except ValueError:
+            addr, nets = None, []
+        if addr and addr.is_private:
+            text = f"Unter {addr} antwortet kein Gerät."
+            if nets and not any(addr in n.network for n in nets):
+                return (text[:-1] + f", und der Hub ist in einem anderen Netz ({nets[0].ip}). Trage die neue Adresse in der Integration ein. "
+                        "Gibt es das Gerät nicht mehr, entferne sie.")
+            return text + " Ist es eingeschaltet? Hat es eine neue Adresse, trage sie in der Integration ein."
+    host = re.search(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", low)
+    if re.search(r"connect|time(d)? ?out|unreachable|resolve|dns|network|getaddrinfo", low):
+        if host and not re.search(r"\.(local|lan|box|home|fritz)$|\.(py|xml|json)$", host.group()):
+            return f"{host.group()} ist gerade nicht erreichbar. Meist liegt das am Anbieter oder an der Internetverbindung und gibt sich von selbst."
+        return "Das Gerät antwortet nicht. Ist es eingeschaltet und im Netz? Hat es eine neue Adresse, trage sie in der Integration ein."
+    if reason:
+        reason = re.sub(r"\b[0-9a-f]{32}\b", "dein Gerät", reason)          # interne IDs sagen niemandem etwas
+        return f"Home Assistant meldet: {reason[:160].rstrip(' .')}."
+    return "Home Assistant nennt keinen Grund. Mehr dazu steht im Protokoll von Home Assistant."
+
+
 # Häufige Meldungen von Home Assistant in Klartext (sonst steht nur eine interne Kennung da)
 ISSUE_TEXT = {
     "automatic_backup_failed_upload_agents": "Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
@@ -88,12 +125,27 @@ ISSUE_TEXT = {
     "issue_system_free_space": "Wenig freier Speicherplatz auf dem Hub",
     "integration_not_found": "Eine Integration fehlt (wurde entfernt oder umbenannt)",
     "deprecated_yaml": "Veraltete Einstellung in der Konfiguration",
+    "restart_required": "Neue Fassung aus dem Marketplace: gilt erst nach einem Neustart von Home Assistant",
 }
 
 
 def issue_text(i: dict) -> str:
     key = i.get("translation_key") or ""
     return ISSUE_TEXT.get(key) or ISSUE_TEXT.get(i.get("issue_id") or "") or key or i.get("issue_id") or "Meldung"
+
+
+def issue_key(i: dict) -> str:
+    """Schlüssel zum Ausblenden. Der Supervisor vergibt bei jeder Prüfung neue Kennungen, dort zählt die Art der Meldung.
+    Wird der Speicher wirklich knapp (unter 1 GB), gilt das als neue Meldung und erscheint trotz Ausblenden wieder."""
+    kind = i.get("translation_key") if i.get("domain") == "hassio" else None
+    free = _num((i.get("translation_placeholders") or {}).get("free_space"))
+    return f"issue:{i.get('domain')}/{kind or i.get('issue_id')}" + (":voll" if free is not None and free < 1 else "")
+
+
+def issue_ref(i: dict) -> dict:
+    free = _num((i.get("translation_placeholders") or {}).get("free_space")) if i.get("translation_key") == "issue_system_free_space" else None
+    return {"key": issue_key(i), "name": issue_text(i), "url": "/config/repairs",
+            **({"space": free} if free is not None else {}), **({"restart": True} if i.get("translation_key") == "restart_required" else {})}
 
 
 def open_issues(issues: list) -> list[dict]:
@@ -114,7 +166,7 @@ def device_refs(kind: str, found: list[tuple[str, str, str | None]], hidden: set
 
 
 def analyse(states: list, registry: list, devices: list, entries: list, issues: list, now: float | None = None,
-            machine: str | None = None, hidden: list | set | None = None) -> dict:
+            machine: str | None = None, hidden: list | set | None = None, networks: list | None = None) -> dict:
     """Befunde aus dem, was Home Assistant meldet. Reine Funktion, damit sie testbar ist.
     hidden: Schlüssel („offline:<Gerät>“), die der Nutzer unter Reparaturen ausgeblendet hat."""
     now = now or time.time()
@@ -195,31 +247,58 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
                          "hint": "Bald tauschen, sonst fallen die Geräte aus."})
 
     # Integrationen mit Startfehler
-    broken = [e for e in entries or [] if e.get("state") in BROKEN and not e.get("disabled_by")]
+    broken = []
+    names = {}
+    for x in states or []:
+        r = reg.get(x.get("entity_id")) or {}
+        names[x.get("entity_id")] = names[r.get("id")] = (x.get("attributes") or {}).get("friendly_name")
+    for e in entries or []:
+        if e.get("state") not in BROKEN or e.get("disabled_by"):
+            continue
+        info = entry_info(e, machine)
+        info.update(key=f"integration:{info['id']}", url=f"/config/integrations/integration/{info['domain']}",
+                    why=info["stale"] or entry_why(e, networks, names))
+        if info["key"] in hidden:
+            hidden_out.append({"key": info["key"], "name": info["label"], "url": info["url"], "kind": "integration"})
+        else:
+            broken.append((e, info))
     if broken:
-        infos = [entry_info(e, machine) for e in broken]
         findings.append({"kind": "integration", "title": f"{len(broken)} {'Integration startet' if len(broken) == 1 else 'Integrationen starten'} nicht",
-                         "items": [i["label"] for i in infos], "entries": infos, "more": 0,
-                         "hint": "Meist ist die Verbindung zum Gerät oder Konto weg."})
+                         "items": [i["label"] for _, i in broken], "entries": [i for _, i in broken], "more": 0, "hint": ""})
 
-    offen = open_issues(issues)
-    if offen:
-        findings.append({"kind": "repairs", "title": f"{len(offen)} {'Meldung' if len(offen) == 1 else 'Meldungen'} in Home Assistant",
-                         "items": [issue_text(i) for i in offen[:6]], "more": max(0, len(offen) - 6),
-                         "hint": "„Meldungen beheben lassen“ sieht sie sich an, du bestätigst jeden Schritt."})
+    refs = []
+    for i in open_issues(issues):
+        x = issue_ref(i)
+        if x["key"] in hidden:
+            hidden_out.append({"key": x["key"], "name": x["name"], "url": x["url"], "kind": "repairs"})
+        elif x["key"] not in [y["key"] for y in refs]:
+            refs.append(x)
+    if refs:
+        findings.append({"kind": "repairs", "title": f"{len(refs)} {'Meldung' if len(refs) == 1 else 'Meldungen'} in Home Assistant",
+                         "items": [x["name"] for x in refs[:12]], "refs": refs[:12], "more": max(0, len(refs) - 12), "hint": ""})
 
-    ups = [s for s in states or [] if s.get("entity_id", "").startswith("update.") and s.get("state") == "on"]
+    ups = [s for s in states or [] if s.get("entity_id", "").startswith("update.") and s.get("state") == "on"
+           and (reg.get(s["entity_id"]) or {}).get("platform") != "demo"]
     if ups:
         findings.append({"kind": "updates", "title": f"{len(ups)} {'Update ist' if len(ups) == 1 else 'Updates sind'} bereit",
                          "items": [(u.get("attributes") or {}).get("title") or (u.get("attributes") or {}).get("friendly_name") or u["entity_id"] for u in ups[:6]],
                          "more": max(0, len(ups) - 6), "hint": "Unter Updates spiele ich sie mit Sicherung davor ein."})
 
     return {"findings": findings, "hidden": hidden_out, "reload": [{"id": e["entry_id"], "title": e.get("title") or e.get("domain")}
-                                              for e in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
+                                              for e, _ in broken if e.get("state") in RELOADABLE and e.get("entry_id")]}
 
 
 def item_keys(findings: list) -> set:
     return {f"{f['kind']}:{i}" for f in findings for i in f.get("items", []) if f["kind"] not in ("updates",)}
+
+
+async def hub_networks(ha) -> list[str]:
+    """Netze des Hubs, z. B. ["192.168.68.67/24"]."""
+    try:
+        res = await ha("network") or {}
+        return [f"{a['address']}/{a['network_prefix']}" for x in res.get("adapters", []) if x.get("enabled") for a in x.get("ipv4") or []]
+    except Exception:
+        return []
 
 
 async def run(ha, core, fix: bool = True, wait: float = 20, machine: str | None = None, hidden: list | None = None) -> dict:
