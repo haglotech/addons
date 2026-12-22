@@ -36,6 +36,8 @@ def setup(monkeypatch, state="on"):
     STATE.update({"entity_id": "update.mushroom_update", "state": state,
                   "attributes": {"installed_version": "v5.2.3", "latest_version": "v5.4.0"}})
     monkeypatch.setattr(server, "HAClient", FakeHA)
+    monkeypatch.setattr(server, "POLL", 0.01)
+    monkeypatch.setattr(server, "QUIET", 0.03)
 
     async def core(session, method, path, body=None, timeout=30):
         return 200, STATE
@@ -46,7 +48,7 @@ def test_marketplace_not_acknowledged_is_reported(monkeypatch):
     setup(monkeypatch)
     FakeHA.error = "Open the Marketplace and read the warning first, then try again"
     ok, sub = asyncio.run(server.install_update(None, {"entity_id": "update.mushroom_update"}))
-    assert not ok and "Marketplace" in sub and "bestätige" in sub
+    assert not ok and "Hinweis im Marketplace" in sub
 
 
 def test_success_only_when_version_changed(monkeypatch):
@@ -112,16 +114,25 @@ def reload_setup(monkeypatch, states, slow=False):
 def test_reload_ok_only_when_loaded(monkeypatch):
     reload_setup(monkeypatch, ["setup_in_progress", "loaded"])
     monkeypatch.setattr(server, "RELOAD_WAIT", 5)
-    assert asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings")) == (True, "läuft wieder")
+    assert asyncio.run(server.reload_verified(None, "e1")) == (True, "läuft wieder")
+
+
+def test_reload_wartet_im_hintergrund_bis_der_start_entschieden_ist(monkeypatch):
+    """Der FRITZ-Repeater braucht über zwei Minuten: nicht vorher „Schau in ein paar Minuten noch einmal nach“."""
+    reload_setup(monkeypatch, ["setup_in_progress"] * 50 + ["setup_retry"], slow=True)
+    monkeypatch.setattr(server, "RELOAD_WAIT", -1)
+    assert "startet noch" in asyncio.run(server.reload_verified(None, "e1"))[1]
+    ok, sub = asyncio.run(server.reload_verified(None, "e1", patient=60))
+    assert not ok and sub.startswith("läuft noch nicht")
 
 
 def test_reload_still_broken_is_honest(monkeypatch):
     reload_setup(monkeypatch, ["setup_retry"])
-    ok, sub = asyncio.run(server.reload_verified(None, "e1", "dwd_weather_warnings"))
+    ok, sub = asyncio.run(server.reload_verified(None, "e1"))
     assert not ok and "läuft noch nicht" in sub and "Standort" in sub and "„Immer“" in sub and "cf06" not in sub
     assert "Home Assistant meldet" not in sub          # bekannte Ursache: nur der nächste Schritt, keine englische Meldung
 
 
 def test_reload_timeout_is_not_an_error_if_it_loads(monkeypatch):
     reload_setup(monkeypatch, ["loaded"], slow=True)
-    assert asyncio.run(server.reload_verified(None, "e1", "fritz"))[0] is True
+    assert asyncio.run(server.reload_verified(None, "e1"))[0] is True

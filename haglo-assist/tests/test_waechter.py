@@ -246,7 +246,7 @@ def test_meldungen_in_klartext():
               {"domain": "hassio", "issue_id": "x", "translation_key": "issue_system_free_space"}]
     res = waechter.analyse([], [], [], [], issues)
     rep = [f for f in res["findings"] if f["kind"] == "repairs"][0]
-    assert rep["items"] == ["Automatische Sicherung: Hochladen an einen Speicherort fehlgeschlagen",
+    assert rep["items"] == ["Automatische Sicherung kam nicht an allen Speicherorten an",
                             "Wenig freier Speicherplatz auf dem Hub"]
 
 
@@ -261,3 +261,146 @@ def test_alte_meldungs_kennungen_gelten_nicht_als_neu(tmp_path, monkeypatch):
 
     out = asyncio.run(waechter.run(ha, None, fix=False))
     assert out["new"] == []
+
+
+def test_ausgeblendetes_zaehlt_nicht_und_bleibt_wiederfindbar():
+    states = [st("light.kette", "unavailable"), st("light.kueche", "unavailable"),
+              st("sensor.tuer_batterie", "5", device_class="battery", friendly_name="Tür Batterie")]
+    reg = [{"entity_id": "light.kette", "device_id": "d1"}, {"entity_id": "light.kueche", "device_id": "d2"}]
+    devs = [{"id": "d1", "name": "Lichterkette"}, {"id": "d2", "name": "Küche"}]
+    alles = waechter.analyse(states, reg, devs, [], [], NOW)
+    off = next(f for f in alles["findings"] if f["kind"] == "offline")
+    assert [r["key"] for r in off["refs"]] == ["offline:d2", "offline:d1"] and alles["hidden"] == []
+    assert off["refs"][1]["url"] == "/config/devices/device/d1"
+    bat = next(f for f in alles["findings"] if f["kind"] == "battery")["refs"][0]["key"]
+    r = waechter.analyse(states, reg, devs, [], [], NOW, hidden=["offline:d1", bat])
+    assert [f["kind"] for f in r["findings"]] == ["offline"] and r["findings"][0]["items"] == ["Küche"]
+    assert {h["key"] for h in r["hidden"]} == {"offline:d1", bat}
+
+
+def test_weggeklickte_meldungen_zaehlen_nicht():
+    assert waechter.open_issues([{"ignored": True}, {"dismissed_version": "2026.12.1"}, {"issue_id": "x"}]) == [{"issue_id": "x"}]
+    assert waechter.open_issues(None) == []
+
+
+# ------------------------------------------------------------ 22.12.2026: „bekomm ich nicht behoben, ignorieren geht auch nicht“
+FRITZ = {"entry_id": "f1", "domain": "fritz", "title": "FRITZ!WLAN Repeater 310", "state": "setup_retry",
+         "reason": "Error connecting to the FRITZ!Box: HTTPConnectionPool(host='192.168.0.124', port=49000): Max retries exceeded "
+                   "with url: /igddesc.xml (Caused by ConnectTimeoutError('Connection to 192.168.0.124 timed out.'))"}
+DWD = {"entry_id": "d1", "domain": "dwd_weather_warnings", "title": "handy", "state": "setup_retry", "error_reason_translation_key": "position_error",
+       "reason": "An error occurred while fetching the position of cf06f235c826f4960d150b71b4102c14",
+       "error_reason_translation_placeholders": {"entity_id": "cf06f235c826f4960d150b71b4102c14"}}
+VOLL = {"domain": "hassio", "issue_id": "afdd0c2a", "translation_key": "issue_system_free_space", "translation_placeholders": {"free_space": "2.1"}}
+
+
+def test_jeder_punkt_laesst_sich_ausblenden():
+    devs, reg = [{"id": "x", "name": "Repeater"}], [{"entity_id": "switch.r", "device_id": "x", "config_entry_id": "f1"}]
+    states = [st("switch.r", "unavailable")]
+    alles = waechter.analyse(states, reg, devs, [FRITZ, DWD], [VOLL], NOW)
+    keys = [x["key"] for f in alles["findings"] for x in f.get("refs") or f["entries"]]
+    assert keys == ["integration:f1", "integration:d1", "issue:hassio/issue_system_free_space"]
+    r = waechter.analyse(states, reg, devs, [FRITZ, DWD], [VOLL], NOW, hidden=keys)
+    # ausgeblendet heißt: zählt nicht, wird nachts nicht neu geladen, und sein Gerät taucht nicht stattdessen auf
+    assert r["findings"] == [] and r["reload"] == [] and [h["key"] for h in r["hidden"]] == keys
+
+
+def test_ausgeblendeter_speicher_kommt_erst_wieder_wenn_es_ernst_wird():
+    neu = {**VOLL, "issue_id": "andere-kennung"}             # der Supervisor vergibt jedes Mal eine neue
+    key = ["issue:hassio/issue_system_free_space"]
+    assert waechter.analyse([], [], [], [], [neu], NOW, hidden=key)["findings"] == []
+    ernst = {**VOLL, "translation_placeholders": {"free_space": "0.6"}}
+    assert waechter.analyse([], [], [], [], [ernst], NOW, hidden=key)["findings"][0]["refs"][0]["space"] == 0.6
+
+
+def test_meldungen_haben_den_titel_von_home_assistant():
+    """Unbekannte Meldungen standen mit ihrer internen Kennung da („deprecated_method“)."""
+    waechter._TITLES.clear()
+    calls = []
+
+    async def ha(typ, **kw):
+        calls.append((typ, kw["integration"]))
+        return {"resources": {"component.homeassistant.issues.deprecated_method.title": "Nicht unterstützte Installationsmethode",
+                              "component.homeassistant.issues.integration_not_found.title": "Integration {domain} nicht gefunden"}}
+    issues = [{"domain": "homeassistant", "issue_id": "deprecated_method", "translation_key": "deprecated_method"},
+              {"domain": "homeassistant", "issue_id": "integration_not_found.hacs", "translation_key": "integration_not_found",
+               "translation_placeholders": {"domain": "hacs"}},
+              {"domain": "homeassistant", "issue_id": "a.b", "translation_key": "integration_not_found"},
+              {"domain": "abc", "issue_id": "neue_art"}, VOLL]
+    got = [waechter.issue_text(i) for i in asyncio.run(waechter.issue_titles(ha, issues))]
+    assert got == ["Nicht unterstützte Installationsmethode", "Integration hacs nicht gefunden",
+                   "Eine Integration fehlt (wurde entfernt oder umbenannt)", "Meldung von abc: neue art", "Wenig freier Speicherplatz auf dem Hub"]
+    asyncio.run(waechter.issue_titles(ha, issues))
+    assert len(calls) == 1                                                                          # nur einmal nachgeschlagen
+    assert "title" not in issues[0]
+
+
+def test_nach_dem_aufraeumen_ist_die_speichermeldung_weg():
+    """22.12.2026 am Hub: fünf Sicherungen gelöscht, 6,8 GB frei, und es stand weiter „Noch 2,1 GB frei“ da."""
+    andere = {"domain": "x", "issue_id": "y"}
+    assert waechter.fresh_space([VOLL, andere], 6.8) == [andere]
+    knapp = waechter.fresh_space([VOLL], 0.7)
+    assert waechter.analyse([], [], [], [], knapp, NOW)["findings"][0]["refs"][0]["space"] == 0.7
+    assert VOLL["translation_placeholders"]["free_space"] == "2.1"                                  # Original bleibt unberührt
+    assert waechter.fresh_space([VOLL], None) == [VOLL] and waechter.fresh_space(None, 5) == []     # nicht messbar: wie gemeldet
+
+
+def test_ursache_und_naechster_schritt_statt_englischer_meldung():
+    states = [st("device_tracker.alt", "unknown", friendly_name="Altes Handy")]
+    reg = [{"entity_id": "device_tracker.alt", "id": "cf06f235c826f4960d150b71b4102c14"}]
+    f, d = waechter.analyse(states, reg, [], [FRITZ, DWD], [], NOW, networks=["192.168.68.67/24"])["findings"][0]["entries"]
+    assert "Unter 192.168.0.124 antwortet kein Gerät" in f["why"] and "anderen Netz (192.168.68.67)" in f["why"] and "neue Adresse" in f["why"]
+    assert "„Altes Handy“ meldet keinen Standort" in d["why"] and "cf06" not in d["why"]
+    assert f["url"] == "/config/integrations/integration/fritz"
+
+
+def test_ursachen_erkennen():
+    why = lambda reason, **kw: waechter.entry_why({"domain": "x", "reason": reason, **kw}, ["192.168.68.67/24"])
+    for dom, reason in (("met", "Update of data from the web site failed: "), ("radio_browser", "Could not connect to Radio Browser")):
+        assert why(reason, domain=dom).startswith("Der Dienst im Internet antwortet gerade nicht")
+    assert "eingeschaltet" in why("Timeout connecting to 192.168.68.20") and "anderen Netz" not in why("Timeout connecting to 192.168.68.20")
+    assert "Anmeldung wird abgelehnt" in why("401 Unauthorized") and "Zugangsdaten" in why("Invalid credentials")
+    assert "api.example.com ist gerade nicht erreichbar" in why("Cannot connect to host api.example.com:443")
+    assert why("Connection failed").startswith("Das Gerät antwortet nicht") and "Protokoll" in why("")
+    assert why("Unknown model 5").startswith("Home Assistant meldet: Unknown model 5")
+
+
+def test_punkt_bleibt_stehen_waehrend_home_assistant_es_neu_versucht():
+    """22.12.2026 am Hub: „Neu laden“ beim Repeater, und der Punkt war 90 Sekunden weg, als wäre er behoben."""
+    erst = waechter.analyse([], [], [], [FRITZ], [], NOW, networks=["192.168.68.67/24"])
+    for zustand in ("setup_in_progress", "not_loaded"):
+        lauf = {**FRITZ, "state": zustand, "reason": None}
+        r = waechter.analyse([], [], [], [lauf], [], NOW, known=erst["broken"])
+        assert r["findings"][0]["entries"][0]["why"] == erst["findings"][0]["entries"][0]["why"] and r["reload"] == []
+        h = waechter.analyse([], [], [], [lauf], [], NOW, known=erst["broken"], hidden=["integration:f1"])
+        assert h["findings"] == [] and len(h["hidden"]) == 1 and "f1" in h["broken"]
+        assert waechter.analyse([], [], [], [lauf], [], NOW)["findings"] == []          # nie gescheitert: nur ein normaler Start
+    assert waechter.analyse([], [], [], [{**FRITZ, "state": "loaded"}], [], NOW, known=erst["broken"])["findings"] == []
+
+
+def test_nicht_gestartete_integrationen_ueberstehen_den_neustart_der_app(tmp_path, monkeypatch):
+    """Der Repeater ist über die Hälfte der Zeit „setup_in_progress“: Nach einem Neustart fehlte er sonst in der Liste."""
+    monkeypatch.setattr(waechter, "STATE_FILE", tmp_path / "w.json")
+    waechter.save_state({"last": {"ts": 1}})
+    waechter.remember(waechter.analyse([], [], [], [FRITZ], [], NOW))
+    assert list(waechter.known_broken()) == ["f1"] and waechter.load_state()["last"] == {"ts": 1}
+    waechter.remember(waechter.analyse([], [], [], [{**FRITZ, "state": "loaded"}], [], NOW, known=waechter.known_broken()))
+    assert waechter.known_broken() == {}
+
+
+def test_netze_des_hubs():
+    async def ha(typ):
+        return {"adapters": [{"enabled": True, "ipv4": [{"address": "192.168.68.67", "network_prefix": 24}]},
+                             {"enabled": False, "ipv4": [{"address": "172.30.32.1", "network_prefix": 23}]}]}
+
+    async def kaputt(typ):
+        raise RuntimeError
+    assert asyncio.run(waechter.hub_networks(ha)) == ["192.168.68.67/24"] and asyncio.run(waechter.hub_networks(kaputt)) == []
+
+
+def test_gescheiterte_sicherung_direkt_neu_starten():
+    """Fund 22.12.2026: Leitung beim Hochladen abgerissen. Unter Reparaturen stand nur „Öffnen“, ohne dass sich dort etwas tun ließ."""
+    i = {"domain": "backup", "issue_id": "automatic_backup_failed", "translation_key": "automatic_backup_failed_upload_agents",
+         "translation_placeholders": {"failed_agents": "Haglo Cloud"}}
+    r = waechter.issue_ref(i)
+    assert r["backup"] is True and r["name"] == "Automatische Sicherung kam nicht an: Haglo Cloud"
+    assert "backup" not in waechter.issue_ref({"domain": "hue", "issue_id": "x", "title": "Y"})

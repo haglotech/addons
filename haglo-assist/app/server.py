@@ -143,7 +143,7 @@ async def _backend_request(session, method: str, path: str, body, headers: dict,
                 data = {}
             if r.status != 200 or not data.get("ok"):
                 raise BackendError(data.get("error") or "backend_error",
-                                   data.get("message") or f"Haglo-Server antwortet mit Fehler {r.status}.",
+                                   data.get("message") or f"Der Haglo-Server hat gerade ein Problem (Fehler {r.status}). Bitte in ein paar Minuten noch einmal versuchen.",
                                    r.status, data)
             return data
     except (aiohttp.ClientError, TimeoutError):
@@ -330,15 +330,15 @@ async def welcome_setup(session, prefs: dict) -> None:
         panels = await ha.call("get_panels")
         if slug not in panels:
             raise RuntimeError("Eintrag in der Seitenleiste noch nicht da")
-        if not ((await ha.call("frontend/get_system_data", key="sidebar")) or {}).get("value"):
+        if not await system_data(ha, "sidebar"):
             order = ["lovelace", slug] + [k for k in panels if k not in ("lovelace", slug)]
-            await ha.call("frontend/set_system_data", key="sidebar", value={"panelOrder": order, "hiddenPanels": []})
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+            await set_system_data(ha, "sidebar", {"panelOrder": order, "hiddenPanels": []})
+        core_data = await system_data(ha, "core")
         if core_data.get("default_panel") in (None, "", "home", "lovelace") and "default_panel_before" not in prefs:
             prefs["default_panel_before"] = core_data.get("default_panel") or ""
             prefs["default_panel_since"] = int(time.time())
             write_prefs(prefs)
-            await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": slug})
+            await set_system_data(ha, "core", {**core_data, "default_panel": slug})
         await ha.call("call_service", domain="persistent_notification", service="create", service_data={
             "notification_id": WELCOME_ID, "title": "Danke für deinen Kauf bei Haglo",
             "message": (f"Auf deinem Gerät ist **Haglo Assist** schon eingerichtet. Sag in einem Satz, was du brauchst – "
@@ -354,12 +354,12 @@ async def welcome_done(session) -> str:
     try:
         slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
         async with HAClient(session) as ha:
-            core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+            core_data = await system_data(ha, "core")
             if core_data.get("default_panel") == slug:      # nur zurückstellen, wenn es noch unsere Einstellung ist
                 value = {k: v for k, v in core_data.items() if k != "default_panel"}
                 if prefs["default_panel_before"]:
                     value["default_panel"] = prefs["default_panel_before"]
-                await ha.call("frontend/set_system_data", key="core", value=value)
+                await set_system_data(ha, "core", value)
             await ha.call("call_service", domain="persistent_notification", service="dismiss",
                           service_data={"notification_id": WELCOME_ID})
     except Exception as e:
@@ -396,7 +396,7 @@ async def show_start_page(session, ha: "HAClient", path: str | None) -> bool:
     if path is None:
         return False                # klassische Übersicht: ist schon die Startseite
     prefs = load_prefs()
-    core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+    core_data = await system_data(ha, "core")
     current = core_data.get("default_panel")
     if "default_panel_before" in prefs:
         # Willkommens-Phase: Haglo Assist ist noch Startseite – danach geht es auf die gebaute Seite
@@ -407,9 +407,10 @@ async def show_start_page(session, ha: "HAClient", path: str | None) -> bool:
         return False
     if current not in BUILTIN_START:
         return False
+    if not await set_system_data(ha, "core", {**core_data, "default_panel": path}):
+        return False
     prefs["start_before"] = current or ""
     write_prefs(prefs)
-    await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": path})
     return True
 
 
@@ -422,12 +423,12 @@ async def reset_start_page(ha: "HAClient") -> None:
     if prefs.get("default_panel_before") == START_PATH:
         prefs["default_panel_before"] = before
     else:
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+        core_data = await system_data(ha, "core")
         if core_data.get("default_panel") == START_PATH:    # nur zurückstellen, wenn es noch unsere Einstellung ist
             value = {k: v for k, v in core_data.items() if k != "default_panel"}
             if before:
                 value["default_panel"] = before
-            await ha.call("frontend/set_system_data", key="core", value=value)
+            await set_system_data(ha, "core", value)
     write_prefs(prefs)
 
 
@@ -775,7 +776,7 @@ async def selftest(app) -> None:
 def trial_info(status: dict | None) -> dict:
     """Übersetzt den Backend-Status in das Format, das die Oberfläche erwartet."""
     if status is None:
-        return {"accepted": False, "days_left": 30, "requests_left": 30, "expired": False, **FALLBACK_URLS}
+        return {"accepted": False, "unknown": True, "days_left": 30, "requests_left": 30, "expired": False, **FALLBACK_URLS}
     return {
         "accepted": status["accepted"],
         "days_left": status["days_left"],
@@ -862,6 +863,27 @@ class HAError(Exception):
     def __init__(self, code, message):
         super().__init__(f"{code}: {message}")
         self.code = code
+
+
+async def system_data(ha: "HAClient", key: str) -> dict:
+    """Startseite und Seitenleiste für alle Benutzer. Ältere Fassungen von Home Assistant kennen das nicht: Dort meldete
+    Haglo Assist beim Bauen eines Dashboards „Unknown command“, obwohl die Seite längst gespeichert war."""
+    try:
+        return ((await ha.call("frontend/get_system_data", key=key)) or {}).get("value") or {}
+    except HAError as e:
+        if e.code != "unknown_command":
+            raise
+        return {}
+
+
+async def set_system_data(ha: "HAClient", key: str, value) -> bool:
+    try:
+        await ha.call("frontend/set_system_data", key=key, value=value)
+        return True
+    except HAError as e:
+        if e.code != "unknown_command":
+            raise
+        return False
 
 
 async def collect_entities(ha: HAClient) -> list[dict]:
@@ -1869,20 +1891,10 @@ async def system_messages(session) -> list[str]:
     lines: list[str] = []
     try:
         async with HAClient(session) as ha:
-            issues = [i for i in (await ha.call("repairs/list_issues") or {}).get("issues", []) if not i.get("ignored")]
-            titles = {}
-            domains = sorted({i.get("domain") for i in issues if i.get("domain")})
-            if domains:
-                try:
-                    res = (await ha.call("frontend/get_translations", language="de", category="issues", integration=domains)).get("resources", {})
-                    titles = {k: v for k, v in res.items() if k.endswith(".title")}
-                except Exception:
-                    pass
-            for i in issues[:15]:
-                key = i.get("translation_key") or i.get("issue_id")
-                title = titles.get(f"component.{i.get('domain')}.issues.{key}.title") or str(key).replace("_", " ")
-                for k, v in (i.get("translation_placeholders") or {}).items():
-                    title = title.replace("{" + k + "}", str(v))
+            issues = [i for i in waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []), await free_space(session))
+                      if not i.get("ignored")]
+            for i in (await waechter.issue_titles(ha.call, issues))[:15]:
+                title = i.get("title") or waechter.issue_text(i)
                 fix = ""
                 if i.get("is_fixable"):
                     opts = await repair_options(session, i.get("domain"), i.get("issue_id"))
@@ -1907,7 +1919,7 @@ async def system_messages(session) -> list[str]:
         async with HAClient(session) as ha:
             pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
                                   await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
-                                  [], machine=await machine(session))
+                                  [], machine=await machine(session), hidden=load_prefs().get("problems_hidden"), known=waechter.known_broken())
         for f in pr["findings"]:
             if f["kind"] == "integration":
                 for e in f.get("entries", []):
@@ -2249,26 +2261,19 @@ async def entry_by_id(session, entry_id: str) -> dict | None:
 
 
 RELOAD_WAIT = 25      # Sekunden, die wir nach dem Neuladen auf „läuft“ warten
+RELOAD_PATIENT = 300  # im Hintergrund: so lange, wie Home Assistant noch startet (FRITZ-Repeater brauchen über 2 Minuten)
 
 
-def reload_hint(domain: str, state: str, reason: str) -> str:
+def reload_hint(e: dict) -> str:
     """Ehrlicher Hinweis, was man selbst tun kann, wenn eine Integration nach dem Neuladen nicht läuft."""
-    reason = re.sub(r"\b[0-9a-f]{32}\b", "deinem Gerät", reason)      # interne IDs nicht zeigen
-    r = f" (Home Assistant meldet: {reason[:160]})" if reason else ""
-    # Wo wir die Ursache kennen: nur der nächste Schritt, ohne die englische Meldung von Home Assistant
-    if domain == "dwd_weather_warnings":
-        return ("läuft noch nicht, weil der Standort deines Handys fehlt. So geht's: In der Home-Assistant-App am Handy "
-                "den Standort auf „Immer“ erlauben – oder in der Integration einen festen Ort einstellen.")
-    if domain == "fritz":
-        return ("läuft noch nicht, weil die FRITZ!Box nicht antwortet. So geht's: Prüfe, ob das Gerät eingeschaltet und im "
-                "Netz ist und ob Benutzer und Passwort in der Integration noch stimmen.")
-    if state == "setup_in_progress":
-        return "startet noch – das dauert bei diesem Gerät länger. Schau in ein paar Minuten noch einmal nach."
-    return "startet weiterhin nicht" + r + ". Öffne die Integration, dort steht, was ihr fehlt."
+    if e.get("state") == "setup_in_progress":
+        return "startet noch, das dauert bei diesem Gerät länger. Schau in ein paar Minuten noch einmal nach."
+    return "läuft noch nicht. " + waechter.entry_why(e)
 
 
-async def reload_verified(session, entry_id: str, domain: str) -> tuple[bool, str]:
-    """Lädt eine Integration neu und meldet erst „läuft wieder“, wenn Home Assistant sie wirklich geladen hat."""
+async def reload_verified(session, entry_id: str, patient: float = 0) -> tuple[bool, str]:
+    """Lädt eine Integration neu und meldet erst „läuft wieder“, wenn Home Assistant sie wirklich geladen hat.
+    patient: so viele Sekunden zusätzlich warten, solange der Start noch läuft."""
     restart = False
     try:
         status, res = await core(session, "POST", f"/config/config_entries/entry/{entry_id}/reload", timeout=90)
@@ -2282,14 +2287,14 @@ async def reload_verified(session, entry_id: str, domain: str) -> tuple[bool, st
     e, deadline = None, time.monotonic() + RELOAD_WAIT
     while True:
         e = await entry_by_id(session, entry_id)
-        if not e or e.get("state") == "loaded" or time.monotonic() > deadline:
+        if not e or e.get("state") == "loaded" or time.monotonic() > deadline + (patient if e.get("state") in waechter.BETWEEN else 0):
             break
         await asyncio.sleep(2)
     if not e:
         return False, "nach dem Neuladen nicht mehr gefunden"
     if e.get("state") == "loaded":
         return True, "läuft wieder"
-    return False, reload_hint(domain or e.get("domain") or "", str(e.get("state") or ""), str(e.get("reason") or ""))
+    return False, reload_hint(e)
 
 
 async def repair_plan(session, steps: list[dict]) -> list[dict]:
@@ -2376,7 +2381,7 @@ async def repair_plan(session, steps: list[dict]) -> list[dict]:
 
 async def repair_apply(session, steps: list[dict]) -> list[dict]:
     """Führt die bestätigten Schritte aus. Gibt je Schritt eine Zeile für den Verlauf zurück."""
-    done, updates, restarted = [], [], False
+    done, updates, selbst, restarted = [], [], [], False
     for st in await repair_plan(session, steps):
         if st["art"] == "energie_einstellen":
             if restarted or any(str(x).startswith("uid:") for v in st["rollen"].values() for x in fw.liste(v)):
@@ -2394,18 +2399,15 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
                 break
             continue
         if st["art"] == "integration_neu_laden":
-            ok, sub = await reload_verified(session, st["eintrag"], st.get("domain") or "")
+            ok, sub = await reload_verified(session, st["eintrag"])
         elif st["art"] == "hinweis":
             ok, sub = True, st["sub"]
         elif st["art"] == "update_installieren":
-            eid = st["entity_id"]
-            if "haglo" in eid or eid.endswith("home_assistant_core_update"):
-                # Home Assistant / Haglo Assist starten dabei neu: zuletzt und im Hintergrund
-                updates.append(st)
-                ok, sub = True, "wird installiert – danach startet " + ("Haglo Assist" if "haglo" in eid else "Home Assistant") + " neu"
-            else:
-                # Erst „erledigt“, wenn die neue Version wirklich drauf ist (früher: Fehler wurden verschluckt)
-                ok, sub = await install_update(session, st)
+            # Ein Weg für alle Updates: derselbe Auftrag wie „Einspielen“, mit Stand je Zeile (Firmware per Funk
+            # braucht eine halbe Stunde, so lange kann eine Antwort im Chat nicht warten)
+            own = "haglo_assist" in st["entity_id"]
+            (selbst if own else updates).append(st["entity_id"])
+            ok, sub = True, "wird eingespielt, danach startet Haglo Assist neu" if own else "wird eingespielt, den Stand siehst du unter Updates"
         elif st["art"] == "reparatur_ignorieren":
             async with HAClient(session) as ha:
                 await ha.call("repairs/ignore_issue", domain=st["domain"], issue_id=st["issue_id"], ignore=True)
@@ -2485,18 +2487,158 @@ async def repair_apply(session, steps: list[dict]) -> list[dict]:
         if not ok and st["art"] not in ("update_installieren", "integration_neu_laden"):
             break        # ein fehlgeschlagenes Update oder Neuladen hält die anderen, unabhängigen Schritte nicht auf
     if updates:
-        asyncio.create_task(install_updates(session, updates))
+        try:
+            await job_start(session, updates)
+        except RuntimeError as e:
+            for d in done:
+                if d["url"] == "/config/updates" and "unter Updates" in d["sub"]:
+                    d.update(sub=str(e), failed=True)
+    if selbst:
+        async def danach():
+            if JOB_TASK.get("t"):
+                await asyncio.wait({JOB_TASK["t"]})
+            await backup_idle(session, lambda *a: None)
+            await self_update_go(session, selbst[0])
+        SELF_UPDATE["task"] = asyncio.create_task(danach())
     return done
 
 
-MARKETPLACE_HINT = ("nicht installiert: Der Marketplace ist noch nicht freigegeben. Öffne einmal Einstellungen → "
-                    "Marketplace und bestätige den Hinweis dort, danach klappt das Update.")
-
+MARKETPLACE_HINT = "nicht installiert: Bestätige einmal den Hinweis im Marketplace von Home Assistant, danach klappt das Update"
 
 SETTLE = 90          # so lange nach einem Update warten, bevor geprüft wird, ob noch alles läuft
+POLL = 10            # so oft nachsehen, wie weit ein Update ist
+QUIET = 20           # so lange nach dem Aufruf auf die neue Version warten, wenn Home Assistant nichts mehr tut …
+FW_QUIET = 240       # … und bei Geräten: Sie starten nach dem Übertragen neu und melden sich erst dann wieder
+UPDATE_LIMIT = 3600
+FW_LIMIT = 6 * 3600  # Firmware per Funk (Matter, Zigbee, Z-Wave) dauert je Gerät leicht eine halbe Stunde
+BACKUP_LIMIT = 3 * 3600
+# Diese Apps tragen das Funknetz. Startet eine davon neu, reißt eine laufende Firmware-Übertragung ab.
+RADIO_APP = re.compile(r"matter|openthread|otbr|thread|zigbee|z2m|z.?wave|deconz|silabs|silicon|multiprotocol|bluetooth", re.I)
 
 
-async def install_update(session, st: dict, wait: int = 900) -> tuple[bool, str]:
+def update_error(msg: str) -> str:
+    """Fehler von Home Assistant beim Einspielen in Klartext, mit dem nächsten Schritt."""
+    m = msg.lower()
+    if "marketplace" in m and "warning" in m:
+        return MARKETPLACE_HINT
+    if "free space" in m or "no space left" in m:
+        return "nicht installiert: Auf dem Hub ist zu wenig Speicher frei. Lösche unter Backups alte Sicherungen, dann klappt es"
+    if "backup manager busy" in m:
+        return "nicht installiert: Es läuft gerade eine Sicherung. Danach noch einmal einspielen"
+    if "rate limit" in m:
+        return "nicht installiert: GitHub lässt gerade keine weiteren Abrufe zu. In einer Stunde noch einmal versuchen"
+    if "not healthy" in m or "unhealthy" in m:
+        return "nicht installiert: Home Assistant hat ein Problem am System gefunden und sperrt Updates. Unter Reparaturen steht, welches"
+    if re.search(r"not (ready|reachable|available)|unreachable|unavailable|did not respond|timed? ?out", m):
+        return "nicht installiert: Das Gerät antwortet gerade nicht. Prüfe Strom oder Batterie und versuche es dann noch einmal"
+    if re.search(r"connect|network|dns|resolve|download", m):
+        return "nicht installiert: Der Download hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal"
+    return f"nicht installiert. Home Assistant meldet: {redact(msg)[:200]}" if msg else "nicht installiert: Home Assistant nennt keinen Grund"
+
+
+async def update_state(session, eid: str) -> dict | None:
+    """Das Update-Element – None, solange Home Assistant nicht antwortet (z. B. während eines Neustarts)."""
+    try:
+        status, ent = await core(session, "GET", f"/states/{eid}")
+    except (asyncio.TimeoutError, aiohttp.ClientError, OSError):
+        return None
+    return ent if status == 200 and isinstance(ent, dict) and ent.get("state") else None
+
+
+def update_done(ent: dict | None) -> bool:
+    a = (ent or {}).get("attributes") or {}
+    return bool(ent) and (ent.get("state") == "off" or bool(a.get("installed_version")) and a.get("installed_version") == a.get("latest_version"))
+
+
+def update_percent(a: dict) -> int | None:
+    """Fortschritt in Prozent, sofern Home Assistant einen kennt (ältere Fassungen melden ihn in in_progress)."""
+    p = a.get("update_percentage")
+    if p is None and not isinstance(a.get("in_progress"), bool):
+        p = a.get("in_progress")
+    return int(p) if isinstance(p, (int, float)) and not isinstance(p, bool) else None
+
+
+async def ha_ready(session, limit: int = 1800) -> bool:
+    """Wartet, bis Home Assistant antwortet und fertig gestartet ist."""
+    end = time.monotonic() + limit
+    while True:
+        try:
+            async with HAClient(session) as ha:
+                if ((await ha.call("get_config")) or {}).get("state", "RUNNING") == "RUNNING":
+                    return True
+        except Exception:
+            pass
+        if time.monotonic() > end:
+            return False
+        await asyncio.sleep(5)
+
+
+async def backup_busy(session) -> bool:
+    try:
+        async with HAClient(session) as ha:
+            return ((await ha.call("backup/info")) or {}).get("state") not in (None, "idle")
+    except HAError:
+        return False              # ohne Sicherungs-Integration gibt es nichts abzuwarten
+    except Exception:
+        return False
+
+
+async def backup_idle(session, note) -> bool:
+    """Läuft schon eine Sicherung, lehnt Home Assistant jede weitere ab, auch die vor einem Update. Also abwarten."""
+    end = time.monotonic() + BACKUP_LIMIT
+    while await backup_busy(session):
+        p = cloud.upload_progress()
+        pct = f" (lädt in die Haglo Cloud, {min(99, int(p['done'] * 100 / p['total']))} %)" if p.get("state") == "upload" and p.get("total") else ""
+        note("wartet, bis die laufende Sicherung fertig ist" + pct)
+        if time.monotonic() > end:
+            return False
+        await asyncio.sleep(POLL)
+    return True
+
+
+async def update_registry(session) -> dict:
+    try:
+        async with HAClient(session) as ha:
+            return {e.get("entity_id"): e for e in await ha.call("config/entity_registry/list") or []}
+    except Exception as e:
+        print(f"[Updates] Herkunft der Updates nicht lesbar: {e}", flush=True)
+        return {}
+
+
+async def radio_transfers(session, core_only: bool, reg: dict) -> list[tuple[str, dict]]:
+    """Geräte, die gerade Firmware bekommen und die ein Neustart stören würde. core_only: Nur Home Assistant startet
+    neu. Das stört Matter nicht (dort überträgt die App Matter Server), wohl aber Zigbee und andere."""
+    out = []
+    for x in await all_states(session):
+        a, plat = x.get("attributes") or {}, (reg.get(x["entity_id"]) or {}).get("platform")
+        if x["entity_id"].startswith("update.") and a.get("in_progress") and a.get("device_class") == "firmware" \
+                and plat != "demo" and not (core_only and plat == "matter"):
+            out.append((x["entity_id"], a))
+    return out
+
+
+async def radio_idle(session, eid: str, title: str, note) -> None:
+    """Wartet mit einem Update, das neu startet, solange Geräte gerade Firmware per Funk bekommen."""
+    core_only = eid.endswith("home_assistant_core_update")
+    if not core_only and not eid.endswith("home_assistant_operating_system_update") and not RADIO_APP.search(f"{eid} {title}"):
+        return
+    reg, last, moved = await update_registry(session), None, time.monotonic()
+    while True:
+        try:
+            busy = await radio_transfers(session, core_only, reg)
+        except Exception:
+            return
+        now = [(e, a.get("update_percentage")) for e, a in busy]
+        if now != last:
+            last, moved = now, time.monotonic()
+        if not busy or time.monotonic() - moved > 1800:
+            return                # fertig, oder seit einer halben Stunde bewegt sich nichts mehr: nicht ewig aufhalten
+        pct = update_percent(busy[0][1])
+        note(f"wartet, bis {update_name(*busy[0])} die Firmware übertragen hat" + (f" ({pct} %)" if pct is not None else ""))
+        await asyncio.sleep(POLL)
+
+
+async def install_update(session, st: dict, wait: int = UPDATE_LIMIT, note=None) -> tuple[bool, str]:
     """Ein Update einspielen, prüfen, ob die neue Version wirklich installiert ist, und mit Assist PRO
     außerdem, ob danach noch alles läuft (sonst automatisch zurück, siehe safe_check)."""
     eid = st["entity_id"]
@@ -2518,13 +2660,16 @@ async def install_update(session, st: dict, wait: int = 900) -> tuple[bool, str]
         s1, e1 = await core(session, "GET", f"/states/{eid}")
         if s1 == 200 and (e1.get("attributes") or {}).get("latest_version") == skip:
             return False, f"Version {skip} übersprungen: Sie lief an diesem Hub schon einmal nicht sauber und wurde zurückgenommen"
-    ok, msg = await install_update_raw(session, st, wait)
-    if ok and guard and guard["kind"][0] in ("app", "marketplace", "other"):
+    ok, msg = await install_update_raw(session, st, wait, note)
+    # Marketplace nicht prüfen: Das Neue gilt erst nach einem Neustart von Home Assistant
+    if ok and guard and guard["kind"][0] in ("app", "other"):
         try:
+            if note:
+                note(msg + ". Ich prüfe noch, ob alles läuft …")
             return await safe_check(session, eid, guard, msg)
         except Exception as e:
             print(f"[Sichere Updates] Prüfung fehlgeschlagen: {e}", flush=True)
-    return ok, msg
+    return bool(ok), msg
 
 
 async def safe_check(session, eid: str, g: dict, msg: str) -> tuple[bool, str]:
@@ -2576,80 +2721,123 @@ async def safe_check(session, eid: str, g: dict, msg: str) -> tuple[bool, str]:
     return res
 
 
-async def install_update_raw(session, st: dict, wait: int = 900) -> tuple[bool, str]:
-    eid = st["entity_id"]
+async def install_update_raw(session, st: dict, wait: int = UPDATE_LIMIT, note=None) -> tuple[bool | None, str]:
+    """Spielt ein Update ein und bleibt dran, bis die neue Version wirklich drauf ist. Viele Geräte melden den Aufruf
+    sofort als erledigt und übertragen dann noch eine halbe Stunde (Fund 22.12.2026: Heizkörper-Thermostate standen
+    als „nicht installiert“ da, während die Firmware lief).
+    note(text, prozent) zeigt den Stand. None statt True/False: Die Verbindung brach ab, weil gerade neu gestartet wird."""
+    note = note or (lambda text, pct=None: None)
+    for attempt in range(4):
+        if st.get("backup") and not st.get("watch") and not await backup_idle(session, note):
+            return False, "nicht installiert: Seit Stunden läuft eine Sicherung. Danach noch einmal einspielen"
+        ok, msg = await update_watch(session, st, wait, note)
+        if ok is not False or "backup manager busy" not in msg.lower():
+            break
+        note("wartet, bis die laufende Sicherung fertig ist")
+        await asyncio.sleep(POLL)          # genau dazwischen hat eine andere Sicherung angefangen
+    return (ok, msg) if ok is not False or msg.startswith("nicht ") or msg.startswith("dauert ") else (False, update_error(msg))
+
+
+async def update_watch(session, st: dict, wait: int, note) -> tuple[bool | None, str]:
+    """Ein Versuch: aufrufen (außer es läuft schon, watch) und beobachten. Fehler von Home Assistant im Original."""
+    eid, fw = st["entity_id"], bool(st.get("firmware"))
     body = {"entity_id": eid, **({"backup": True} if st.get("backup") else {})}
-    try:
+
+    async def go():
         async with HAClient(session) as ha:
-            await asyncio.wait_for(ha.call("call_service", domain="update", service="install", service_data=body), wait)
-    except asyncio.TimeoutError:
-        return False, "dauert länger als 15 Minuten – läuft vielleicht noch, bitte unter Einstellungen → Updates prüfen"
-    except HAError as e:
-        msg = str(e).split(": ", 1)[-1]
-        print(f"Update {eid}: {msg}", flush=True)
-        if "marketplace" in msg.lower() and "warning" in msg.lower():
-            return False, MARKETPLACE_HINT
-        return False, f"nicht installiert: {msg[:200] or 'Fehler ohne Angabe'}"
-    except Exception as e:
-        return False, f"nicht installiert: {str(e)[:200]}"
-    status, ent = await core(session, "GET", f"/states/{eid}")
-    a = ent.get("attributes", {}) if status == 200 and isinstance(ent, dict) else {}
-    if status == 200 and (ent.get("state") == "off" or a.get("installed_version") == a.get("latest_version")):
-        return True, f"installiert, jetzt Version {a.get('installed_version')}"
-    if a.get("in_progress"):
-        return False, "läuft noch – bitte gleich unter Einstellungen → Updates nachsehen"
-    return False, f"nicht installiert: Version ist weiter {a.get('installed_version') or 'unbekannt'}"
+            await ha.call("call_service", domain="update", service="install", service_data=body)
 
-
-async def install_updates(session, steps: list[dict]) -> None:
-    """Spielt Updates nacheinander ein. Home Assistant selbst und Haglo Assist zuletzt – danach wird neu gestartet."""
-    last = lambda st: ("haglo" in st["entity_id"], st["entity_id"].endswith("home_assistant_core_update"))
-    for st in sorted(steps, key=last):
-        body = {"entity_id": st["entity_id"], **({"backup": True} if st.get("backup") else {})}
-        try:
-            status, res = await core(session, "POST", "/services/update/install", body, timeout=1800)
-            print(f"Update {st['entity_id']}: {status}")
-        except Exception as e:
-            # beim Update von Home Assistant selbst oder dieser App bricht die Verbindung ab – das ist der Neustart
-            print(f"Update {st['entity_id']}: {type(e).__name__} {e}")
+    ent = await update_state(session, eid)
+    already = st.get("watch") or bool(((ent or {}).get("attributes") or {}).get("in_progress"))
+    task = None if already else asyncio.create_task(go())
+    begin, quiet, first = time.monotonic(), None, True
+    text = "wird auf das Gerät übertragen" if fw else "wird installiert"
+    try:
+        while True:
+            if task and not task.done():
+                await asyncio.wait({task}, timeout=POLL)
+            elif not first:
+                await asyncio.sleep(POLL)
+            first = False
+            err = task.exception() if task and task.done() else None
+            ent = await update_state(session, eid)
+            a = (ent or {}).get("attributes") or {}
+            if update_done(ent) and (task is None or task.done() or fw):
+                return True, f"installiert, jetzt Version {a.get('installed_version')}"
+            running = bool(a.get("in_progress"))
+            if err and not isinstance(err, HAError) and st.get("restarts"):
+                return None, ""
+            if isinstance(err, HAError) and not running:
+                msg = str(err).split(": ", 1)[-1]
+                print(f"Update {eid}: {msg}", flush=True)
+                return False, msg or "nicht installiert: Home Assistant nennt keinen Grund"
+            now = time.monotonic()
+            if running:
+                quiet, pct = None, update_percent(a)
+                note(text + (f" · {pct} %" if pct is not None else " …"), pct)
+            elif ent is None:
+                quiet = None          # Home Assistant startet gerade neu: weiter warten, das zählt nicht als Stillstand
+            elif task is None or task.done():
+                quiet = quiet or now
+                if fw and ent.get("state") == "unavailable":
+                    note("übertragen, das Gerät startet gerade neu …")
+                if now - quiet >= (FW_QUIET if fw else QUIET):
+                    if ent.get("state") == "unavailable":
+                        return False, "nicht bestätigt: Das Gerät meldet sich gerade nicht. Prüfe Strom oder Batterie und sieh später noch einmal nach"
+                    return False, f"nicht installiert: Version ist weiter {a.get('installed_version') or 'unbekannt'}"
+            if now - begin > wait:
+                return False, f"dauert länger als {round(wait / 3600)} {'Stunde' if wait < 5400 else 'Stunden'}. Sieh später unter Updates noch einmal nach"
+    finally:
+        if task and not task.done():
+            task.cancel()
 
 
 # ---------------------------------------------------------------- Direkt ausführen (ohne KI)
 # „Einspielen“ bei Updates und „Neu laden“ bei Integrationen laufen direkt am Hub: kein Umweg über den Chat,
 # keine Obergrenze von Schritten, Fortschritt je Zeile. Der Auftrag läuft im Hintergrund weiter, auch wenn die
-# Seite zu ist oder Home Assistant zwischendurch neu startet; die Oberfläche fragt den Stand ab.
+# Seite zu ist, Home Assistant neu startet oder der ganze Hub: Nach dem Start dieser App geht es dort weiter,
+# wo es aufgehört hat (jeder Punkt wird höchstens einmal angestoßen).
+# Reihenfolge: Marketplace (dafür muss die Seite offen sein), Apps, Supervisor, Home Assistant, Betriebssystem und
+# ganz am Ende Firmware per Funk, damit kein Neustart die Übertragung abreißt.
 JOB_FILE = Path("/data/job.json")
 JOB: dict = {}
 JOB_TASK: dict = {}
+JOB_RESUMES = 6                  # so oft darf ein Auftrag nach einem Neustart weiterlaufen (Schutz vor Schleifen)
+JOB_MAX_AGE = 12 * 3600
+USER_WAIT = 60                   # so lange auf die offene Seite warten (Marketplace-Updates laufen unter dem Benutzer)
+FW_PARALLEL = {"matter": 6}      # Matter verträgt mehrere Übertragungen zugleich, andere Funknetze nacheinander
 
 
-def job_rank(eid: str) -> int:
-    """Reihenfolge: normale Updates zuerst, dann Supervisor, Home Assistant, Betriebssystem (startet den Hub neu)."""
+def job_rank(eid: str, how: str = "") -> int:
+    if how == "firmware":
+        return 5
     if eid.endswith("home_assistant_operating_system_update"):
-        return 3
+        return 4
     if eid.endswith("home_assistant_core_update"):
-        return 2
+        return 3
     if eid.endswith("home_assistant_supervisor_update"):
-        return 1
-    return 0
+        return 2
+    return 0 if how == "market" else 1
 
 
 def job_restarts(eid: str) -> str:
-    return {1: "Supervisor", 2: "Home Assistant", 3: "der Hub"}.get(job_rank(eid), "")
+    return {2: "der Supervisor", 3: "Home Assistant", 4: "der Hub"}.get(job_rank(eid), "")
 
 
 def job_public(job: dict) -> dict:
     items = job.get("items") or []
-    return {"id": job.get("id"), "kind": job.get("kind"), "running": bool(job.get("running")),
-            "started": job.get("started"), "finished": job.get("finished"),
-            "items": [{k: x.get(k) for k in ("key", "title", "state", "sub")} for x in items],
+    return {"id": job.get("id"), "running": bool(job.get("running")),
+            "started": job.get("started"), "finished": job.get("finished"), "restart": bool(job.get("restart")),
+            "items": [{k: x.get(k) for k in ("key", "title", "state", "sub", "pct", "user")} for x in items],
             "ok": sum(1 for x in items if x.get("state") == "ok"),
             "failed": sum(1 for x in items if x.get("state") == "fehler")}
 
 
 def job_save() -> None:
     try:
-        JOB_FILE.write_text(json.dumps(JOB))
+        tmp = JOB_FILE.with_suffix(".tmp")          # erst fertig schreiben, dann tauschen: übersteht einen Neustart mittendrin
+        tmp.write_text(json.dumps(JOB))
+        tmp.replace(JOB_FILE)
     except Exception as e:
         print(f"[Auftrag] nicht gespeichert: {e}", flush=True)
 
@@ -2658,40 +2846,37 @@ def job_load() -> dict:
     if not JOB and JOB_FILE.exists():
         try:
             JOB.update(json.loads(JOB_FILE.read_text()))
-            if JOB.get("running") and not JOB_TASK.get("t"):
-                # App wurde neu gestartet (z. B. Hub-Neustart nach Betriebssystem-Update): offene Zeilen gleich prüfen
-                JOB["running"] = False
-                JOB["recheck"] = True
         except Exception:
             JOB.clear()
     return JOB
 
 
-async def job_recheck(session) -> None:
-    """Zeilen, die auf einen Neustart warten oder durch einen Neustart der App offen blieben: Version jetzt prüfen."""
-    changed = False
-    for it in JOB.get("items") or []:
-        if it.get("state") not in ("neustart", "läuft", "wartet") or it.get("kind") != "update":
-            continue
-        try:
-            status, ent = await core(session, "GET", f"/states/{it['key']}")
-        except Exception:
-            continue          # Home Assistant noch nicht wieder da
-        if status != 200 or not isinstance(ent, dict):
-            continue
-        a = ent.get("attributes") or {}
-        if ent.get("state") == "off" or (a.get("latest_version") and a.get("installed_version") == a.get("latest_version")):
-            it["state"], it["sub"] = "ok", f"installiert, jetzt Version {a.get('installed_version')}"
-            changed = True
-        elif JOB.get("recheck") or (it.get("state") == "neustart" and time.time() - (it.get("t") or 0) > 1800):
-            it["state"], it["sub"] = "fehler", f"nicht installiert: Version ist weiter {a.get('installed_version') or 'unbekannt'}"
-            changed = True
-    if JOB.get("recheck") and not any(x.get("state") in ("neustart",) for x in JOB.get("items") or []):
-        JOB.pop("recheck", None)
-        JOB["finished"] = JOB.get("finished") or int(time.time())
-        changed = True
-    if changed:
-        job_save()
+def job_resume(session) -> bool:
+    """Nach einem Neustart dieser App: einen angefangenen Auftrag fortsetzen."""
+    if any("how" not in x for x in job_load().get("items") or []):       # Auftrag aus 1.2.4, anders aufgebaut
+        JOB.clear()
+        JOB_FILE.unlink(missing_ok=True)
+    if not JOB.get("running") or JOB_TASK.get("t"):
+        return False
+    JOB["resumed"] = JOB.get("resumed", 0) + 1
+    job_save()
+    JOB_TASK["t"] = asyncio.create_task(job_run(session))
+    return True
+
+
+def job_note(it: dict):
+    def note(text: str, pct: int | None = None) -> None:
+        if (it.get("sub"), it.get("pct")) != (text, pct):
+            it["sub"], it["pct"] = text, pct
+            job_save()
+    return note
+
+
+def job_set(it: dict, ok: bool, sub: str) -> None:
+    it["state"], it["sub"] = ("ok" if ok else "fehler"), sub
+    it.pop("pct", None)
+    it.pop("user", None)
+    job_save()
 
 
 async def job_plan_updates(session, ids: list[str]) -> list[dict]:
@@ -2699,96 +2884,221 @@ async def job_plan_updates(session, ids: list[str]) -> list[dict]:
     status, states = await core(session, "GET", "/states")
     if status != 200 or not isinstance(states, list):
         raise RuntimeError("Home Assistant hat die Liste der Updates nicht geliefert. Bitte gleich noch einmal versuchen.")
-    want = set(ids)
+    want, reg = set(ids), await update_registry(session)
     out = []
-    for ent in states:
-        eid = str(ent.get("entity_id") or "")
-        if not eid.startswith("update.") or ent.get("state") != "on" or (want and eid not in want) or "haglo_assist" in eid:
+    for ent, name in update_list(states, reg):
+        eid = ent["entity_id"]
+        if (want and eid not in want) or "haglo_assist" in eid:
             continue
         a = ent.get("attributes") or {}
-        name = a.get("title") or a.get("friendly_name") or eid
+        plat = (reg.get(eid) or {}).get("platform")
+        how = "firmware" if a.get("device_class") == "firmware" else "market" if plat == "marketplace" else ""
         feats = int(a.get("supported_features") or 0)
-        it = {"kind": "update", "key": eid, "backup": bool(feats & 8),
-              "title": f"{name} {a.get('installed_version') or '?'} → {a.get('latest_version') or '?'}"}
+        it = {"key": eid, "backup": bool(feats & 8), "how": how, "platform": plat,
+              "title": f"{name}{' Firmware' if how == 'firmware' else ''} {a.get('installed_version') or '?'} → {a.get('latest_version') or '?'}"}
         if not feats & 1:
-            it.update(state="fehler", sub="lässt sich nicht automatisch installieren – bitte unter Einstellungen → Updates")
-        elif a.get("in_progress"):
-            it.update(state="fehler", sub="wird gerade schon installiert")
+            it.update(state="fehler", sub="lässt sich nicht automatisch installieren. Bitte von Hand")
         else:
-            it.update(state="wartet", sub=("startet danach " + job_restarts(eid) + " neu") if job_rank(eid) else "")
+            it.update(state="wartet", sub=f"danach startet {job_restarts(eid)} neu" if job_restarts(eid) and not how else "")
         out.append(it)
-    return sorted(out, key=lambda x: (job_rank(x["key"]), x["title"].lower()))
+    return sorted(out, key=lambda x: (job_rank(x["key"], x["how"]), x["title"].lower()))
 
 
-async def job_plan_reloads(session, ids: list[str]) -> list[dict]:
-    out = []
-    for i in ids[:50]:
-        e = await entry_by_id(session, str(i))
-        if not e:
+async def job_restart_item(session, it: dict) -> None:
+    """Supervisor, Home Assistant, Betriebssystem: Die Verbindung bricht dabei ab, das ist normal. Danach warten, bis
+    alles wieder läuft, und die Version prüfen. Startet der ganze Hub neu, macht job_catch_up hier weiter."""
+    note = job_note(it)
+    if not it.get("called"):
+        await radio_idle(session, it["key"], it["title"], note)
+        if it.get("backup") and not await backup_idle(session, note):
+            return job_set(it, False, "nicht installiert: Seit Stunden läuft eine Sicherung. Danach noch einmal einspielen")
+        it["state"], it["called"] = "neustart", True
+        note(f"wird installiert, danach startet {job_restarts(it['key'])} neu")
+        job_save()
+        ok, msg = await install_update_raw(session, {"entity_id": it["key"], "backup": it.get("backup"), "restarts": True}, UPDATE_LIMIT, note)
+        if ok is not None:
+            if ok:
+                await ha_ready(session)
+            return job_set(it, ok, msg)
+    note("startet neu, gleich geht es weiter …")
+    await ha_ready(session)
+    end = time.monotonic() + 600          # nach dem Start liest Home Assistant die Versionen erst wieder ein
+    while True:
+        ent = await update_state(session, it["key"])
+        if update_done(ent):
+            return job_set(it, True, f"installiert, jetzt Version {(ent.get('attributes') or {}).get('installed_version')}")
+        if time.monotonic() > end and not ((ent or {}).get("attributes") or {}).get("in_progress"):
+            v = ((ent or {}).get("attributes") or {}).get("installed_version")
+            return job_set(it, False, f"nicht installiert: Version ist weiter {v or 'unbekannt'}")
+        await asyncio.sleep(POLL)
+
+
+async def job_market_item(session, it: dict) -> None:
+    """Marketplace: Home Assistant erlaubt die Installation nur einem Benutzer, der den Hinweis dort bestätigt hat, und
+    lehnt Apps wie diese ab. Darum ruft die offene Seite das Update unter dem angemeldeten Benutzer auf (marketStart),
+    hier wird nur zugesehen. it["user"]: offen → läuft → fertig oder ein Fehlertext."""
+    it["user"] = "offen"
+    job_save()
+    begin = time.monotonic()
+    while it.get("user") == "offen":
+        if time.monotonic() - begin > USER_WAIT:
+            return job_set(it, False, "nicht installiert: Lass Haglo Assist dafür geöffnet und spiele es noch einmal ein")
+        await asyncio.sleep(1)
+    note = job_note(it)
+    quiet = None
+    while True:
+        ent = await update_state(session, it["key"])
+        a = (ent or {}).get("attributes") or {}
+        if update_done(ent):
+            return job_set(it, True, f"installiert, jetzt Version {a.get('installed_version')}")
+        user = str(it.get("user") or "")
+        if user not in ("läuft", "fertig"):
+            return job_set(it, False, update_error(user))
+        if a.get("in_progress"):
+            quiet, pct = None, update_percent(a)
+            note("wird installiert" + (f" · {pct} %" if pct is not None else " …"), pct)
+        elif ent is not None:
+            quiet = quiet or time.monotonic()
+            if time.monotonic() - quiet > (QUIET if user == "fertig" else 300):
+                return job_set(it, False, f"nicht installiert: Version ist weiter {a.get('installed_version') or 'unbekannt'}")
+        await asyncio.sleep(min(POLL, 3))
+
+
+async def job_item(session, it: dict) -> None:
+    it["state"], it["t"] = "läuft", time.time()
+    it["sub"] = "wird installiert …"
+    job_save()
+    try:
+        if it.get("how") == "market":
+            return await job_market_item(session, it)
+        if job_restarts(it["key"]):
+            return await job_restart_item(session, it)
+        await radio_idle(session, it["key"], it["title"], job_note(it))
+        it["called"] = True
+        job_save()
+        ok, sub = await install_update(session, {"entity_id": it["key"], "backup": it.get("backup")}, UPDATE_LIMIT, job_note(it))
+        job_set(it, ok, sub)
+    except Exception as e:
+        print(f"[Auftrag] {it['key']}: {type(e).__name__} {e}", flush=True)
+        job_set(it, False, f"nicht geklappt: {err_text(e)[:200]}")
+
+
+async def job_firmware(session, items: list[dict]) -> None:
+    """Firmware per Funk, ganz zuletzt: je Funknetz eigene Warteschlange, Matter mehrere zugleich."""
+    gates: dict = {}
+
+    async def one(it):
+        plat = it.get("platform") or ""
+        async with gates.setdefault(plat, asyncio.Semaphore(FW_PARALLEL.get(plat, 1))):
+            watch, it["state"], it["called"] = bool(it.get("called")), "läuft", True
+            it["sub"] = "wird auf das Gerät übertragen …"
+            job_save()
+            try:
+                ok, sub = await install_update_raw(session, {"entity_id": it["key"], "backup": it.get("backup"), "firmware": True, "watch": watch},
+                                                   FW_LIMIT, job_note(it))
+            except Exception as e:
+                ok, sub = False, f"nicht geklappt: {err_text(e)[:200]}"
+            job_set(it, bool(ok), sub)
+    await asyncio.gather(*(one(x) for x in items))
+
+
+async def job_catch_up(session) -> None:
+    """Was beim Neustart dieser App gerade lief: nachsehen statt noch einmal anstoßen."""
+    old = time.time() - (JOB.get("started") or 0) > JOB_MAX_AGE or JOB.get("resumed", 0) > JOB_RESUMES
+    await ha_ready(session)
+    for it in JOB["items"]:
+        if old and it["state"] in ("wartet", "läuft", "neustart"):
+            job_set(it, False, "nicht mehr ausgeführt, weil der Hub zu oft oder zu lange weg war. Bitte noch einmal einspielen")
+        elif it["state"] not in ("läuft", "neustart") or it.get("how") == "firmware":
             continue
-        out.append({"kind": "reload", "key": e["entry_id"], "domain": e.get("domain") or "",
-                    "title": waechter.entry_info(e)["label"] or e.get("domain") or "", "state": "wartet", "sub": ""})
-    return out
+        elif not it.get("called") and it.get("how") != "market":
+            it["state"] = "wartet"                  # noch nicht angestoßen
+        elif job_restarts(it["key"]):
+            await job_restart_item(session, it)
+        else:
+            it.pop("user", None)
+            ok, sub = await update_watch(session, {"entity_id": it["key"], "watch": True}, UPDATE_LIMIT, job_note(it))
+            job_set(it, bool(ok), sub)
+
+
+async def job_needs_restart(session) -> bool:
+    """Neue Fassungen aus dem Marketplace gelten erst nach einem Neustart. Home Assistant legt dafür eine Meldung an."""
+    try:
+        async with HAClient(session) as ha:
+            issues = ((await ha.call("repairs/list_issues")) or {}).get("issues", [])
+        return any(str(i.get("issue_id") or "").startswith("restart_required") for i in waechter.open_issues(issues))
+    except Exception:
+        return False
 
 
 async def job_run(session) -> None:
     items = JOB["items"]
     try:
+        if JOB.get("resumed"):
+            await job_catch_up(session)
+        while True:
+            todo = [x for x in items if x["state"] == "wartet" and x.get("how") != "firmware"]
+            if not todo:
+                break
+            # Läuft gerade eine Sicherung, kommen erst die Updates dran, die keine eigene brauchen
+            same = [x for x in todo if job_rank(x["key"], x["how"]) == job_rank(todo[0]["key"], todo[0]["how"])]
+            it = same[0]
+            if it.get("backup") and any(not x.get("backup") for x in same) and await backup_busy(session):
+                it = next(x for x in same if not x.get("backup"))
+            await ha_ready(session)
+            await job_item(session, it)
+        await job_firmware(session, [x for x in items if x.get("how") == "firmware" and x["state"] in ("wartet", "läuft")])
+        if any(x["state"] == "ok" for x in items):
+            JOB["restart"] = await job_needs_restart(session)
+    except asyncio.CancelledError:
+        raise                    # diese App wird gerade beendet: Der Auftrag bleibt offen und geht nach dem Start weiter
+    except Exception as e:
+        print(f"[Auftrag] abgebrochen: {type(e).__name__} {e}", flush=True)
         for it in items:
-            if it["state"] != "wartet":
-                continue
-            it["state"], it["t"] = "läuft", time.time()
-            it["sub"] = "wird neu geladen …" if it["kind"] == "reload" else "wird installiert …"
-            job_save()
-            try:
-                if it["kind"] == "reload":
-                    ok, sub = await reload_verified(session, it["key"], it.get("domain") or "")
-                elif job_rank(it["key"]):
-                    # Home Assistant / Supervisor / Betriebssystem starten dabei neu: Verbindung bricht ab, das ist normal.
-                    # Ob es geklappt hat, prüft job_recheck, sobald alles wieder läuft.
-                    it["state"], it["sub"] = "neustart", f"wird installiert – danach startet {job_restarts(it['key'])} neu"
-                    job_save()
-                    try:
-                        await install_update_raw(session, {"entity_id": it["key"], "backup": it.get("backup")}, wait=1800)
-                    except Exception as e:
-                        print(f"[Auftrag] {it['key']}: {type(e).__name__} {e}", flush=True)
-                    await job_recheck(session)
-                    continue
-                else:
-                    ok, sub = await install_update(session, {"entity_id": it["key"], "backup": it.get("backup")})
-            except Exception as e:
-                ok, sub = False, f"nicht geklappt: {str(e)[:200]}"
-            it["state"], it["sub"] = ("ok" if ok else "fehler"), sub
-            job_save()
-    finally:
-        JOB["running"] = False
-        JOB["finished"] = int(time.time())
-        job_save()
-        JOB_TASK.pop("t", None)
-        done = [x for x in items if x["state"] in ("ok", "fehler", "neustart")]
-        if done:
-            what = "Updates eingespielt" if JOB.get("kind") == "updates" else "Integrationen neu geladen"
-            steps = [{"icon": "action", "title": x["title"], "sub": x["sub"],
-                      "url": "/config/updates" if x["kind"] == "update" else f"/config/integrations/integration/{x.get('domain')}",
-                      **({"failed": True} if x["state"] == "fehler" else {})} for x in done]
-            nf = sum(1 for x in done if x["state"] == "fehler")
-            add_history("control", what, f"{what}: {len(done) - nf} von {len(done)} erledigt." + (f" {nf} hat nicht geklappt, siehe unten." if nf == 1 else f" {nf} haben nicht geklappt, siehe unten." if nf else ""),
-                        steps=steps, local=True)
+            if it["state"] in ("wartet", "läuft", "neustart"):
+                job_set(it, False, f"nicht ausgeführt: {err_text(e)[:200]}")
+    JOB["running"] = False
+    JOB["finished"] = int(time.time())
+    job_save()
+    JOB_TASK.pop("t", None)
+    done = [x for x in items if x["state"] in ("ok", "fehler")]
+    if done:
+        steps = [{"icon": "action", "title": x["title"], "sub": x["sub"], "url": "/config/updates",
+                  **({"failed": True} if x["state"] == "fehler" else {})} for x in done]
+        nf = sum(1 for x in done if x["state"] == "fehler")
+        add_history("control", "Updates eingespielt", f"Updates eingespielt: {len(done) - nf} von {len(done)} erledigt."
+                    + (f" {nf} hat nicht geklappt, siehe unten." if nf == 1 else f" {nf} haben nicht geklappt, siehe unten." if nf else ""),
+                    steps=steps, local=True)
 
 
-async def job_start(session, kind: str, ids: list[str]) -> dict:
+async def job_start(session, ids: list[str]) -> dict:
     job_load()
     if JOB.get("running") and JOB_TASK.get("t"):
-        raise RuntimeError("Es läuft schon ein Auftrag. Warte, bis er fertig ist.")
-    items = await (job_plan_updates(session, ids) if kind == "updates" else job_plan_reloads(session, ids))
+        raise RuntimeError("Gerade laufen schon Updates. Danach geht es wieder.")
+    items = await job_plan_updates(session, ids)
     if not items:
-        raise RuntimeError("Nichts mehr zu tun – alles ist schon erledigt." if kind == "updates" else "Diese Integration gibt es nicht mehr.")
+        raise RuntimeError("Nichts mehr zu tun, alles ist schon erledigt.")
     JOB.clear()
-    JOB.update({"id": str(int(time.time() * 1000)), "kind": kind, "running": True, "started": int(time.time()), "items": items})
+    JOB.update({"id": str(int(time.time() * 1000)), "running": True, "started": int(time.time()), "items": items})
     job_save()
     JOB_TASK["t"] = asyncio.create_task(job_run(session))
     return job_public(JOB)
 
+
+# Integrationen neu laden: je Eintrag für sich, unabhängig von einem laufenden Update. Stand über /api/modules.
+RELOADS: dict = {}
+RELOAD_TASKS: set = set()
+
+
+async def reload_go(session, entry_id: str, label: str, domain: str) -> None:
+    try:
+        ok, sub = await reload_verified(session, entry_id, RELOAD_PATIENT)
+    except Exception as e:
+        ok, sub = False, f"nicht geklappt: {err_text(e)[:200]}"
+    RELOADS[entry_id] = {"state": "ok" if ok else "fehler", "name": label, "sub": sub, "ts": int(time.time())}
+    add_history("control", f"Neu laden: {label}", f"{label} {sub}", local=True,
+                steps=[{"icon": "action", "title": f"Neu laden: {label}", "sub": sub, "url": f"/config/integrations/integration/{domain}",
+                        **({} if ok else {"failed": True})}])
 
 
 # ---------------------------------------------------------------- Einstellungen von Integrationen
@@ -3175,6 +3485,66 @@ async def rename_items(session, items: list) -> list[dict]:
     return steps
 
 
+ACTION_WORDS = {
+    "turn_on": ("on", "eingeschaltet"), "turn_off": ("off", "ausgeschaltet"), "toggle": ("action", "umgeschaltet"),
+    "open_cover": ("on", "geöffnet"), "close_cover": ("off", "geschlossen"), "stop_cover": ("action", "angehalten"),
+    "open_valve": ("on", "geöffnet"), "close_valve": ("off", "geschlossen"),
+    "lock": ("off", "verriegelt"), "unlock": ("on", "entriegelt"), "open": ("on", "geöffnet"),
+    "press": ("action", "gedrückt"), "trigger": ("action", "ausgelöst"), "start": ("on", "gestartet"), "pause": ("action", "pausiert"),
+    "stop": ("off", "gestoppt"), "return_to_base": ("action", "fährt zur Ladestation"), "dock": ("action", "fährt zur Ladestation"),
+    "locate": ("action", "meldet sich"), "cancel": ("off", "abgebrochen"), "finish": ("off", "beendet"), "reset": ("action", "zurückgesetzt"),
+    "increment": ("action", "eins hoch"), "decrement": ("action", "eins runter"), "start_mowing": ("on", "mäht"),
+    "media_play": ("on", "spielt"), "media_pause": ("action", "pausiert"), "media_stop": ("off", "gestoppt"), "play_media": ("on", "spielt"),
+    "media_play_pause": ("action", "Wiedergabe umgeschaltet"), "media_next_track": ("action", "nächster Titel"),
+    "media_previous_track": ("action", "voriger Titel"), "volume_up": ("action", "lauter"), "volume_down": ("action", "leiser"),
+    "alarm_disarm": ("off", "unscharf"), "alarm_arm_away": ("on", "scharf (abwesend)"), "alarm_arm_home": ("on", "scharf (zu Hause)"),
+    "alarm_arm_night": ("on", "scharf (Nacht)"),
+}
+HVAC_WORDS = {"heat": "Heizen", "cool": "Kühlen", "off": "Aus", "auto": "Automatik", "heat_cool": "Heizen und Kühlen", "dry": "Entfeuchten",
+              "fan_only": "Lüften"}
+
+
+def action_words(service: str, data: dict) -> tuple[str, str]:
+    """(Symbol, was passiert ist) auf Deutsch. Bis 1.2.4 stand z. B. „set temperature (temperature: 22)“ da."""
+    def num(v):
+        return f"{v:g}".replace(".", ",") if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)[:40]
+    icon, word = ACTION_WORDS.get(service, ("action", ""))
+    if service == "set_temperature":
+        t = data.get("temperature")
+        if t is None and data.get("target_temp_low") is not None and data.get("target_temp_high") is not None:
+            return icon, f"auf {num(data['target_temp_low'])} bis {num(data['target_temp_high'])} °C gestellt"
+        return icon, f"auf {num(t)} °C gestellt" if t is not None else "Temperatur gestellt"
+    if service in ("set_cover_position", "set_valve_position") and data.get("position") is not None:
+        return icon, f"auf {num(data['position'])} % gefahren"
+    if service == "set_cover_tilt_position" and data.get("tilt_position") is not None:
+        return icon, f"Lamellen auf {num(data['tilt_position'])} %"
+    if service == "volume_set" and isinstance(data.get("volume_level"), (int, float)):
+        return icon, f"Lautstärke {round(data['volume_level'] * 100)} %"
+    if service == "volume_mute":
+        return icon, "stumm" if data.get("is_volume_muted") else "Ton an"
+    if service == "set_hvac_mode":
+        return icon, f"Modus: {HVAC_WORDS.get(str(data.get('hvac_mode')), str(data.get('hvac_mode')))}"
+    if service in ("set_value", "set_percentage", "set_humidity", "select_option", "select_source", "set_preset_mode", "set_fan_mode"):
+        v = next((data[k] for k in ("value", "percentage", "humidity", "option", "source", "preset_mode", "fan_mode") if data.get(k) is not None), None)
+        if v is not None:
+            return icon, f"auf {num(v)}{' %' if service in ('set_percentage', 'set_humidity') else ''} gestellt"
+    if not word:
+        return icon, "ausgeführt"
+    if service == "turn_on":
+        pct = data.get("brightness_pct")
+        if pct is None and isinstance(data.get("brightness"), (int, float)):
+            pct = round(data["brightness"] / 2.55)
+        extra = [f"Helligkeit {num(pct)} %"] if pct is not None else []
+        if data.get("color_temp_kelvin"):
+            extra.append(f"{num(data['color_temp_kelvin'])} K")
+        elif any(k in data for k in ("rgb_color", "color_name", "hs_color", "xy_color")):
+            extra.append("Farbe geändert")
+        if data.get("percentage") is not None:
+            extra.append(f"Stufe {num(data['percentage'])} %")
+        word += f", {', '.join(extra)}" if extra else ""
+    return icon, word
+
+
 async def action_steps(session, actions: list, by_id: dict, registry: dict | None = None) -> list[dict]:
     """Was geschaltet wurde, für die Anzeige: je Gerät eine Zeile mit Link."""
     if registry is None:
@@ -3183,20 +3553,15 @@ async def action_steps(session, actions: list, by_id: dict, registry: dict | Non
                 registry = {e["entity_id"]: e for e in await ha.call("config/entity_registry/list") or []}
         except Exception:
             registry = {}
-    words = {"turn_on": ("on", "eingeschaltet"), "turn_off": ("off", "ausgeschaltet"), "toggle": ("action", "umgeschaltet"),
-             "open_cover": ("on", "geöffnet"), "close_cover": ("off", "geschlossen"), "lock": ("off", "verriegelt"), "unlock": ("on", "entriegelt")}
     steps = []
     for a in actions:
         if a["action"] in TARGETLESS_ACTIONS:
             steps.append({"icon": "action", "title": TARGETLESS_ACTIONS[a["action"]], "sub": "", "url": None})
             continue
-        service = a["action"].split(".", 1)[1]
-        icon, word = words.get(service, ("action", service.replace("_", " ")))
-        data = a.get("data") if isinstance(a.get("data"), dict) else {}
-        extra = ", ".join(f"{k}: {v}" for k, v in list(data.items())[:2])
+        icon, word = action_words(a["action"].split(".", 1)[1], a.get("data") if isinstance(a.get("data"), dict) else {})
         for e in ((a.get("target") or {}).get("entity_id") or [])[:6]:
             name = (by_id.get(e) or {}).get("attributes", {}).get("friendly_name") or e
-            steps.append({"icon": icon, "title": name, "sub": word + (f" ({extra})" if extra else ""),
+            steps.append({"icon": icon, "title": name, "sub": word,
                           "url": device_url((registry.get(e) or {}).get("device_id"))})
     return steps[:12]
 
@@ -3574,7 +3939,7 @@ async def ensure_start_dashboard(ha: "HAClient") -> None:
 
 
 async def is_start_page(ha: "HAClient", path: str) -> bool:
-    core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+    core_data = await system_data(ha, "core")
     return core_data.get("default_panel") == path
 
 
@@ -3964,14 +4329,16 @@ async def fach_startseite(app) -> dict:
         if await is_start_page(ha, START_PATH):
             return {"answer": f"„{START_TITLE}“ ist schon deine Startseite."}
         prefs = load_prefs()
-        core_data = ((await ha.call("frontend/get_system_data", key="core")) or {}).get("value") or {}
+        core_data = await system_data(ha, "core")
         if "default_panel_before" in prefs:
             prefs["start_before"] = prefs.pop("default_panel_before") or ""      # Willkommens-Phase beenden
             prefs.pop("default_panel_since", None)
         else:
             prefs["start_before"] = core_data.get("default_panel") or ""
+        if not await set_system_data(ha, "core", {**core_data, "default_panel": START_PATH}):
+            return {"answer": f"In deiner Version von Home Assistant geht das nur von Hand: Tippe links unten auf dein Profil und wähle "
+                              f"bei „Dashboard“ den Eintrag „{START_TITLE}“."}
         write_prefs(prefs)
-        await ha.call("frontend/set_system_data", key="core", value={**core_data, "default_panel": START_PATH})
     return {"answer": f"Erledigt: „{START_TITLE}“ ist jetzt deine Startseite. Zurück geht es jederzeit mit „alte Startseite zurück“."}
 
 
@@ -4242,10 +4609,31 @@ async def weather_answer(session, wish: str) -> str | None:
     return None
 
 
+def upper(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def ha_error_text(e: "HAError") -> str:
+    """Ablehnung von Home Assistant in Klartext, statt „home_assistant_error: Backup manager busy“."""
+    m = str(e).split(": ", 1)[-1].strip()
+    low = m.lower()
+    if "backup manager busy" in low:
+        return "Gerade läuft schon eine Sicherung oder Wiederherstellung. Bitte warte, bis sie fertig ist."
+    if "free space" in low or "no space left" in low:
+        return "Auf dem Hub ist zu wenig Speicher frei. Lösche unter Backups alte Sicherungen, dann klappt es."
+    if "password" in low and re.search(r"incorrect|wrong|invalid", low):
+        return "Der Schlüssel passt nicht zu dieser Sicherung."
+    if e.code == "unauthorized":
+        return "Home Assistant erlaubt das der App nicht. Bitte mach es direkt in Home Assistant."
+    return f"Home Assistant meldet: {redact(m)[:300]}" if m else "Home Assistant hat das abgelehnt und keinen Grund genannt."
+
+
 def err_text(e: BaseException) -> str:
     """Fehlertext für die Oberfläche – nie leer, nie „Unbekannter Fehler“."""
     if isinstance(e, asyncio.TimeoutError):
         return "Das hat zu lange gedauert. Bitte gleich noch einmal versuchen."
+    if isinstance(e, HAError):
+        return ha_error_text(e)
     msg = str(e).strip()
     return msg or f"Es ist ein interner Fehler aufgetreten ({type(e).__name__}). Bitte noch einmal versuchen."
 
@@ -4514,7 +4902,8 @@ async def list_objects(request):
         configs = {o["id"]: o for o in await own_objects(session)}
     except Exception as e:
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
-    auto_on = {x["attributes"].get("id"): x["state"] == "on" for x in states if x["entity_id"].startswith("automation.")}
+    auto_on = {x["attributes"].get("id"): x["state"] == "on" for x in states
+               if x["entity_id"].startswith("automation.") and x["state"] in ("on", "off")}
     reg, out = load_automations(), []
     for oid, meta in reg.items():
         art = meta.get("art", "automation")
@@ -4522,7 +4911,8 @@ async def list_objects(request):
             continue
         out.append({"id": oid, "art": art, "alias": (configs.get(oid) or {}).get("alias") or meta.get("alias", ""),
                     "wann": meta.get("wann", ""), "was": meta.get("was", ""), "created": meta.get("created"),
-                    "on": auto_on.get(oid, True) if art == "automation" else True})
+                    "on": auto_on.get(oid, True) if art == "automation" else True, "can_switch": art == "automation" and oid in auto_on,
+                    "url": f"/config/{CONFIG_PATH[art]}/edit/{oid}" if art in CONFIG_PATH else "/config/helpers"})
     prefs = load_prefs()
     return web.json_response({"ok": True, "automations": sorted(out, key=lambda a: -(a["created"] or 0)),
                               "foreign_automations": bool(prefs.get("foreign_automations")),
@@ -4605,6 +4995,29 @@ async def apply_objects(request):
     add_history("automation", str(body.get("wish") or ""), ", ".join(d["alias"] for d in done),
                 undo={"type": "objects", "items": [{"id": d["id"], "backup": d["backup"]} for d in done]})
     return web.json_response({"ok": True, "created": done})
+
+
+@routes.post("/api/automations/switch")
+async def switch_automation(request):
+    """Eine von Haglo Assist angelegte Automation ein- oder ausschalten (die Automation selbst, keine Geräte)."""
+    body = await request.json()
+    oid, on = str(body.get("id") or ""), body.get("on")
+    if (load_automations().get(oid) or {}).get("art", "automation") != "automation" or oid not in load_automations() or not isinstance(on, bool):
+        return web.json_response({"ok": False, "error": "Das lässt sich hier nicht schalten."}, status=404)
+    session = request.app["session"]
+    try:
+        eid = next((x["entity_id"] for x in await all_states(session)
+                    if x["entity_id"].startswith("automation.") and x["attributes"].get("id") == oid), None)
+        if not eid:
+            return web.json_response({"ok": False, "error": "Diese Automation gibt es in Home Assistant nicht mehr."}, status=404)
+        # stop_actions=False: ein laufender Ablauf (z. B. „Licht nach 3 Minuten aus“) darf zu Ende gehen
+        status, _ = await core(session, "POST", f"/services/automation/turn_{'on' if on else 'off'}",
+                               {"entity_id": eid} if on else {"entity_id": eid, "stop_actions": False})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": err_text(e)}, status=500)
+    if status != 200:
+        return web.json_response({"ok": False, "error": f"Home Assistant hat abgelehnt ({status})."}, status=502)
+    return web.json_response({"ok": True, "on": on})
 
 
 @routes.post("/api/automations/delete")
@@ -4697,42 +5110,100 @@ async def repair_apply_route(request):
 
 @routes.post("/api/job/start")
 async def job_start_route(request):
-    """Updates einspielen oder Integrationen neu laden – direkt, ohne KI. Läuft im Hintergrund, Stand über GET /api/job."""
+    """Updates einspielen – direkt, ohne KI. Läuft im Hintergrund, Stand über GET /api/job."""
     body = await request.json()
-    kind = "updates" if body.get("kind") == "updates" else "reloads"
     ids = [str(x) for x in body.get("ids") or [] if isinstance(x, str)]
-    if kind == "reloads" and not ids:
-        return web.json_response({"ok": False, "error": "Keine Integration ausgewählt."}, status=400)
     try:
-        job = await job_start(request.app["session"], kind, ids)
+        job = await job_start(request.app["session"], ids)
     except RuntimeError as e:
         return web.json_response({"ok": False, "error": str(e)}, status=409)
     return web.json_response({"ok": True, "job": job})
 
 
+@routes.post("/api/integration/reload")
+async def integration_reload(request):
+    """Integrationen neu laden, die nicht starten. Dauert je nach Gerät bis zu zwei Minuten, darum im Hintergrund."""
+    body = await request.json()
+    for i in [str(x) for x in body.get("ids") or []][:50]:
+        e = await entry_by_id(request.app["session"], i)
+        if e and (RELOADS.get(i) or {}).get("state") != "läuft":
+            label = waechter.entry_info(e)["label"] or e.get("domain") or ""
+            RELOADS[i] = {"state": "läuft", "name": label, "sub": "", "ts": int(time.time())}
+            t = asyncio.create_task(reload_go(request.app["session"], i, label, e.get("domain") or ""))
+            RELOAD_TASKS.add(t)
+            t.add_done_callback(RELOAD_TASKS.discard)
+    return web.json_response({"ok": True, "reloads": RELOADS})
+
+
 @routes.get("/api/job")
 async def job_route(request):
     job_load()
-    if JOB.get("recheck") or any(x.get("state") == "neustart" for x in JOB.get("items") or []):
-        await job_recheck(request.app["session"])
-    return web.json_response({"ok": True, "job": job_public(JOB) if JOB else None, "version": ADDON_VERSION})
+    return web.json_response({"ok": True, "job": job_public(JOB) if JOB else None, "version": ADDON_VERSION,
+                              "self_error": SELF_UPDATE.get("error")})
+
+
+@routes.post("/api/job/user")
+async def job_user_route(request):
+    """Marketplace-Update unter dem angemeldeten Benutzer: Die offene Seite meldet sich erst an (claim, damit nur ein
+    Fenster es aufruft) und danach das Ergebnis. Eingespielt und geprüft wird wie immer in job_market_item."""
+    body = await request.json()
+    it = next((x for x in JOB.get("items") or [] if x.get("key") == str(body.get("key") or "")
+               and x.get("how") == "market" and x.get("state") == "läuft"), None)
+    if body.get("claim"):
+        if not it or it.get("user") != "offen":
+            return web.json_response({"ok": True, "go": False})
+        it["user"] = "läuft"
+        job_save()
+        return web.json_response({"ok": True, "go": True})
+    if it and it.get("user") == "läuft":
+        it["user"] = str(body.get("error") or "")[:300] or "fertig"
+        job_save()
+    return web.json_response({"ok": True})
+
+
+# Eigene Version suchen und einspielen: über das Update-Element der App in Home Assistant. Direkt beim Supervisor
+# geht es nicht, der lehnt solche Befehle von Apps ab („Unauthorized“, Funde 22.12.2026: Knopf tat nichts).
+SELF_UPDATE: dict = {}
+SELF_WAIT = 32          # Home Assistant liest den App-Store erst rund 10 Sekunden nach der Bitte neu ein
+SELF_BY_HAND = "Bitte unter Einstellungen → Apps → Haglo Assist aktualisieren."
+
+
+async def self_update_entity(session) -> str | None:
+    slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
+    async with HAClient(session) as ha:
+        registry = await ha.call("config/entity_registry/list") or []
+    return next((e["entity_id"] for e in registry if slug and e.get("platform") == "hassio" and not e.get("disabled_by")
+                 and e.get("unique_id") == f"{slug}_version_latest"), None)
+
+
+async def self_refresh(session, eid: str) -> None:
+    """Home Assistant bitten, den App-Store neu einzulesen (geschieht im Hintergrund)."""
+    async with HAClient(session) as ha:
+        await ha.call("call_service", domain="homeassistant", service="update_entity", service_data={"entity_id": [eid]})
 
 
 @routes.post("/api/self/check")
 async def self_check_route(request):
-    """⋯ › Nach Updates suchen: Supervisor den App-Store neu einlesen lassen, dann die eigene Version vergleichen."""
+    """⋯ › Nach Updates suchen: App-Store neu einlesen lassen, dann die eigene Version vergleichen."""
     session = request.app["session"]
-    try:
-        async with HAClient(session) as ha:
-            await asyncio.wait_for(ha.call("supervisor/api", endpoint="/store/reload", method="post", timeout=60), 70)
-    except Exception as e:
-        print(f"[Update] Store neu einlesen: {e}", flush=True)       # dann eben der letzte bekannte Stand
+    u = await update_info(session)
+    if not u:
+        try:
+            eid = await self_update_entity(session)
+            if eid:
+                await self_refresh(session, eid)
+                end = time.monotonic() + SELF_WAIT
+                while not u and time.monotonic() < end:
+                    await asyncio.sleep(3)
+                    u = await update_info(session)
+        except Exception as e:
+            print(f"[Update] Store neu einlesen: {e}", flush=True)       # dann eben der letzte bekannte Stand
     info = {}
     try:
         info = await supervisor_get(session, "/addons/self/info")
     except Exception:
         pass
-    return web.json_response({"ok": True, "current": info.get("version") or ADDON_VERSION, "update": await update_info(session)})
+    return web.json_response({"ok": True, "current": info.get("version") or ADDON_VERSION, "update": u})
 
 
 @routes.post("/api/self/update")
@@ -4743,20 +5214,47 @@ async def self_update_route(request):
     u = await update_info(session)
     if not u:
         return web.json_response({"ok": False, "error": "Haglo Assist ist schon aktuell."}, status=409)
-    slug = (await supervisor_get(session, "/addons/self/info")).get("slug")
+    if SELF_UPDATE.get("running"):
+        return web.json_response({"ok": True, "version": u["version"], "current": u["current"]})
+    if JOB.get("running") and any(x["state"] in ("wartet", "läuft", "neustart") and x.get("how") != "firmware" for x in JOB["items"]):
+        return web.json_response({"ok": False, "error": "Gerade laufen noch andere Updates. Danach kannst du Haglo Assist aktualisieren."}, status=409)
+    if await backup_busy(session):
+        return web.json_response({"ok": False, "error": "Gerade läuft eine Sicherung. Danach kannst du Haglo Assist aktualisieren."}, status=409)
+    try:
+        eid = await self_update_entity(session)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": err_text(e)}, status=503)
+    if not eid:
+        return web.json_response({"ok": False, "error": "Das geht hier gerade nicht direkt. " + SELF_BY_HAND}, status=409)
+    SELF_UPDATE.clear()
+    SELF_UPDATE["running"] = True
     add_history("control", "Haglo Assist aktualisieren", f"Haglo Assist wird von {u['current']} auf {u['version']} aktualisiert. "
                 "Vorher legt Home Assistant eine Sicherung an.", local=True)
-
-    async def go():
-        await asyncio.sleep(1)        # Antwort zuerst an die Oberfläche
-        try:
-            async with HAClient(session) as ha:
-                await ha.call("supervisor/api", endpoint=f"/addons/{slug}/update", method="post", data={"backup": True}, timeout=1800)
-        except Exception as e:
-            # Normalfall: Die Verbindung bricht ab, weil die App beendet wird
-            print(f"[Update] Selbst-Update: {type(e).__name__} {e}", flush=True)
-    asyncio.create_task(go())
+    SELF_UPDATE["task"] = asyncio.create_task(self_update_go(session, eid))
     return web.json_response({"ok": True, "version": u["version"], "current": u["current"]})
+
+
+async def self_update_go(session, eid: str) -> None:
+    await asyncio.sleep(1)        # Antwort zuerst an die Oberfläche
+    try:
+        # Home Assistant fragt nur alle paar Minuten nach: kennt es die neue Version noch nicht, erst neu einlesen
+        end, asked = time.monotonic() + SELF_WAIT, False
+        while (await core(session, "GET", f"/states/{eid}"))[1].get("state") != "on" and time.monotonic() < end:
+            if not asked:
+                await self_refresh(session, eid)
+                asked = True
+            await asyncio.sleep(3)
+        async with HAClient(session) as ha:
+            await asyncio.wait_for(ha.call("call_service", domain="update", service="install",
+                                           service_data={"entity_id": eid, "backup": True}), 1800)
+    except HAError as e:
+        print(f"[Update] Selbst-Update: {e}", flush=True)
+        SELF_UPDATE["error"] = upper(update_error(str(e).split(": ", 1)[-1])) + ". " + SELF_BY_HAND
+    except Exception as e:
+        # Normalfall: Die Verbindung bricht ab, weil die App beendet wird
+        print(f"[Update] Selbst-Update: {type(e).__name__} {e}", flush=True)
+    finally:
+        SELF_UPDATE["running"] = False
 
 
 @routes.post("/api/integrations/apply")
@@ -5059,13 +5557,66 @@ async def ha_once(session, msg_type: str, **payload):
         return await ha.call(msg_type, **payload)
 
 
+def backup_app(b: dict) -> str | None:
+    """Name der App, wenn das nur die kleine Sicherung vor einem Update ist, sonst None. Home Assistant vermerkt das
+    selbst („supervisor.addon_update“); aktualisiert der Supervisor von sich aus, heißt sie „addon_<slug>_<version>“."""
+    if b.get("with_automatic_settings"):
+        return None
+    if b.get("homeassistant_included"):       # vor einem Update von Home Assistant selbst: ohne die Apps
+        return "Home Assistant" if not b.get("addons") and str(b.get("name") or "").startswith("Home Assistant Core ") else None
+    apps = [a for a in b.get("addons") or [] if isinstance(a, dict)]
+    meta = b.get("extra_metadata") or {}
+    m = re.match(r"addon_(.+)_[^_]+$", str(b.get("name") or ""))
+    if not (meta.get("supervisor.addon_update") or m):
+        return None
+    return str((apps[0].get("name") if apps else None) or (m.group(1) if m else None) or meta["supervisor.addon_update"])
+
+
 def backup_row(b: dict) -> dict:
     agents = b.get("agents") or {}
     return {"id": b.get("backup_id"), "name": b.get("name"), "date": b.get("date"),
             "size": max([a.get("size") or 0 for a in agents.values()] or [0]),
             "cloud": cloud.AGENT_ID in agents, "local": any(k != cloud.AGENT_ID for k in agents),
             "protected": any(a.get("protected") for a in agents.values()),
-            "automatic": bool(b.get("with_automatic_settings"))}
+            "automatic": bool(b.get("with_automatic_settings")),
+            # part: ohne Home Assistant selbst, also keine ganze Sicherung; app: vor dem Update dieser App angelegt
+            "part": b.get("homeassistant_included") is False, "app": backup_app(b)}
+
+
+def backup_rows(backups: list) -> list[dict]:
+    """Neueste zuerst. Viele kleine Sicherungen vor App-Updates dürfen die ganzen nicht aus der Liste drängen."""
+    rows = sorted((backup_row(b) for b in backups or []), key=lambda r: r["date"] or "", reverse=True)
+    keep = {id(r) for part, most in ((False, 60), (True, 24)) for r in [x for x in rows if x["part"] is part][:most]}
+    return [r for r in rows if id(r) in keep]
+
+
+def update_name(eid: str, a: dict) -> str:
+    """Firmware heißt bei vielen Geräten gleich („LILJEBAGGE“): dort zählt der Name, den der Nutzer vergeben hat."""
+    own = re.sub(r"\s+Firmware$", "", str(a.get("friendly_name") or ""))
+    return (own or a.get("title") or eid) if a.get("device_class") == "firmware" else (a.get("title") or a.get("friendly_name") or eid)
+
+
+def update_list(states: list, registry: dict) -> list[tuple[dict, str]]:
+    """Offene Updates mit eindeutigem Namen, ohne die Beispiel-Einträge der Demo-Integration (kein echtes Gerät)."""
+    ups = [x for x in states or [] if str(x.get("entity_id", "")).startswith("update.") and x.get("state") == "on"
+           and (registry.get(x["entity_id"]) or {}).get("platform") != "demo"]
+    names = [update_name(x["entity_id"], x.get("attributes") or {}) for x in ups]
+    out = []
+    for x, n in zip(ups, names):
+        own = (x.get("attributes") or {}).get("friendly_name")
+        out.append((x, own if names.count(n) > 1 and own else n))
+    return out
+
+
+def update_row(x: dict, name: str) -> dict:
+    """Ein offenes Update für die Liste. auto=False: Home Assistant kann es nicht selbst installieren (nur Hinweis)."""
+    a = x.get("attributes") or {}
+    url = str(a.get("release_url") or "")
+    return {"entity_id": x["entity_id"], "name": name,
+            "installed": a.get("installed_version"), "latest": a.get("latest_version"), "busy": bool(a.get("in_progress")),
+            "pct": update_percent(a) if a.get("in_progress") else None,
+            "auto": bool(int(a.get("supported_features") or 0) & 1), "firmware": a.get("device_class") == "firmware",
+            "url": url if url.startswith("https://") else None}
 
 
 async def backups_info(ha) -> dict:
@@ -5076,15 +5627,17 @@ async def backups_info(ha) -> dict:
         cfg = {}
     sch, ret = cfg.get("schedule") or {}, cfg.get("retention") or {}
     settings = {"recurrence": sch.get("recurrence") or "never", "days": sch.get("days") or [],
-                "time": (sch.get("time") or "")[:5] or None, "copies": ret.get("copies"),
+                "time": (sch.get("time") or "")[:5] or None, "copies": ret.get("copies"), "keep_days": ret.get("days"),
                 "next": cfg.get("next_automatic_backup"),
                 "cloud_target": cloud.AGENT_ID in ((cfg.get("create_backup") or {}).get("agent_ids") or [])}
     agents = [a["agent_id"] for a in (await ha.call("backup/agents/info") or {}).get("agents", [])]
-    rows = sorted((backup_row(b) for b in info.get("backups", [])), key=lambda r: r["date"] or "", reverse=True)
-    return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle"),
+    rows = backup_rows(info.get("backups", []))
+    local = [x["size"] for x in map(backup_row, info.get("backups") or []) if x["local"]]
+    return {"agent": cloud.AGENT_ID in agents, "busy": info.get("state") not in (None, "idle", "blocked"),     # blocked: Home Assistant startet noch
             "last": (info.get("last_action_event") or {}).get("state"),
             "stage": (info.get("last_action_event") or {}).get("stage"),
-            "progress": cloud.upload_progress(), "backups": rows[:20], "count": len(rows),
+            "progress": cloud.upload_progress(), "backups": rows, "count": len(info.get("backups") or []),
+            "local": {"count": len(local), "bytes": sum(local)},
             "key_new": cloud.load_state().get("backup_key_new"), "settings": settings}
 
 
@@ -5105,31 +5658,40 @@ async def modules(request):
     out["job"] = job_public(JOB) if JOB else None
     try:
         async with HAClient(session) as ha:
-            out["backup"] = await backups_info(ha)
-            issues = (await ha.call("repairs/list_issues") or {}).get("issues", [])
-            out["repairs"] = {"open": len([i for i in issues if not i.get("ignored")])}
+            try:
+                out["backup"] = await backups_info(ha)
+            except HAError as e:                  # Backups dort ausgefallen: der Rest der Übersicht bleibt lesbar
+                out["backup"] = {"error": err_text(e)}
+            issues = await waechter.issue_titles(ha.call, waechter.fresh_space((await ha.call("repairs/list_issues") or {}).get("issues", []),
+                                                                               await free_space(session)))
+            out["repairs"] = {"open": len(waechter.open_issues(issues))}
             core = await ha.call("get_config") or {}
+            states = await ha.call("get_states") or []
+            registry = await ha.call("config/entity_registry/list") or []
             # alle offenen Updates von Home Assistant (Apps, Marketplace, Geräte, HA selbst) – nicht nur Haglo Assist
-            out["updates"] = [{"entity_id": x["entity_id"], "name": (x.get("attributes") or {}).get("title")
-                               or (x.get("attributes") or {}).get("friendly_name") or x["entity_id"],
-                               "installed": (x.get("attributes") or {}).get("installed_version"),
-                               "latest": (x.get("attributes") or {}).get("latest_version"),
-                               "busy": bool((x.get("attributes") or {}).get("in_progress"))}
-                              for x in await ha.call("get_states") or []
-                              if str(x.get("entity_id", "")).startswith("update.") and x.get("state") == "on"]
+            out["updates"] = [update_row(x, n) for x, n in update_list(states, {e.get("entity_id"): e for e in registry})]
             out["ha"] = {"version": core.get("version"), "safe_mode": core.get("safe_mode")}
+            out["starting"] = core.get("state", "RUNNING") != "RUNNING"
             # eine gemeinsame Problemliste für Reparaturen (und den Wächter): Integrationen, Geräte, Batterien, Meldungen
             try:
-                pr = waechter.analyse(await ha.call("get_states") or [], await ha.call("config/entity_registry/list") or [],
+                pr = waechter.analyse(states, registry,
                                       await ha.call("config/device_registry/list") or [], await ha.call("config_entries/get") or [],
-                                      issues, machine=await machine(session))
+                                      issues, machine=await machine(session), hidden=load_prefs().get("problems_hidden"),
+                                      networks=await waechter.hub_networks(ha.call), known=waechter.known_broken())
+                waechter.remember(pr)
                 out["problems"] = [f for f in pr["findings"] if f["kind"] != "updates"]
+                out["reloads"] = RELOADS
+                out["problems_hidden"] = pr["hidden"]
+                if out["voice"].get("enabled"):
+                    out["voice"]["count"] = await voice.selected_count(ha, registry)
             except Exception as e:
                 print(f"[Reparaturen] Problemliste: {e}", flush=True)
     except Exception as e:
+        out["starting"] = HA_RESTARTING in str(e)
         out.setdefault("backup", {"error": err_text(e)})
         out.setdefault("repairs", {"open": None})
-    out["backup"]["restart"] = app["cloud"].backup_restart
+    # gleich nach einem Neustart richtet sich die Haglo Cloud erst ein: solange nicht noch einmal um einen Neustart bitten
+    out["backup"]["restart"] = app["cloud"].backup_restart and not ("task" in RESTART and not RESTART["task"].done())
     try:
         out["backup"]["plan"] = (await backend(session, "GET", "/v1/backup/status", base=cloud_url()))["backup"]
     except BackendError as e:
@@ -5195,10 +5757,11 @@ async def backup_now(request):
 
 @routes.post("/api/backup/settings")
 async def backup_settings(request):
-    """Wie oft und wie viele: Zeitplan und Aufbewahrung der automatischen Sicherung von Home Assistant."""
+    """Wie oft und wie viele: Zeitplan und Aufbewahrung der automatischen Sicherung von Home Assistant.
+    recurrence „keep“: in Home Assistant gewählte Tage (z. B. Mo und Do) bleiben, wie sie sind."""
     body = await request.json()
     rec = body.get("recurrence")
-    if rec not in ("daily", "weekly", "never"):
+    if rec not in ("daily", "weekly", "never", "keep"):
         return web.json_response({"ok": False, "error": "Ungültige Häufigkeit"}, status=400)
     t = body.get("time")
     if t is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(t)):
@@ -5206,11 +5769,15 @@ async def backup_settings(request):
     copies = body.get("copies")
     if copies is not None and (not isinstance(copies, int) or not 1 <= copies <= 100):
         return web.json_response({"ok": False, "error": "Ungültige Anzahl"}, status=400)
-    schedule = {"recurrence": "custom_days" if rec == "weekly" else rec, "days": ["sun"] if rec == "weekly" else [],
-                "time": f"{t}:00" if t else None}
+    days = body.get("keep_days")
+    if days is not None and (not isinstance(days, int) or not 1 <= days <= 3650):
+        return web.json_response({"ok": False, "error": "Ungültige Anzahl Tage"}, status=400)
+    schedule = {"time": f"{t}:00" if t else None}
+    if rec != "keep":
+        schedule |= {"recurrence": "custom_days" if rec == "weekly" else rec, "days": ["sun"] if rec == "weekly" else []}
     try:
         async with HAClient(request.app["session"]) as ha:
-            await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": None})
+            await ha.call("backup/config/update", schedule=schedule, retention={"copies": copies, "days": days})
     except Exception as e:
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
     return web.json_response({"ok": True})
@@ -5237,6 +5804,15 @@ async def machine(session) -> str | None:
     return _MACHINE["m"]
 
 
+async def free_space(session) -> float | None:
+    """Freier Speicher auf dem Hub in GB, jetzt gemessen."""
+    try:
+        v = (await supervisor_get(session, "/host/info")).get("disk_free")
+        return float(v) if v is not None else None
+    except Exception:
+        return None
+
+
 def waechter_info(plan: str | None) -> dict:
     st = waechter.load_state()
     return {"allowed": waechter.allowed(plan), "enabled": st.get("enabled") is not False,
@@ -5253,7 +5829,8 @@ async def waechter_run(app) -> dict:
     waechter.save_state(st)
     try:
         async with HAClient(session) as ha:
-            return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session))
+            return await waechter.run(ha.call, lambda m, path: core(session, m, path, timeout=90), machine=await machine(session),
+                                      hidden=load_prefs().get("problems_hidden"), free=await free_space(session))
     finally:
         st = waechter.load_state()
         st.pop("running", None)
@@ -5311,6 +5888,71 @@ async def integration_remove(request):
         return web.json_response({"ok": False, "error": f"Home Assistant hat abgelehnt ({status})"}, status=502)
     print(f"[Reparaturen] Integration entfernt: {e.get('domain')} {e.get('title')}", flush=True)
     return web.json_response({"ok": True})
+
+
+@routes.post("/api/problems/hide")
+async def problems_hide(request):
+    """Einen Punkt unter Reparaturen aus- oder wieder einblenden (z. B. die Lichterkette, die nur im Dezember läuft).
+    Ausgeblendetes zählt weder in der Übersicht noch beim Wächter. An Home Assistant ändert das nichts."""
+    body = await request.json()
+    key = str(body.get("key") or "")
+    if not re.fullmatch(r"(offline|battery|integration|issue):[^\x00-\x1f<>\"]{1,240}", key):
+        return web.json_response({"ok": False, "error": "Dieser Punkt lässt sich nicht ausblenden."}, status=400)
+    prefs = load_prefs()
+    keys = [k for k in prefs.get("problems_hidden") or [] if k != key]
+    prefs["problems_hidden"] = (keys + [key])[-200:] if body.get("hide") is not False else keys
+    write_prefs(prefs)
+    return web.json_response({"ok": True})
+
+
+RESTART: dict = {}
+
+
+async def after_restart(app, gone: int = 30) -> None:
+    """Sobald Home Assistant wieder da ist, die Haglo Cloud dort einrichten – nicht erst bei der nächsten Runde.
+    gone: so lange (Sekunden) auf das Herunterfahren warten; eine Wiederherstellung packt vorher erst aus."""
+    end = time.monotonic() + gone
+    while time.monotonic() < end and await ha_ready(app["session"], 0):
+        await asyncio.sleep(2)
+    if await ha_ready(app["session"]):
+        c = app["cloud"]
+        c.log_backup(await c.backup_setup())
+
+
+@routes.post("/api/ha/restart")
+async def ha_restart(request):
+    """Home Assistant neu starten – nur auf Knopfdruck mit Bestätigung und nur, wenn die Konfiguration fehlerfrei ist
+    (sonst käme Home Assistant danach nicht mehr hoch)."""
+    body = await request.json()
+    if body.get("confirm") != "neustart":
+        return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    if JOB.get("running"):
+        return web.json_response({"ok": False, "error": "Gerade laufen noch Updates. Danach startet Home Assistant bei Bedarf von selbst neu."}, status=409)
+    session = request.app["session"]
+    try:
+        busy = await radio_transfers(session, True, await update_registry(session))
+    except Exception:
+        busy = []
+    if busy:
+        return web.json_response({"ok": False, "error": f"Gerade bekommt {update_name(*busy[0])} neue Firmware per Funk. Ein Neustart würde "
+                                  "die Übertragung abbrechen. Versuche es danach noch einmal."}, status=409)
+    try:
+        status, res = await core(session, "POST", "/config/core/check_config", timeout=120)
+    except (asyncio.TimeoutError, aiohttp.ClientError):
+        status, res = 0, {}
+    if status != 200 or not isinstance(res, dict):
+        return web.json_response({"ok": False, "error": "Nicht neu gestartet: Home Assistant antwortet gerade nicht. Bitte in einer Minute noch einmal versuchen."}, status=503)
+    if res.get("result") != "valid":
+        return web.json_response({"ok": False, "error": "Nicht neu gestartet: Die Konfiguration hat Fehler. "
+                                  + redact(str(res.get("errors") or ""))[:300]}, status=409)
+    try:
+        status, _ = await core(session, "POST", "/services/homeassistant/restart", {})
+    except (asyncio.TimeoutError, aiohttp.ClientError):
+        status = 504            # die Verbindung bricht beim Neustart ab, das ist normal
+    if status not in (200, 201, 502, 504):
+        return web.json_response({"ok": False, "error": f"Home Assistant hat den Neustart abgelehnt ({status})."}, status=502)
+    RESTART["task"] = asyncio.create_task(after_restart(request.app))
+    return web.json_response({"ok": True, "restarting": True})
 
 
 @routes.post("/api/waechter/run")
@@ -5372,26 +6014,51 @@ async def backup_delete(request):
     return web.json_response({"ok": True})
 
 
+def restore_args(details: dict, password: str | None) -> dict:
+    """Was aus dieser Sicherung zurückgespielt wird: Home Assistant (Einstellungen, Verlauf) – oder, wenn es nur die
+    Sicherung vor einem App-Update ist, genau diese App."""
+    agents = details.get("agents") or {}
+    agent = next((a for a in agents if a.endswith(".local")), next(iter(agents), cloud.AGENT_ID))
+    out = {"backup_id": details["backup_id"], "agent_id": agent}
+    if details.get("homeassistant_included") is False:
+        apps = [a["slug"] for a in details.get("addons") or [] if isinstance(a, dict) and a.get("slug")]
+        if not apps:
+            raise RuntimeError("In dieser Sicherung sind weder Home Assistant noch Apps. Stelle sie bitte unter "
+                               "Einstellungen → System → Backups wieder her.")
+        out |= {"restore_homeassistant": False, "restore_addons": apps}
+    else:
+        out |= {"restore_homeassistant": True, "restore_database": details.get("database_included") is not False}
+    if password and (agents.get(agent) or {}).get("protected") is not False:
+        out["password"] = password
+    return out
+
+
 @routes.post("/api/backup/restore")
 async def backup_restore(request):
-    """Stellt Home Assistant (Einstellungen + Datenbank) aus einem Backup wieder her. Nur nach Bestätigung in der Oberfläche
-    ({confirm: "wiederherstellen"}); Home Assistant startet dabei neu."""
+    """Stellt Home Assistant (Einstellungen + Datenbank) bzw. die gesicherte App aus einem Backup wieder her. Nur nach
+    Bestätigung in der Oberfläche ({confirm: "wiederherstellen"}); mit Home Assistant startet es dabei neu."""
     body = await request.json()
     if body.get("confirm") != "wiederherstellen" or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(body.get("id") or "")):
         return web.json_response({"ok": False, "error": "Bestätigung fehlt"}, status=400)
+    args = {}
     try:
         async with HAClient(request.app["session"]) as ha:
             cfg = ((await ha.call("backup/config/info") or {}).get("config") or {}).get("create_backup") or {}
-            info = await ha.call("backup/details", backup_id=body["id"]) or {}
-            agents = list(((info.get("backup") or {}).get("agents") or {}).keys())
-            agent = next((a for a in agents if a.endswith(".local")), agents[0] if agents else cloud.AGENT_ID)
-            await ha.call("backup/restore", backup_id=body["id"], agent_id=agent, restore_homeassistant=True,
-                          restore_database=True, **({"password": cfg["password"]} if cfg.get("password") else {}))
+            details = (await ha.call("backup/details", backup_id=body["id"]) or {}).get("backup")
+            if not details:
+                return web.json_response({"ok": False, "error": "Diese Sicherung gibt es nicht mehr."}, status=404)
+            args = restore_args({"backup_id": body["id"], **details}, cfg.get("password"))
+            if args.get("restore_homeassistant", True):
+                # der alte Stand kennt die Haglo Cloud vielleicht noch nicht: danach gleich wieder einrichten
+                RESTART["task"] = asyncio.create_task(after_restart(request.app, 1800))
+            await ha.call("backup/restore", **args)
     except Exception as e:
         if HA_RESTARTING in str(e):
-            return web.json_response({"ok": True, "restarting": True})
+            return web.json_response({"ok": True, "restarting": bool(args.get("restore_homeassistant", True))})
+        if args.get("restore_homeassistant") and RESTART.get("task"):
+            RESTART["task"].cancel()
         return web.json_response({"ok": False, "error": err_text(e)}, status=500)
-    return web.json_response({"ok": True, "restarting": True})
+    return web.json_response({"ok": True, "restarting": bool(args["restore_homeassistant"])})
 
 
 # ---------------------------------------------------------------- Sprachsteuerung (Alexa & Co. über Matter)
@@ -5878,6 +6545,8 @@ async def on_startup(app):
     asyncio.create_task(install_agent(app))
     asyncio.create_task(install_mangfall(app))
     app["waechter_task"] = asyncio.create_task(waechter_loop(app))
+    if job_resume(app["session"]):
+        print("[Auftrag] geht nach dem Neustart weiter", flush=True)
     asyncio.create_task(area_map(app))          # Raumliste vorab laden – der erste Befehl ist dann schon schnell
     app["voice"] = voice.Voice(app["session"])
     app["cloud"] = make_cloud(app)
@@ -5905,6 +6574,8 @@ async def on_startup(app):
 
 
 async def on_cleanup(app):
+    if JOB_TASK.get("t"):
+        JOB_TASK["t"].cancel()             # bleibt offen und geht nach dem Start weiter (job_resume)
     if app.get("cloud"):
         await app["cloud"].stop()
     if app.get("later_task"):

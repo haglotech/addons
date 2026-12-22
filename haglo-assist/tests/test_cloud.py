@@ -80,6 +80,22 @@ def test_backup_setup_only_with_pro(tmp_path, monkeypatch):
     assert asyncio.run(c.backup_setup()) == "bereit"           # danach Eintrag angelegt
 
 
+def test_testfassung_laesst_die_verbindung_des_normalen_add_ons_in_ruhe(tmp_path, monkeypatch):
+    """Haglo Assist und Haglo Dev auf demselben Hub überschrieben sich gegenseitig die Hub-ID (Upload „nicht gefunden“)."""
+    monkeypatch.setattr(cloud, "HA_CONFIG", tmp_path)
+    con = tmp_path / "custom_components" / "haglo_cloud" / "connection.json"
+
+    def add_on(hub_id, slug):
+        async def sup(method, path, body=None):
+            return {"slug": slug} if path == "/addons/self/info" else {"type": "create_entry"}
+        return cloud.Cloud(FakeBackend(True), sup, lambda: {"hub_id": hub_id, "secret": "s"}, lambda: "https://api")
+    dev, live = add_on("dev", "local_haglo-assist-dev"), add_on("live", "734d5aed_haglo-assist")
+    assert asyncio.run(dev.backup_setup()) == "neustart"        # allein auf dem Hub: richtet ganz normal ein
+    assert asyncio.run(live.backup_setup()) == "bereit"         # das normale Add-on darf übernehmen
+    assert asyncio.run(dev.backup_setup()) == "nebenbei" and not dev.backup_restart
+    assert json.loads(con.read_text())["hub_id"] == "live"
+
+
 def test_cloud_url_trennt_test_server_vom_ki_backend(monkeypatch):
     import server
     monkeypatch.setattr(server, "load_options", lambda: {"backend_url": "https://api.haglotech.com"})
@@ -268,3 +284,28 @@ def test_frpc_harmlose_zeilen_raus_rest_bleibt():
     harmless = b"\x1b[1;31m2026-12-21 11:04:07.373 [E] [client/control.go:153] [ec59] StartWorkConn contains error: work connection pool is full, discarding\x1b[0m"
     assert cloud.frpc_line(harmless) is None
     assert cloud.frpc_line(b"\x1b[1;31m[E] login to server failed: x\x1b[0m") == "[E] login to server failed: x"
+
+
+def test_nach_dem_neustart_gleich_nachsehen(monkeypatch):
+    """„Einmal neu starten“ stand nach dem Neustart bis zu eine halbe Stunde weiter da (Fund am echten Home Assistant)."""
+    c = cloud.Cloud(None, None, lambda: {"hub_id": "h", "secret": "s"}, lambda: "")
+    states, waits = iter(["fehler", "neustart", "neustart", "bereit", "bereit"]), []
+
+    async def setup():
+        s = next(states)
+        c.backup_restart = s == "neustart"
+        return s
+
+    async def sleep(sec):
+        waits.append(sec)
+        if len(waits) == 6:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(c, "backup_setup", setup)
+    monkeypatch.setattr(cloud.asyncio, "sleep", sleep)
+    monkeypatch.setattr(cloud, "load_state", lambda: {})
+    try:
+        asyncio.run(c.run())
+    except asyncio.CancelledError:
+        pass
+    assert waits == [20, 300, 60, 60, 300, 300]          # Server kurz weg: nach fünf Minuten noch einmal
+    assert next(states) == "bereit"          # läuft alles, bleibt es bei einer halben Stunde

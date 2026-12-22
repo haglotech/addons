@@ -321,6 +321,13 @@ async def label_id(ha, create: bool) -> str | None:
     return l["label_id"]
 
 
+async def selected_count(ha, registry: list | None = None) -> int:
+    """Wie viele Geräte für die Sprachsteuerung freigegeben sind (für die Kachel in der Übersicht)."""
+    lid = await label_id(ha, create=False)
+    reg = registry if registry is not None else await ha.call("config/entity_registry/list") or []
+    return sum(1 for e in reg if lid and lid in (e.get("labels") or []) and str(e.get("entity_id", "")).split(".")[0] in DOMAINS)
+
+
 async def candidates(ha) -> list[dict]:
     """Alles, was sich per Sprache schalten lässt – mit Haken, wenn es schon freigegeben ist."""
     lid = await label_id(ha, create=False)
