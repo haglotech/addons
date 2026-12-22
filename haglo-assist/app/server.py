@@ -221,13 +221,21 @@ async def update_info(session) -> dict | None:
 
 
 def note_terms(status: dict | None) -> None:
-    """Merkt sich, welcher Bedingungsversion zugestimmt wurde. Wer früher schon zugestimmt hat und der Haglo-Server
-    nennt eine neuere Version, muss neu zustimmen (terms_update) – vorher geht nichts, auch nicht lokal."""
+    """Merkt sich, welcher Bedingungsversion zugestimmt wurde, und ob die App nach der neuen Fassung fragen soll.
+
+    Seit 10.12.2026 zählt der Haglo-Server eine frühere Zustimmung als „accepted“ (KI läuft weiter) und meldet in
+    terms_current, ob die AKTUELLE Fassung angenommen ist – die brauchen Fernzugriff und Cloud-Backup. Bis 1.2.3 las
+    die App nur „accepted“ und fragte deshalb nie nach: 23 Hubs mit Cloud-Backup scheiterten jede Nacht mit
+    403 consent_required, ohne dass irgendwo ein Zustimmen-Knopf erschien. terms_update fragt nur, es sperrt nichts."""
     if not status or not status.get("terms_version"):
         return
     prefs = load_prefs()
     before = dict(prefs)
-    if status.get("accepted"):
+    if "terms_current" in status:
+        if status["terms_current"]:
+            prefs["accepted_terms"] = status["terms_version"]
+        prefs["terms_update"] = bool(status.get("terms_update"))
+    elif status.get("accepted"):
         prefs["accepted_terms"] = status["terms_version"]
         prefs["terms_update"] = False
     elif prefs.get("accepted_terms"):
@@ -788,6 +796,7 @@ def trial_info(status: dict | None) -> dict:
         "limit": status["limit"],
         "subscription": status["subscription"],
         "terms_version": status.get("terms_version"),
+        "terms_update": bool(status.get("terms_update")),
         "trial_offer_days": status.get("trial_offer_days", 0),
         "terms_url": status["terms_url"],
         "privacy_url": status["privacy_url"],
@@ -4251,9 +4260,8 @@ async def generate(request):
     if not wish:
         return web.json_response({"ok": False, "error": "Bitte einen Wunsch eingeben."}, status=400)
     talk_touch()        # eine Nachricht ist auch eine Regung; nach langer Pause beginnt hier das neue Gespräch
-    if load_prefs().get("terms_update"):
-        # neue Nutzungsbedingungen/Datenschutzerklärung: erst zustimmen – auch für lokale Antworten
-        return web.json_response({"ok": False, "error": "consent_required", "terms_update": True}, status=403)
+    # Neue Bedingungsfassung sperrt hier nichts (Ausfall 10.12.2026): Die App fragt freundlich, ohne Zustimmung
+    # zu irgendeiner Fassung lehnt der Haglo-Server selbst ab (consent_required).
     try:
         fach = await fach_antwort(request, wish, dialog)
     except Exception as e:
