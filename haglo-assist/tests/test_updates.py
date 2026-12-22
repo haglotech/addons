@@ -117,6 +117,15 @@ def test_reload_ok_only_when_loaded(monkeypatch):
     assert asyncio.run(server.reload_verified(None, "e1")) == (True, "läuft wieder")
 
 
+def test_reload_wartet_im_hintergrund_bis_der_start_entschieden_ist(monkeypatch):
+    """Der FRITZ-Repeater braucht über zwei Minuten: nicht vorher „Schau in ein paar Minuten noch einmal nach“."""
+    reload_setup(monkeypatch, ["setup_in_progress"] * 50 + ["setup_retry"], slow=True)
+    monkeypatch.setattr(server, "RELOAD_WAIT", -1)
+    assert "startet noch" in asyncio.run(server.reload_verified(None, "e1"))[1]
+    ok, sub = asyncio.run(server.reload_verified(None, "e1", patient=60))
+    assert not ok and sub.startswith("läuft noch nicht")
+
+
 def test_reload_still_broken_is_honest(monkeypatch):
     reload_setup(monkeypatch, ["setup_retry"])
     ok, sub = asyncio.run(server.reload_verified(None, "e1"))

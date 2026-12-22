@@ -91,7 +91,7 @@ def entry_why(e: dict, networks: list | None = None, names: dict | None = None) 
     if dom == "dwd_weather_warnings" and "position" in f"{low} {e.get('error_reason_translation_key')}":
         who = (names or {}).get(ph.get("entity_id"))
         return (f"{f'„{who}“' if who else 'Das eingetragene Handy'} meldet keinen Standort. Erlaube ihn dort in der Home-Assistant-App auf „Immer“. "
-                "Gibt es das Handy nicht mehr, entferne die Integration und lege sie mit dem neuen neu an.")
+                "Gibt es das Handy nicht mehr, entferne die Integration und lege sie für das neue Handy wieder an.")
     if re.search(r"auth|credential|password|unauthori[sz]ed|forbidden|\b40[13]\b|login", low):
         return "Die Anmeldung wird abgelehnt. Öffne die Integration und gib die Zugangsdaten neu ein."
     ip = re.search(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", reason)
@@ -267,6 +267,8 @@ def analyse(states: list, registry: list, devices: list, entries: list, issues: 
         info = entry_info(e, machine)
         info.update(key=f"integration:{info['id']}", url=f"/config/integrations/integration/{info['domain']}",
                     why=info["stale"] or (known.get(info["id"]) if e.get("state") in BETWEEN else "") or entry_why(e, networks, names))
+        if e.get("state") in BETWEEN:
+            info["busy"] = True             # startet gerade noch
         seen_broken[info["id"]] = info["why"]
         if info["key"] in hidden:
             hidden_out.append({"key": info["key"], "name": info["label"], "url": info["url"], "kind": "integration"})
