@@ -44,6 +44,13 @@ class HagloStimmeConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "cannot_connect"
         return self.async_show_form(step_id="user", data_schema=_schema(user_input or {}), errors=errors)
 
+    async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
+        if self._async_current_entries():
+            return self.async_abort(reason="already_configured")
+        return self.async_create_entry(title="HAGLO Stimme", data={
+            CONF_URL: import_data.get(CONF_URL, DEFAULT_URL), CONF_MODEL: DEFAULT_MODEL, CONF_WARM: True,
+            CONF_TIMEOUT: DEFAULT_TIMEOUT})
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:

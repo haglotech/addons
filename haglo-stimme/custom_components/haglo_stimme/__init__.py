@@ -5,10 +5,20 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+import voluptuous as vol
 
 from .testseite import async_setup_testseite
 
 PLATFORMS = [Platform.CONVERSATION]
+DOMAIN = "haglo_stimme"
+CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Any(None, dict)}, extra=vol.ALLOW_EXTRA)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """`haglo_stimme:` in configuration.yaml legt den Eintrag ohne Klick an (für die Testinstallation)."""
+    if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
+        hass.async_create_task(hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}, data={}))
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
