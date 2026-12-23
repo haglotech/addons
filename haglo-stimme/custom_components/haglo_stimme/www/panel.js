@@ -7,6 +7,17 @@ const STATUS = {
   blocked: "gesperrt (Sicherheit)",
 };
 
+// Fehler von Home Assistant kommen als Objekt {code, message}; nie „[object Object]“ zeigen.
+function errText(e) {
+  if (!e) return "unbekannter Fehler";
+  if (e === 3 || e?.code === 3 || /connection lost/i.test(e?.message || "")) return "Verbindung zum Hub unterbrochen (startet er gerade neu?). Bitte Seite neu laden.";
+  if (e?.code === "unknown_command") return "Die Testseite ist neuer als der Hub. Bitte in einer Minute neu laden.";
+  if (typeof e === "string") return e;
+  if (e.message) return e.code ? `${e.message} (${e.code})` : e.message;
+  if (e.code) return String(e.code);
+  try { return JSON.stringify(e); } catch (x) { return String(e); }
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -246,13 +257,13 @@ class HagloStimmePanel extends HTMLElement {
         } else if (ev.type === "stt-end") {
           rec.text = ev.data.stt_output.text;
         } else if (ev.type === "error") {
-          rec.error = ev.data.message || ev.data.code;
+          rec.error = errText(ev.data);
         } else if (ev.type === "run-end") {
           rec.resolve();
         }
       }, { type: "assist_pipeline/run", start_stage: "stt", end_stage: "stt", input: { sample_rate: 16000 }, pipeline: this.pipelineId });
     } catch (e) {
-      rec.error = e.message || String(e);
+      rec.error = errText(e);
       rec.resolve();
     }
   }
@@ -311,7 +322,7 @@ class HagloStimmePanel extends HTMLElement {
       res = await this._hass.callWS({ type: "haglo_stimme/test", text, dry_run: this.dryRun,
         prefer_local: this.preferLocal, conversation_id: this.convId });
     } catch (e) {
-      this.setStatus(`Fehler: ${esc(e.message || e.code || e)}`, true);
+      this.setStatus(`Fehler: ${esc(errText(e))}`, true);
       return;
     }
     this.setStatus("");
@@ -385,7 +396,7 @@ class HagloStimmePanel extends HTMLElement {
       div.querySelector(".fix").classList.remove("open");
       this.shadowRoot.getElementById("count").textContent = `${r.count} Bewertungen gespeichert`;
     } catch (e) {
-      this.setStatus(`Speichern ging nicht: ${esc(e.message || e)}`, true);
+      this.setStatus(`Speichern ging nicht: ${esc(errText(e))}`, true);
     }
   }
 
@@ -396,7 +407,7 @@ class HagloStimmePanel extends HTMLElement {
       const r = await this._hass.callApi("POST", "tts_get_url", { engine_id: p.tts_engine, message: text, language: p.tts_language || p.language, options: p.tts_voice ? { voice: p.tts_voice } : undefined });
       new Audio(r.url).play();
     } catch (e) {
-      this.setStatus(`Vorlesen ging nicht: ${esc(e.message || e)}`, true);
+      this.setStatus(`Vorlesen ging nicht: ${esc(errText(e))}`, true);
     }
   }
 
