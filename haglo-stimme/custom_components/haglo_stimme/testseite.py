@@ -29,6 +29,29 @@ def _store(hass: HomeAssistant) -> Path:
     return Path(hass.config.path(DOMAIN)) / _FILE
 
 
+_LOG = "saetze.jsonl"
+
+
+async def _log_sentence(hass: HomeAssistant, res: dict[str, Any]) -> None:
+    """Jeden ausprobierten Satz lokal mitschreiben (auch ohne Bewertung), fürs Training. Bleibt auf dem Hub."""
+    row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **{k: res.get(k) for k in (
+        "text", "who", "intent", "dry_run", "actions", "raw_calls", "speech", "raw_speech", "error", "ms",
+        "conversation_id", "history")}}
+    if res.get("who") == "frija":
+        row["house"] = res.get("house")
+
+    def _write() -> None:
+        path = Path(hass.config.path(DOMAIN)) / _LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+
+    try:
+        await hass.async_add_executor_job(_write)
+    except OSError:
+        pass
+
+
 async def async_setup_testseite(hass: HomeAssistant) -> None:
     data = hass.data.setdefault(DOMAIN, {})
     if data.get("panel"):
@@ -110,10 +133,12 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         if dry_run:
             debug = await default.async_debug_recognize(user_input) if default else None
             if debug and debug.get("match") and debug.get("source") != "trigger":
-                connection.send_result(msg["id"], {
+                res = {
                     "who": "ha", "dry_run": True, "conversation_id": conv_id, "text": text,
                     "intent": debug["intent"]["name"], "actions": _ha_targets(hass, debug),
-                    "speech": "", "ms": round((time.perf_counter() - t0) * 1000)})
+                    "speech": "", "ms": round((time.perf_counter() - t0) * 1000)}
+                await _log_sentence(hass, res)
+                connection.send_result(msg["id"], res)
                 return
         else:
             res = await conversation.async_converse(hass, text, None, context, language=language,
@@ -125,15 +150,18 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
                 actions = [{"action": r.intent.intent_type if r.intent else "", "entity_id": s.entity_id,
                             "name": s.attributes.get("friendly_name", s.entity_id), "data": {}, "status": "done"}
                            for s in r.matched_states]
-                connection.send_result(msg["id"], {
+                res = {
                     "who": "ha", "dry_run": False, "conversation_id": conv_id, "text": text,
                     "intent": r.intent.intent_type if r.intent else None, "actions": actions,
                     "speech": (r.speech.get("plain") or {}).get("speech", ""),
-                    "ms": round((time.perf_counter() - t0) * 1000)})
+                    "ms": round((time.perf_counter() - t0) * 1000)}
+                await _log_sentence(hass, res)
+                connection.send_result(msg["id"], res)
                 return
 
     res = await agent.run(text, language, conv_id, context, dry_run=dry_run)
     res.update({"conversation_id": conv_id, "text": text})
+    await _log_sentence(hass, res)
     connection.send_result(msg["id"], res)
 
 
