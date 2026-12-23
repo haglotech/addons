@@ -237,14 +237,84 @@ def unsure_text(lang: str) -> str:
     return _UNSURE_TEXT[lang]
 
 
-def confirm_text(lang: str, done: list[tuple[str, str]]) -> str:
-    """Kurzer Satz, wenn das Modell geschaltet, aber nichts gesagt hat. done = [(service, Name)]."""
+def _num(v: Any, lang: str) -> str:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    txt = str(int(f)) if f == int(f) else f"{f:g}"
+    return txt.replace(".", ",") if lang == "de" else txt
+
+
+def _names(names: list[str], lang: str) -> str:
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + (" und " if lang == "de" else " and ") + names[-1]
+
+
+_HVAC_DE = {"heat": "Heizen", "cool": "Kühlen", "auto": "Automatik", "heat_cool": "Automatik", "dry": "Entfeuchten",
+            "fan_only": "Lüften"}
+
+
+def _clause(lang: str, service: str, data: dict, who: str) -> str | None:
+    """Ein Satz in der Ich-Form, z. B. „Ich stelle Heizung Schlafzimmer auf 21 Grad.“"""
+    de = lang == "de"
+    if service == "set_temperature" and data.get("temperature") is not None:
+        t = _num(data["temperature"], lang)
+        return f"Ich stelle {who} auf {t} Grad" if de else f"Setting {who} to {t} degrees"
+    if service == "set_hvac_mode" and data.get("hvac_mode"):
+        mode = data["hvac_mode"]
+        if mode == "off":
+            return f"Ich schalte {who} aus" if de else f"Turning {who} off"
+        return f"Ich stelle {who} auf {_HVAC_DE.get(mode, mode)}" if de else f"Setting {who} to {mode}"
+    if service == "turn_on":
+        extra = ""
+        if data.get("brightness_pct") is not None:
+            extra = f", auf {_num(data['brightness_pct'], lang)} Prozent" if de else f" at {_num(data['brightness_pct'], lang)} percent"
+        return f"Ich mache {who} an{extra}" if de else f"Turning on {who}{extra}"
+    if service == "set_cover_position" and data.get("position") is not None:
+        p = _num(data["position"], lang)
+        return f"Ich stelle {who} auf {p} Prozent" if de else f"Setting {who} to {p} percent"
+    if service == "volume_set" and data.get("volume_level") is not None:
+        v = _num(round(float(data["volume_level"]) * 100), lang)
+        return f"Ich stelle {who} auf {v} Prozent Lautstärke" if de else f"Setting {who} volume to {v} percent"
+    if service == "set_percentage" and data.get("percentage") is not None:
+        p = _num(data["percentage"], lang)
+        return f"Ich stelle {who} auf {p} Prozent" if de else f"Setting {who} to {p} percent"
+    simple_de = {"turn_off": "Ich mache {} aus", "toggle": "Ich schalte {} um", "open_cover": "Ich öffne {}",
+                 "close_cover": "Ich schließe {}", "stop_cover": "Ich stoppe {}", "lock": "Ich schließe {} ab",
+                 "media_pause": "Ich pausiere {}", "media_play": "Ich spiele {} ab", "media_stop": "Ich stoppe {}",
+                 "start": "Ich starte {}", "return_to_base": "Ich schicke {} zurück zur Station"}
+    simple_en = {"turn_off": "Turning off {}", "toggle": "Toggling {}", "open_cover": "Opening {}",
+                 "close_cover": "Closing {}", "stop_cover": "Stopping {}", "lock": "Locking {}",
+                 "media_pause": "Pausing {}", "media_play": "Playing {}", "media_stop": "Stopping {}",
+                 "start": "Starting {}", "return_to_base": "Sending {} back to its dock"}
+    tpl = (simple_de if de else simple_en).get(service)
+    return tpl.format(who) if tpl else None
+
+
+def confirm_text(lang: str, done: list[tuple]) -> str:
+    """Natürlicher Satz, wenn das Modell geschaltet, aber nichts gesagt hat.
+
+    done = [(service, Name)] oder [(service, Name, data)]. Nennt Gerät und Wert, z. B.
+    „Ich stelle Heizung Schlafzimmer auf 21 Grad.“ oder „Ich mache Stehlampe und Deckenlicht an.“
+    """
     if not done:
         return ""
-    if len(done) > 3:
-        return "Erledigt." if lang == "de" else "Done."
-    parts = []
-    for service, name in done:
-        verb = _VERB[lang].get(service)
-        parts.append(f"{name} {verb}" if verb else name)
-    return ("Okay, " if lang == "de" else "Okay, ") + ", ".join(parts) + "."
+    if len(done) > 4:
+        return f"Erledigt, {len(done)} Geräte." if lang == "de" else f"Done, {len(done)} devices."
+    groups: dict[tuple, list[str]] = {}
+    for item in done:
+        service, name = item[0], item[1]
+        data = item[2] if len(item) > 2 and item[2] else {}
+        key = (service, tuple(sorted((k, str(v)) for k, v in data.items())))
+        groups.setdefault(key, []).append(name)
+    clauses = []
+    for (service, items), names in groups.items():
+        c = _clause(lang, service, dict(items), _names(names, lang))
+        clauses.append(c or (f"Okay, {_names(names, lang)}"))
+    if len(clauses) == 1:
+        return clauses[0] + "."
+    first, *rest = clauses
+    # „Ich mache X an und ich stelle Y …“ → zweite Hälfte ohne „Ich“ wiederholen geht nicht immer; Punkt trennt.
+    return ". ".join([first, *rest]) + "."

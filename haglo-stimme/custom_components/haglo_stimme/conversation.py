@@ -255,7 +255,7 @@ class HagloStimmeAgent(conversation.ConversationEntity):
                             e["status"] = f"failed:{err}"
                     continue
             for eid in ok_ids:
-                done.append((service, by_id[eid]["attributes"].get("friendly_name") or eid))
+                done.append((service, by_id[eid]["attributes"].get("friendly_name") or eid, data))
 
         if blocked:
             speech = frija.safety_text(lang)

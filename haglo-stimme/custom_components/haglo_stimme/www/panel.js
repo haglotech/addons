@@ -135,7 +135,7 @@ class HagloStimmePanel extends HTMLElement {
           <label><input type="checkbox" id="dry" checked> Probemodus (nichts schalten)</label>
           <label><input type="checkbox" id="local" checked> HA-Befehle zuerst</label>
           <label>Spracherkennung <select id="pipe" style="font-size:14px;padding:4px 8px"></select></label>
-          <button class="ghost" id="newconv">Neues Gespräch</button>
+          <label><input type="checkbox" id="keep"> Gespräch fortsetzen (Frija kennt die Sätze davor)</label>
         </div>
         <div id="status"></div>
         <div id="list"></div>
@@ -150,7 +150,7 @@ class HagloStimmePanel extends HTMLElement {
     $("dry").addEventListener("change", (e) => { this.dryRun = e.target.checked; });
     $("local").addEventListener("change", (e) => { this.preferLocal = e.target.checked; });
     $("pipe").addEventListener("change", (e) => { this.pipelineId = e.target.value || null; this.renderInfo(); });
-    $("newconv").addEventListener("click", () => { this.convId = null; this.setStatus("Neues Gespräch."); });
+    $("keep").addEventListener("change", (e) => { this.keepConv = e.target.checked; this.convId = null; });
     $("dl").addEventListener("click", () => this.download());
     const mic = $("mic");
     // Antippen statt Halten: auf dem iPhone kommt beim ersten Mal die Mikrofon-Frage dazwischen.
@@ -357,7 +357,7 @@ class HagloStimmePanel extends HTMLElement {
     let res;
     try {
       res = await this._hass.callWS({ type: "haglo_stimme/test", text, dry_run: this.dryRun,
-        prefer_local: this.preferLocal, conversation_id: this.convId });
+        prefer_local: this.preferLocal, conversation_id: this.keepConv ? this.convId : null });
     } catch (e) {
       clearInterval(timer);
       this.setStatus(`${heardLine}<div class="err">Fehler: ${esc(errText(e))}</div>`);

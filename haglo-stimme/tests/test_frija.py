@@ -80,6 +80,13 @@ def test_house_text_and_body():
 
 
 def test_confirm_text():
-    assert frija.confirm_text("de", [("turn_off", "Stehlampe")]) == "Okay, Stehlampe aus."
-    assert frija.confirm_text("de", [("turn_on", str(i)) for i in range(5)]) == "Erledigt."
+    assert frija.confirm_text("de", [("turn_off", "Stehlampe")]) == "Ich mache Stehlampe aus."
+    assert frija.confirm_text("de", [("set_temperature", "Heizung Schlafzimmer", {"temperature": 21})]) == \
+        "Ich stelle Heizung Schlafzimmer auf 21 Grad."
+    assert frija.confirm_text("de", [("set_temperature", "Bad", {"temperature": 21.5})]) == "Ich stelle Bad auf 21,5 Grad."
+    assert frija.confirm_text("de", [("turn_on", "Stehlampe", {}), ("turn_on", "Deckenlicht", {})]) == \
+        "Ich mache Stehlampe und Deckenlicht an."
+    assert frija.confirm_text("de", [("turn_on", "Stehlampe", {"brightness_pct": 40})]) == \
+        "Ich mache Stehlampe an, auf 40 Prozent."
+    assert frija.confirm_text("de", [("turn_on", str(i)) for i in range(5)]) == "Erledigt, 5 Geräte."
     assert frija.confirm_text("de", []) == ""
