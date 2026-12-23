@@ -185,12 +185,13 @@ class HagloStimmePanel extends HTMLElement {
     let next = 15000;
     try {
       const r = await this._hass.callWS({ type: "haglo_stimme/status" });
+      this.frijaState = r.state;
       const n = r.entities ? ` (${r.entities} Geräte)` : "";
       this.frija = r.state === "ready" ? `Frija bereit${n}` :
         r.state === "warming" ? `<span class="spin"></span>Frija liest gerade die Geräteliste ein${n}. Das dauert auf diesem Hub einmalig ein paar Minuten. Befehle, die Home Assistant selbst kennt, gehen schon.` :
         r.state === "error" ? "Frija ist noch nicht erreichbar (startet vielleicht noch)." :
         r.state === "missing" ? "HAGLO Stimme ist nicht eingerichtet." : `Frija wartet${n}.`;
-      if (r.state === "ready") next = 60000;
+      next = r.state === "ready" ? 60000 : 5000;
     } catch (e) { this.frija = ""; }
     this.renderInfo();
     setTimeout(() => this.pollFrija(), next);
@@ -316,15 +317,27 @@ class HagloStimmePanel extends HTMLElement {
   }
 
   async run(text, extra) {
-    this.setStatus(`<span class="spin"></span>${this.dryRun ? "Probe" : "Läuft"} …`);
+    // Erkannten Text sofort zeigen, dann mitzählen, solange Frija/HA rechnet.
+    const t0 = Date.now();
+    const heardLine = `<div class="said" style="margin:4px 0">„${esc(text)}“</div>${extra.heard ? `<div class="meta">So hat die Spracherkennung dich verstanden${extra.sttMs ? ` (${(extra.sttMs / 1000).toFixed(1)} s)` : ""}.</div>` : ""}`;
+    const tick = () => {
+      const sec = Math.round((Date.now() - t0) / 1000);
+      const warming = this.frijaState && this.frijaState !== "ready";
+      this.setStatus(`${heardLine}<div class="meta"><span class="spin"></span>${this.dryRun ? "Probe" : "Läuft"} … ${sec} s` +
+        (warming && sec > 2 ? " · Frija liest noch die Geräteliste ein, danach geht es schnell. Der Satz wird nicht vergessen." : "") + `</div>`);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     let res;
     try {
       res = await this._hass.callWS({ type: "haglo_stimme/test", text, dry_run: this.dryRun,
         prefer_local: this.preferLocal, conversation_id: this.convId });
     } catch (e) {
-      this.setStatus(`Fehler: ${esc(errText(e))}`, true);
+      clearInterval(timer);
+      this.setStatus(`${heardLine}<div class="err">Fehler: ${esc(errText(e))}</div>`);
       return;
     }
+    clearInterval(timer);
     this.setStatus("");
     this.convId = res.conversation_id;
     const item = { ...res, ...extra, id: Date.now() };
@@ -347,7 +360,7 @@ class HagloStimmePanel extends HTMLElement {
       item.waited_ms > 500 ? `vorher ${(item.waited_ms / 1000).toFixed(0)} s auf Geräteliste gewartet` : ""].filter(Boolean).join(" · ");
     div.innerHTML = `
       <div class="said">${esc(item.text)}</div>
-      ${item.heard ? `<div class="heard">gehört über das Mikrofon</div>` : ""}
+      ${item.heard ? `<div class="heard">so verstanden über das Mikrofon</div>` : ""}
       ${acts ? `<ul class="acts">${acts}</ul>` : `<div class="meta">schaltet nichts</div>`}
       ${item.speech ? `<div class="speech">„${esc(item.speech)}“</div>` : ""}
       ${item.error ? `<div class="err">${esc(item.error)}</div>` : ""}
