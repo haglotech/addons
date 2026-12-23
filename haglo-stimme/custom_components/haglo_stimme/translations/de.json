@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HAGLO Stimme",
+        "description": "Lokaler Sprachassistent mit Haglo Frija. Die Adresse ist der Frija-Dienst (App „Haglo Frija“).",
+        "data": {
+          "url": "Adresse des Frija-Dienstes",
+          "model": "Modell",
+          "warm_cache": "Geräteliste vorrechnen (schnellere Antworten)",
+          "timeout": "Zeitlimit in Sekunden"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Frija-Dienst nicht erreichbar"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HAGLO Stimme",
+        "data": {
+          "url": "Adresse des Frija-Dienstes",
+          "model": "Modell",
+          "warm_cache": "Geräteliste vorrechnen (schnellere Antworten)",
+          "timeout": "Zeitlimit in Sekunden"
+        }
+      }
+    }
+  }
+}

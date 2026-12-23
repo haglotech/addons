@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HAGLO Voice",
+        "description": "Local voice assistant with Haglo Frija. The address is the Frija service (app “Haglo Frija”).",
+        "data": {
+          "url": "Frija service address",
+          "model": "Model",
+          "warm_cache": "Precompute device list (faster answers)",
+          "timeout": "Timeout in seconds"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Frija service not reachable"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HAGLO Voice",
+        "data": {
+          "url": "Frija service address",
+          "model": "Model",
+          "warm_cache": "Precompute device list (faster answers)",
+          "timeout": "Timeout in seconds"
+        }
+      }
+    }
+  }
+}

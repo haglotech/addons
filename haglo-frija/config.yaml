@@ -1,0 +1,21 @@
+name: Haglo Frija
+version: "0.1.0"
+slug: haglo_frija
+description: Lokales Sprachmodell Haglo Frija für die HAGLO Stimme (läuft komplett auf dem Hub, ohne Cloud)
+url: https://huggingface.co/haglotech/haglo-frija-1-0.6b
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: services
+boot: auto
+ports:
+  8099/tcp: null
+options:
+  model: haglo-frija-1-0.6b-Q8_0.gguf
+  threads: 0
+  context: 16384
+schema:
+  model: str
+  threads: int(0,64)
+  context: int(2048,65536)
