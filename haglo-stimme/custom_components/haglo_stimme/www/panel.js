@@ -18,6 +18,32 @@ function errText(e) {
   try { return JSON.stringify(e); } catch (x) { return String(e); }
 }
 
+// Aktion in Klartext: „Heizung Schlafzimmer auf 21 °C“ statt climate.set_temperature {"temperature":21}
+function plain(a) {
+  const act = String(a.action || "");
+  const d = a.data || {};
+  const svc = act.includes(".") ? act.split(".")[1] : act;
+  const num = (v) => String(v).replace(".", ",");
+  const parts = [];
+  if (d.temperature != null) parts.push(`auf ${num(d.temperature)} °C`);
+  if (d.position != null) parts.push(`auf ${num(d.position)} %`);
+  if (d.brightness_pct != null) parts.push(`Helligkeit ${num(d.brightness_pct)} %`);
+  if (d.brightness != null && d.brightness_pct == null) parts.push(`Helligkeit ${Math.round(Number(d.brightness) / 2.55)} %`);
+  if (d.hvac_mode) parts.push(`Modus ${d.hvac_mode}`);
+  if (d.volume_level != null) parts.push(`Lautstärke ${Math.round(Number(d.volume_level) * 100)} %`);
+  if (d.color_name) parts.push(`Farbe ${d.color_name}`);
+  if (d.percentage != null) parts.push(`Stufe ${num(d.percentage)} %`);
+  const verb = {
+    turn_on: "an", HassTurnOn: "an", turn_off: "aus", HassTurnOff: "aus", toggle: "umschalten", HassToggle: "umschalten",
+    open_cover: "öffnen", close_cover: "schließen", stop_cover: "anhalten", lock: "abschließen", unlock: "aufschließen",
+    media_play: "abspielen", media_pause: "pausieren", media_stop: "stoppen", start: "starten", return_to_base: "zur Station",
+    HassGetState: "Zustand abfragen", HassClimateGetTemperature: "Temperatur abfragen",
+  }[svc];
+  let txt = parts.length ? parts.join(", ") : (verb || svc);
+  if (parts.length && verb === "an") txt = "an, " + txt;
+  return `${a.name || a.entity_id} ${txt}`;
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -174,7 +200,7 @@ class HagloStimmePanel extends HTMLElement {
     else lines.push(`Spracherkennung: ${esc(stt)}`);
     if (!window.isSecureContext) {
       const ext = this._hass.config?.external_url;
-      lines.push(ext ? `Mikrofon geht nur über die sichere Adresse: <a href="${esc(ext)}/haglo-stimme" target="_top">${esc(ext.replace(/^https?:\/\//, ""))}/haglo-stimme</a>`
+      lines.push(ext ? `Du bist über http hier, da sperrt das iPhone das Mikrofon. Zum Sprechen hier öffnen: <a href="${esc(ext)}/haglo-stimme" target="_top">${esc(ext.replace(/^https?:\/\//, ""))}/haglo-stimme</a>`
         : "Mikrofon geht nur über https.");
     }
     if (this.frija) lines.push(this.frija);
@@ -348,23 +374,32 @@ class HagloStimmePanel extends HTMLElement {
   renderItem(item) {
     const div = document.createElement("div");
     div.className = "item";
-    const acts = (item.actions || []).map((a) => {
+    // Bei Home Assistant nur echte Ziele zeigen (gilt auch, bevor der Hub die neue Fassung geladen hat).
+    const shown = (item.actions || []).filter((a) => item.who !== "ha" || (
+      !String(a.status || "").startsWith("rejected") &&
+      !/^(sensor|binary_sensor)\./.test(a.entity_id || "") &&
+      !(String(a.action).startsWith("HassClimate") && a.entity_id && !a.entity_id.startsWith("climate."))));
+    const acts = shown.map((a) => {
       const st = a.status || "";
       const cls = st === "blocked" ? "st-blocked" : st.startsWith("rejected") ? "st-rejected" : "";
       const label = STATUS[st] || (st.startsWith("rejected") ? "verworfen" : st.startsWith("failed") ? "Fehler" : st);
-      const data = a.data && Object.keys(a.data).length ? " " + esc(JSON.stringify(a.data)) : "";
-      return `<li class="${cls}">${esc(a.name)} · ${esc(a.action)}${data} <span class="meta">(${esc(label)})</span></li>`;
+      const data = a.data && Object.keys(a.data).length ? " " + JSON.stringify(a.data) : "";
+      return `<li class="${cls}">${esc(plain(a))} <span class="meta">(${esc(label)})</span>
+        <div class="meta" style="font-size:12px">${esc(a.entity_id || "")} · ${esc(a.action)}${esc(data)}</div></li>`;
     }).join("");
-    const who = item.who === "ha" ? `Home Assistant${item.intent ? " · " + esc(item.intent) : ""}` : "Frija";
-    const times = [item.sttMs ? `Erkennung ${(item.sttMs / 1000).toFixed(1)} s` : "", item.ms != null ? `${who} ${(item.ms / 1000).toFixed(1)} s` : who,
+    const who = item.who === "ha" ? "Home Assistant" : "Frija";
+    const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",") + " s";
+    const times = [item.sttMs ? `Erkennung ${sec(item.sttMs)}` : "", item.ms != null ? `Antwort ${sec(item.ms)}` : "",
       item.waited_ms > 500 ? `vorher ${(item.waited_ms / 1000).toFixed(0)} s auf Geräteliste gewartet` : ""].filter(Boolean).join(" · ");
     div.innerHTML = `
-      <div class="said">${esc(item.text)}</div>
-      ${item.heard ? `<div class="heard">so verstanden über das Mikrofon</div>` : ""}
+      <div class="meta">${item.heard ? "Du hast gesagt (so verstanden):" : "Du:"}</div>
+      <div class="said">„${esc(item.text)}“</div>
+      <div class="meta" style="margin-top:8px">Beantwortet von <b>${who}</b>${item.dry_run ? " · Probe, nichts geschaltet" : ""}</div>
       ${acts ? `<ul class="acts">${acts}</ul>` : `<div class="meta">schaltet nichts</div>`}
-      ${item.speech ? `<div class="speech">„${esc(item.speech)}“</div>` : ""}
+      ${item.speech ? `<div class="speech">Antwort: „${esc(item.speech)}“</div>` :
+        (item.who === "ha" && item.dry_run ? `<div class="meta">Home Assistant sagt seine Antwort erst beim echten Schalten.</div>` : "")}
       ${item.error ? `<div class="err">${esc(item.error)}</div>` : ""}
-      <div class="meta">${times}${item.dry_run ? " · Probe" : ""}</div>
+      <div class="meta">${times}</div>
       <div class="rate">
         <button class="quiet" data-v="ok">Richtig</button>
         <button class="quiet" data-v="bad">Falsch</button>

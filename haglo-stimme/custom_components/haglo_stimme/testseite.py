@@ -61,7 +61,16 @@ def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 def _ha_targets(hass: HomeAssistant, debug: dict) -> list[dict]:
     out = []
     targets = debug.get("targets") or {}
+    intent_name = debug["intent"]["name"]
     for eid, t in targets.items():
+        domain = eid.split(".")[0]
+        # Nur echte Ziele: Sensoren schaltet HA nie, Heizungs-Befehle gehen nur an climate.
+        if domain in ("sensor", "binary_sensor") and not intent_name.startswith("HassGet"):
+            continue
+        if intent_name.startswith("HassClimate") and domain != "climate":
+            continue
+        if not t.get("matched"):
+            continue
         st = hass.states.get(eid)
         out.append({"action": debug["intent"]["name"], "entity_id": eid,
                     "name": st.attributes.get("friendly_name", eid) if st else eid,
