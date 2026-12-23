@@ -13,7 +13,7 @@ from homeassistant.components import conversation
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import MATCH_ALL
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -33,7 +33,9 @@ _WARM_DELAY = 3.0
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    async_add_entities([HagloStimmeAgent(hass, entry)])
+    agent = HagloStimmeAgent(hass, entry)
+    hass.data.setdefault(DOMAIN, {})["agent"] = agent
+    async_add_entities([agent])
 
 
 class HagloStimmeAgent(conversation.ConversationEntity):
@@ -74,12 +76,11 @@ class HagloStimmeAgent(conversation.ConversationEntity):
         conversation.async_unset_agent(self.hass, self.entry)
         if self._unsub_state:
             self._unsub_state()
-        if self._warm_handle:
-            self._warm_handle.cancel()
+        self._stop_warm()
         await super().async_will_remove_from_hass()
 
     # -- Geräteliste ---------------------------------------------------------------------------------------
-    def _house(self) -> tuple[list[dict], dict[str, str]]:
+    def house(self) -> tuple[list[dict], dict[str, str]]:
         ents = er.async_get(self.hass)
         devs = dr.async_get(self.hass)
         areas = ar.async_get(self.hass)
@@ -122,13 +123,22 @@ class HagloStimmeAgent(conversation.ConversationEntity):
 
     async def _warm(self) -> None:
         lang = frija.lang_of(self.hass.config.language)
-        states, areas = self._house()
+        states, areas = self.house()
         body = frija.request_body(self._opts.get(CONF_MODEL, DEFAULT_MODEL),
                                   [frija.system_message(lang, states, areas)], max_tokens=1)
         try:
             await self._post(body, timeout=600)
         except Exception as err:  # noqa: BLE001 – Vorwärmen darf nie stören
             _LOGGER.debug("Vorwärmen fehlgeschlagen: %s", err)
+
+    @callback
+    def _stop_warm(self) -> None:
+        """Ein laufendes Vorwärmen hält den einzigen Platz des Frija-Dienstes belegt: der Satz geht vor."""
+        if self._warm_task and not self._warm_task.done():
+            self._warm_task.cancel()
+        if self._warm_handle:
+            self._warm_handle.cancel()
+            self._warm_handle = None
 
     # -- Anfrage ---------------------------------------------------------------------------------------------
     async def _post(self, body: dict, timeout: float) -> dict:
@@ -138,69 +148,78 @@ class HagloStimmeAgent(conversation.ConversationEntity):
             resp.raise_for_status()
             return await resp.json()
 
-    async def async_process(self, user_input: conversation.ConversationInput) -> conversation.ConversationResult:
-        lang = frija.lang_of(user_input.language)
-        conv_id = user_input.conversation_id or ulid.ulid_now()
+    async def run(self, text: str, language: str | None, conv_id: str, context: Context,
+                  dry_run: bool = False) -> dict[str, Any]:
+        """Einen Satz mit Frija verarbeiten. dry_run: nichts schalten, nur zeigen, was geschaltet würde."""
+        lang = frija.lang_of(language)
         now = time.monotonic()
         self._history = {k: v for k, v in self._history.items() if now - v[0] < HISTORY_TTL}
         past = self._history.get(conv_id, (now, []))[1]
+        self._stop_warm()
 
-        # Ein laufendes Vorwärmen hält den einzigen Platz des Frija-Dienstes belegt: abbrechen, der Satz geht vor.
-        if self._warm_task and not self._warm_task.done():
-            self._warm_task.cancel()
-        if self._warm_handle:
-            self._warm_handle.cancel()
-            self._warm_handle = None
-
-        states, areas = self._house()
+        states, areas = self.house()
         by_id = {s["entity_id"]: s for s in states}
-        messages = [frija.system_message(lang, states, areas), *past,
-                    {"role": "user", "content": user_input.text}]
+        system = frija.system_message(lang, states, areas)
+        messages = [system, *past, {"role": "user", "content": text}]
         body = frija.request_body(self._opts.get(CONF_MODEL, DEFAULT_MODEL), messages,
                                   max_tokens=384 if len(states) < 100 else 2048)
-        response = intent.IntentResponse(language=user_input.language)
-
+        result: dict[str, Any] = {"who": "frija", "dry_run": dry_run, "actions": [], "speech": "",
+                                  "raw_speech": "", "raw_calls": [], "error": None,
+                                  "house": system["content"], "history": past}
         t0 = time.perf_counter()
         try:
             out = await self._post(body, timeout=self._opts.get(CONF_TIMEOUT, DEFAULT_TIMEOUT))
             msg = out["choices"][0]["message"]
         except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, IndexError, ValueError) as err:
             _LOGGER.warning("Frija nicht erreichbar: %s", err)
-            response.async_set_error(intent.IntentResponseErrorCode.UNKNOWN,
-                                     "Der lokale Sprachassistent ist gerade nicht erreichbar."
-                                     if lang == "de" else "The local voice assistant is not reachable.")
-            return conversation.ConversationResult(response=response, conversation_id=conv_id)
-        ms = (time.perf_counter() - t0) * 1000
+            result["error"] = "unreachable"
+            result["speech"] = ("Der lokale Sprachassistent ist gerade nicht erreichbar." if lang == "de"
+                                else "The local voice assistant is not reachable.")
+            result["ms"] = round((time.perf_counter() - t0) * 1000)
+            return result
+        result["ms"] = round((time.perf_counter() - t0) * 1000)
 
         speech, actions = frija.parse_message(msg)
+        result["raw_speech"] = speech
+        result["raw_calls"] = actions
         done: list[tuple[str, str]] = []
         blocked = failed = False
         for act in actions:
             domain, _, service = act["action"].partition(".")
-            ok_ids = []
-            for eid in act["entity_ids"]:
-                eid = frija.repair_entity(eid, by_id) or eid
+            data = {k: v for k, v in act["data"].items() if k not in ("entity_id", "device_id", "area_id")}
+            ok_ids, entries = [], []
+            for asked in act["entity_ids"]:
+                eid = frija.repair_entity(asked, by_id) or asked
                 reason = frija.check_action(act["action"], eid, by_id.get(eid))
+                entry = {"action": act["action"], "entity_id": eid, "asked": asked, "data": data,
+                         "name": (by_id.get(eid) or {}).get("attributes", {}).get("friendly_name", eid)}
                 if reason == "safety":
                     blocked = True
+                    entry["status"] = "blocked"
                 elif reason:
                     _LOGGER.info("Aufruf verworfen (%s): %s %s", reason, act["action"], eid)
                     failed = True
+                    entry["status"] = f"rejected:{reason}"
                 else:
                     ok_ids.append(eid)
+                    entry["status"] = "would" if dry_run else "done"
+                entries.append(entry)
+            result["actions"].extend(entries)
             if not ok_ids:
                 continue
-            data = {k: v for k, v in act["data"].items() if k not in ("entity_id", "device_id", "area_id")}
-            try:
-                await self.hass.services.async_call(domain, service, {**data, "entity_id": ok_ids},
-                                                    blocking=True, context=user_input.context)
-            except Exception as err:  # noqa: BLE001 – Fehler wird gesprochen, nicht geworfen
-                _LOGGER.warning("Aufruf %s fehlgeschlagen: %s", act["action"], err)
-                failed = True
-                continue
+            if not dry_run:
+                try:
+                    await self.hass.services.async_call(domain, service, {**data, "entity_id": ok_ids},
+                                                        blocking=True, context=context)
+                except Exception as err:  # noqa: BLE001 – Fehler wird gesprochen, nicht geworfen
+                    _LOGGER.warning("Aufruf %s fehlgeschlagen: %s", act["action"], err)
+                    failed = True
+                    for e in entries:
+                        if e["status"] == "done":
+                            e["status"] = f"failed:{err}"
+                    continue
             for eid in ok_ids:
-                name = by_id[eid]["attributes"].get("friendly_name") or eid
-                done.append((service, name))
+                done.append((service, by_id[eid]["attributes"].get("friendly_name") or eid))
 
         if blocked:
             speech = frija.safety_text(lang)
@@ -208,11 +227,21 @@ class HagloStimmeAgent(conversation.ConversationEntity):
             speech = frija.error_text(lang)
         elif not speech:
             speech = frija.confirm_text(lang, done) or frija.unsure_text(lang)
+        result["speech"] = speech
 
-        _LOGGER.debug("Frija %.0f ms, %d Aufrufe: %s", ms, len(done), speech)
-        response.async_set_speech(speech)
-        past = [*past, {"role": "user", "content": user_input.text},
+        _LOGGER.debug("Frija %d ms, %d Aufrufe: %s", result["ms"], len(done), speech)
+        past = [*past, {"role": "user", "content": text},
                 {"role": "assistant", "content": speech}][-HISTORY_TURNS * 2:]
         self._history[conv_id] = (now, past)
+        return result
+
+    async def async_process(self, user_input: conversation.ConversationInput) -> conversation.ConversationResult:
+        conv_id = user_input.conversation_id or ulid.ulid_now()
+        res = await self.run(user_input.text, user_input.language, conv_id, user_input.context)
+        response = intent.IntentResponse(language=user_input.language)
+        if res["error"]:
+            response.async_set_error(intent.IntentResponseErrorCode.UNKNOWN, res["speech"])
+        else:
+            response.async_set_speech(res["speech"])
         return conversation.ConversationResult(response=response, conversation_id=conv_id,
-                                               continue_conversation=speech.rstrip().endswith("?"))
+                                               continue_conversation=res["speech"].rstrip().endswith("?"))
