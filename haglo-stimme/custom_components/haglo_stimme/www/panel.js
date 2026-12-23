@@ -387,7 +387,7 @@ class HagloStimmePanel extends HTMLElement {
       return `<li class="${cls}">${esc(plain(a))} <span class="meta">(${esc(label)})</span>
         <div class="meta" style="font-size:12px">${esc(a.entity_id || "")} · ${esc(a.action)}${esc(data)}</div></li>`;
     }).join("");
-    const who = item.who === "ha" ? "Home Assistant" : "Frija";
+    const who = item.who === "ha" ? "Home Assistant" : item.who === "ha_energie" ? "Home Assistant (Energie-Dashboard)" : "Frija";
     const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",") + " s";
     const times = [item.sttMs ? `Erkennung ${sec(item.sttMs)}` : "", item.ms != null ? `Antwort ${sec(item.ms)}` : "",
       item.waited_ms > 500 ? `vorher ${(item.waited_ms / 1000).toFixed(0)} s auf Geräteliste gewartet` : ""].filter(Boolean).join(" · ");

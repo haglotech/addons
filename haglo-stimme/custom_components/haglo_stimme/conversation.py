@@ -23,7 +23,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import ulid
 
-from . import frija
+from . import energie, frija
 from .const import (CONF_MODEL, CONF_TIMEOUT, CONF_URL, CONF_WARM, DEFAULT_MODEL, DEFAULT_TIMEOUT, DOMAIN,
                     HISTORY_TTL, HISTORY_TURNS)
 
@@ -183,6 +183,13 @@ class HagloStimmeAgent(conversation.ConversationEntity):
         now = time.monotonic()
         self._history = {k: v for k, v in self._history.items() if now - v[0] < HISTORY_TTL}
         past = self._history.get(conv_id, (now, []))[1]
+        # Fakten (Energie) kommen aus Home Assistant, nicht vom Modell.
+        t_e = time.perf_counter()
+        fact = await energie.answer(self.hass, text, lang)
+        if fact is not None:
+            return {"who": "ha_energie", "dry_run": dry_run, "actions": [], "speech": fact["speech"],
+                    "raw_speech": "", "raw_calls": [], "error": None, "facts": fact["facts"],
+                    "history": past, "ms": round((time.perf_counter() - t_e) * 1000)}
         t_wait = time.perf_counter()
         await self._wait_warm()
         waited = round((time.perf_counter() - t_wait) * 1000)
