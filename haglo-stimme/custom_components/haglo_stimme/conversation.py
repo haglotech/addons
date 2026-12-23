@@ -29,6 +29,8 @@ from .const import (CONF_MODEL, CONF_TIMEOUT, CONF_URL, CONF_WARM, DEFAULT_MODEL
 
 _LOGGER = logging.getLogger(__name__)
 _WARM_DELAY = 3.0
+_WARM_RETRY = 30.0
+_COLD_TIMEOUT = 600
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
@@ -55,6 +57,10 @@ class HagloStimmeAgent(conversation.ConversationEntity):
         self._warm_handle: asyncio.TimerHandle | None = None
         self._warm_task: asyncio.Task | None = None
         self._unsub_state = None
+        # Zustand für die Testseite: cold (noch nie vorgerechnet), warming, ready, error
+        self.warm_state = "cold"
+        self.warm_ms: int | None = None
+        self.n_entities = 0
 
     # -- Einstellungen -------------------------------------------------------------------------------------
     @property
@@ -108,10 +114,12 @@ class HagloStimmeAgent(conversation.ConversationEntity):
             self._schedule_warm()
 
     @callback
-    def _schedule_warm(self) -> None:
+    def _schedule_warm(self, delay: float = _WARM_DELAY) -> None:
+        # Nicht neu stellen, wenn schon geplant: sonst kommt es bei Sensoren, die sich alle paar Sekunden
+        # ändern, nie zum Vorrechnen.
         if self._warm_handle:
-            self._warm_handle.cancel()
-        self._warm_handle = self.hass.loop.call_later(_WARM_DELAY, self._start_warm)
+            return
+        self._warm_handle = self.hass.loop.call_later(delay, self._start_warm)
 
     @callback
     def _start_warm(self) -> None:
@@ -124,16 +132,36 @@ class HagloStimmeAgent(conversation.ConversationEntity):
     async def _warm(self) -> None:
         lang = frija.lang_of(self.hass.config.language)
         states, areas = self.house()
+        self.n_entities = len(states)
         body = frija.request_body(self._opts.get(CONF_MODEL, DEFAULT_MODEL),
                                   [frija.system_message(lang, states, areas)], max_tokens=1)
+        if self.warm_state != "ready":
+            self.warm_state = "warming"
+        t0 = time.perf_counter()
         try:
-            await self._post(body, timeout=600)
+            await self._post(body, timeout=_COLD_TIMEOUT)
+        except asyncio.CancelledError:
+            raise
         except Exception as err:  # noqa: BLE001 – Vorwärmen darf nie stören
             _LOGGER.debug("Vorwärmen fehlgeschlagen: %s", err)
+            if self.warm_state != "ready":
+                self.warm_state = "error"
+            self._schedule_warm(_WARM_RETRY)   # Dienst startet evtl. noch
+            return
+        self.warm_ms = round((time.perf_counter() - t0) * 1000)
+        self.warm_state = "ready"
+
+    async def _wait_warm(self) -> None:
+        """Ein laufendes Vorrechnen nicht abbrechen (das wäre verlorene Arbeit), sondern abwarten:
+        der Satz rechnet danach nur noch sich selbst."""
+        if self._warm_handle:
+            self._warm_handle.cancel()
+            self._warm_handle = None
+        if self._warm_task and not self._warm_task.done():
+            await asyncio.wait({self._warm_task}, timeout=_COLD_TIMEOUT)
 
     @callback
     def _stop_warm(self) -> None:
-        """Ein laufendes Vorwärmen hält den einzigen Platz des Frija-Dienstes belegt: der Satz geht vor."""
         if self._warm_task and not self._warm_task.done():
             self._warm_task.cancel()
         if self._warm_handle:
@@ -155,7 +183,10 @@ class HagloStimmeAgent(conversation.ConversationEntity):
         now = time.monotonic()
         self._history = {k: v for k, v in self._history.items() if now - v[0] < HISTORY_TTL}
         past = self._history.get(conv_id, (now, []))[1]
-        self._stop_warm()
+        t_wait = time.perf_counter()
+        await self._wait_warm()
+        waited = round((time.perf_counter() - t_wait) * 1000)
+        cold = self.warm_state != "ready"
 
         states, areas = self.house()
         by_id = {s["entity_id"]: s for s in states}
@@ -168,7 +199,8 @@ class HagloStimmeAgent(conversation.ConversationEntity):
                                   "house": system["content"], "history": past}
         t0 = time.perf_counter()
         try:
-            out = await self._post(body, timeout=self._opts.get(CONF_TIMEOUT, DEFAULT_TIMEOUT))
+            timeout = self._opts.get(CONF_TIMEOUT, DEFAULT_TIMEOUT)
+            out = await self._post(body, timeout=_COLD_TIMEOUT if cold else timeout)
             msg = out["choices"][0]["message"]
         except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, IndexError, ValueError) as err:
             _LOGGER.warning("Frija nicht erreichbar: %s", err)
@@ -178,6 +210,10 @@ class HagloStimmeAgent(conversation.ConversationEntity):
             result["ms"] = round((time.perf_counter() - t0) * 1000)
             return result
         result["ms"] = round((time.perf_counter() - t0) * 1000)
+        result["cold"] = cold
+        result["waited_ms"] = waited
+        self.warm_state = "ready"
+        self._schedule_warm()
 
         speech, actions = frija.parse_message(msg)
         result["raw_speech"] = speech

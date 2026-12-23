@@ -32,6 +32,7 @@ class HagloStimmePanel extends HTMLElement {
       this.render();
       this.loadPipelines();
       this.loadHistory();
+      this.pollFrija();
     }
   }
 
@@ -84,9 +85,10 @@ class HagloStimmePanel extends HTMLElement {
       </style>
       <div class="wrap">
         <h1>HAGLO Stimme</h1>
-        <p class="sub">Sag oder tipp einen Befehl. Danach mit Richtig oder Falsch bewerten.</p>
+        <p class="sub">Mikrofon antippen, sprechen, nochmal antippen. Oder tippen. Danach mit Richtig oder Falsch bewerten.</p>
+        <div id="info" class="meta" style="margin:0 0 14px"></div>
         <div class="row">
-          <button class="mic" id="mic" title="Gedrückt halten und sprechen">
+          <button class="mic" id="mic" title="Antippen, sprechen, nochmal antippen">
             <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
           </button>
           <input type="text" id="text" placeholder="z. B. Mach es im Wohnzimmer gemütlich" autocomplete="off">
@@ -110,15 +112,15 @@ class HagloStimmePanel extends HTMLElement {
     $("text").addEventListener("keydown", (e) => { if (e.key === "Enter") this.sendText(); });
     $("dry").addEventListener("change", (e) => { this.dryRun = e.target.checked; });
     $("local").addEventListener("change", (e) => { this.preferLocal = e.target.checked; });
-    $("pipe").addEventListener("change", (e) => { this.pipelineId = e.target.value || null; });
+    $("pipe").addEventListener("change", (e) => { this.pipelineId = e.target.value || null; this.renderInfo(); });
     $("newconv").addEventListener("click", () => { this.convId = null; this.setStatus("Neues Gespräch."); });
     $("dl").addEventListener("click", () => this.download());
     const mic = $("mic");
-    const start = (e) => { e.preventDefault(); this.startRec(); };
-    const stop = (e) => { e.preventDefault(); this.stopRec(); };
-    mic.addEventListener("pointerdown", start);
-    mic.addEventListener("pointerup", stop);
-    mic.addEventListener("pointerleave", (e) => { if (this.recording) stop(e); });
+    // Antippen statt Halten: auf dem iPhone kommt beim ersten Mal die Mikrofon-Frage dazwischen.
+    mic.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (this.recording && !this.recording.done) this.stopRec(); else this.startRec();
+    });
     mic.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
@@ -133,14 +135,54 @@ class HagloStimmePanel extends HTMLElement {
       const sel = this.shadowRoot.getElementById("pipe");
       if (!this.pipelines.length) {
         sel.innerHTML = `<option value="">keine eingerichtet</option>`;
+        this.renderInfo();
         return;
       }
-      const pref = this.pipelines.find((p) => p.id === r.preferred_pipeline) || this.pipelines[0];
+      const pref = this.pipelines.find((p) => /stimme/i.test(p.name)) ||
+        this.pipelines.find((p) => p.id === r.preferred_pipeline) || this.pipelines[0];
       this.pipelineId = pref.id;
       sel.innerHTML = this.pipelines.map((p) => `<option value="${esc(p.id)}" ${p.id === pref.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+      this.renderInfo();
     } catch (e) {
       // ohne Sprachassistent geht trotzdem Tippen
     }
+  }
+
+  sttName() {
+    const p = this.pipelines.find((x) => x.id === this.pipelineId);
+    if (!p) return null;
+    const st = this._hass.states[p.stt_engine];
+    const n = st?.attributes?.friendly_name || p.stt_engine;
+    return /qwen/i.test(n) ? `${n}` : /whisper/i.test(n) ? `${n} (vorläufig, Qwen vom Mac folgt)` : n;
+  }
+
+  renderInfo() {
+    const lines = [];
+    const stt = this.sttName();
+    if (!stt) lines.push("Spracherkennung wird gerade eingerichtet. Bis dahin: tippen.");
+    else lines.push(`Spracherkennung: ${esc(stt)}`);
+    if (!window.isSecureContext) {
+      const ext = this._hass.config?.external_url;
+      lines.push(ext ? `Mikrofon geht nur über die sichere Adresse: <a href="${esc(ext)}/haglo-stimme" target="_top">${esc(ext.replace(/^https?:\/\//, ""))}/haglo-stimme</a>`
+        : "Mikrofon geht nur über https.");
+    }
+    if (this.frija) lines.push(this.frija);
+    this.shadowRoot.getElementById("info").innerHTML = lines.join("<br>");
+  }
+
+  async pollFrija() {
+    let next = 15000;
+    try {
+      const r = await this._hass.callWS({ type: "haglo_stimme/status" });
+      const n = r.entities ? ` (${r.entities} Geräte)` : "";
+      this.frija = r.state === "ready" ? `Frija bereit${n}` :
+        r.state === "warming" ? `<span class="spin"></span>Frija liest gerade die Geräteliste ein${n}. Das dauert auf diesem Hub einmalig ein paar Minuten. Befehle, die Home Assistant selbst kennt, gehen schon.` :
+        r.state === "error" ? "Frija ist noch nicht erreichbar (startet vielleicht noch)." :
+        r.state === "missing" ? "HAGLO Stimme ist nicht eingerichtet." : `Frija wartet${n}.`;
+      if (r.state === "ready") next = 60000;
+    } catch (e) { this.frija = ""; }
+    this.renderInfo();
+    setTimeout(() => this.pollFrija(), next);
   }
 
   async loadHistory() {
@@ -153,24 +195,29 @@ class HagloStimmePanel extends HTMLElement {
   // ---------- Sprechen: Audio als 16 kHz PCM an die Spracherkennung des gewählten Assistenten ----------
   async startRec() {
     if (this.recording) return;
-    if (!this.pipelineId) { this.setStatus("Kein Sprachassistent mit Spracherkennung eingerichtet. Tippen geht.", true); return; }
-    if (!navigator.mediaDevices?.getUserMedia) { this.setStatus("Mikrofon geht nur über https (z. B. über deine externe Adresse oder die App).", true); return; }
+    if (!this.pipelineId) { this.setStatus("Spracherkennung ist noch nicht eingerichtet. Tippen geht.", true); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { this.setStatus("Mikrofon geht nur über die sichere Adresse (siehe oben).", true); return; }
+    // AudioContext noch im Tipp anlegen, sonst bleibt er auf dem iPhone stumm.
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    let ctx;
+    try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { ctx = new Ctx(); }
+    const rec = { stream: null, chunks: [], handler: null, done: false, text: null, ctx };
+    this.recording = rec;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
     } catch (e) {
-      this.setStatus("Kein Zugriff aufs Mikrofon.", true);
+      ctx.close();
+      this.recording = null;
+      this.setStatus("Kein Zugriff aufs Mikrofon. Bitte in den Einstellungen erlauben.", true);
       return;
     }
-    const rec = { stream, chunks: [], handler: null, done: false, text: null };
-    this.recording = rec;
+    if (rec.done) { stream.getTracks().forEach((t) => t.stop()); ctx.close(); this.recording = null; return; }
+    rec.stream = stream;
+    try { await ctx.resume(); } catch (e) { /* egal */ }
     this.shadowRoot.getElementById("mic").classList.add("rec");
-    this.setStatus(`<span class="live">Ich höre zu …</span> loslassen zum Senden`);
-
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    let ctx;
-    try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { ctx = new Ctx(); }
-    rec.ctx = ctx;
+    this.setStatus(`<span class="live">Ich höre zu …</span> zum Senden nochmal aufs Mikrofon tippen`);
+    rec.timer = setTimeout(() => { if (this.recording === rec) this.stopRec(); }, 15000);
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     const ratio = ctx.sampleRate / 16000;
@@ -230,9 +277,10 @@ class HagloStimmePanel extends HTMLElement {
     const rec = this.recording;
     if (!rec || rec.done) return;
     rec.done = true;
+    clearTimeout(rec.timer);
     this.shadowRoot.getElementById("mic").classList.remove("rec");
     rec.proc?.disconnect();
-    rec.stream.getTracks().forEach((t) => t.stop());
+    rec.stream?.getTracks().forEach((t) => t.stop());
     rec.ctx?.close();
     this.sendEnd(rec);
     this.setStatus(`<span class="spin"></span>Erkenne Sprache …`);
@@ -284,7 +332,8 @@ class HagloStimmePanel extends HTMLElement {
       return `<li class="${cls}">${esc(a.name)} · ${esc(a.action)}${data} <span class="meta">(${esc(label)})</span></li>`;
     }).join("");
     const who = item.who === "ha" ? `Home Assistant${item.intent ? " · " + esc(item.intent) : ""}` : "Frija";
-    const times = [item.sttMs ? `Erkennung ${(item.sttMs / 1000).toFixed(1)} s` : "", item.ms != null ? `${who} ${(item.ms / 1000).toFixed(1)} s` : who].filter(Boolean).join(" · ");
+    const times = [item.sttMs ? `Erkennung ${(item.sttMs / 1000).toFixed(1)} s` : "", item.ms != null ? `${who} ${(item.ms / 1000).toFixed(1)} s` : who,
+      item.waited_ms > 500 ? `vorher ${(item.waited_ms / 1000).toFixed(0)} s auf Geräteliste gewartet` : ""].filter(Boolean).join(" · ");
     div.innerHTML = `
       <div class="said">${esc(item.text)}</div>
       ${item.heard ? `<div class="heard">gehört über das Mikrofon</div>` : ""}

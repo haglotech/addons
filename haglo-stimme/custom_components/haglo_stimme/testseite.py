@@ -43,17 +43,33 @@ async def async_setup_testseite(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_test)
     websocket_api.async_register_command(hass, ws_feedback)
     websocket_api.async_register_command(hass, ws_feedback_list)
+    websocket_api.async_register_command(hass, ws_status)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "haglo_stimme/status"})
+@websocket_api.require_admin
+@callback
+def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    agent = hass.data.get(DOMAIN, {}).get("agent")
+    if agent is None:
+        connection.send_result(msg["id"], {"state": "missing"})
+        return
+    connection.send_result(msg["id"], {"state": agent.warm_state, "warm_ms": agent.warm_ms,
+                                       "entities": agent.n_entities or len(agent.house()[0])})
 
 
 def _ha_targets(hass: HomeAssistant, debug: dict) -> list[dict]:
     out = []
-    for eid, t in (debug.get("targets") or {}).items():
-        if not t.get("matched"):
-            continue
+    targets = debug.get("targets") or {}
+    for eid, t in targets.items():
         st = hass.states.get(eid)
         out.append({"action": debug["intent"]["name"], "entity_id": eid,
-                    "name": st.attributes.get("friendly_name", eid) if st else eid, "data": {},
-                    "status": "would"})
+                    "name": st.attributes.get("friendly_name", eid) if st else eid,
+                    "data": {k: v for k, v in (debug.get("slots") or {}).items() if k not in ("name", "area")},
+                    "status": "would" if t.get("matched") else "rejected:not_matched"})
+    if not out and debug.get("slots"):
+        out.append({"action": debug["intent"]["name"], "entity_id": "", "name": ", ".join(
+            f"{k}: {v}" for k, v in debug["slots"].items()), "data": {}, "status": "would"})
     return out
 
 
